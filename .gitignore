@@ -1,0 +1,11 @@
+node_modules/
+.neon
+.env
+.env.*
+!.env.example
+dist/
+build/
+.next/
+coverage/
+*.log
+*.tsbuildinfo
