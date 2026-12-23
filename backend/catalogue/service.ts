@@ -1,0 +1,164 @@
+import type { Item, Load, Venue } from "./data.js";
+import {
+  availability,
+  customer,
+  distanceKm,
+  estimate,
+  LocationError,
+} from "./delivery.js";
+import type { Listing, Search } from "./query.js";
+
+function summary(r: Venue, now: Date) {
+  const state = availability(r.is_open, r.open_hours, now);
+  return {
+    id: r.id,
+    name: r.name,
+    city: r.city,
+    cuisine: r.cuisine,
+    rating: r.rating,
+    price_band: r.price_band,
+    open_hours: r.open_hours,
+    sourceOpen: r.is_open,
+    available: state === "open",
+    availability: state,
+  };
+}
+function matches(r: Venue, cuisine?: string, name?: string) {
+  return (
+    (!cuisine || r.cuisine.toLowerCase() === cuisine) &&
+    (!name || r.name.toLowerCase().includes(name))
+  );
+}
+function paginate<T>(rows: T[], { page, limit }: Listing, reason: string) {
+  const items = rows.slice((page - 1) * limit, page * limit);
+  return {
+    items,
+    page,
+    limit,
+    total: rows.length,
+    message: items.length
+      ? null
+      : rows.length
+        ? "No results on this page."
+        : reason,
+  };
+}
+function eligible(d: Item, q: Search) {
+  if (
+    q.diet === "jain"
+      ? d.veg_type !== "veg" || !d.jain_friendly
+      : q.diet && d.veg_type !== q.diet
+  )
+    return false;
+  return (
+    !q.excludeAllergens.some((a) => d.allergens.includes(a)) &&
+    (!q.q || d.name.toLowerCase().includes(q.q)) &&
+    d.price <= (q.maxPrice ?? Infinity) &&
+    d.price * q.quantity <= (q.maxTotal ?? Infinity) &&
+    d.spice_level >= q.minSpice &&
+    d.spice_level <= q.maxSpice
+  );
+}
+function rank(d: Item, r: Venue, q: Search, minutes: number | null) {
+  const name = d.name.toLowerCase();
+  const text = !q.q ? 0 : name === q.q ? 40 : name.startsWith(q.q) ? 25 : 10;
+  const spice =
+    q.minSpice > 0 ? d.spice_level : q.maxSpice < 5 ? 5 - d.spice_level : 0;
+  const price =
+    10 *
+    Math.max(
+      0,
+      1 -
+        d.price /
+          Math.min(q.maxPrice ?? 500, (q.maxTotal ?? Infinity) / q.quantity),
+    );
+  const eta = minutes === null ? 0 : Math.max(0, 10 - minutes / 6);
+  return Number(
+    (text + spice + 5 * d.rating + 3 * r.rating + price + eta).toFixed(4),
+  );
+}
+export function catalogue(load: Load, now = () => new Date(), speed = 15) {
+  async function list(q: Listing) {
+    const rows = await load({ city: q.city }, false);
+    const time = now();
+    const restaurants = rows
+      .filter((r) => matches(r, q.cuisine, q.name))
+      .map((r) => summary(r, time))
+      .filter((r) => q.available === undefined || r.available === q.available)
+      .sort(
+        (a, b) =>
+          Number(b.available) - Number(a.available) ||
+          b.rating - a.rating ||
+          a.id.localeCompare(b.id),
+      );
+    return paginate(restaurants, q, "No restaurants match these filters.");
+  }
+  async function dishes(q: Search, id?: string) {
+    const point = customer(q);
+    const missingLocation = q.maxEta !== undefined && !point;
+    const rows = await load(
+      id ? { id } : { city: q.city ?? point?.city },
+      !missingLocation,
+    );
+    if (id && !rows.length) return null;
+    const time = now();
+    const restaurant = id ? summary(rows[0], time) : null;
+    if (restaurant && point && restaurant.city !== point.city)
+      throw new LocationError();
+    const results = rows
+      .flatMap((r) => {
+        const venue = summary(r, time);
+        if (
+          missingLocation ||
+          (!id && !venue.available) ||
+          !matches(r, q.cuisine, q.restaurant)
+        )
+          return [];
+        const km = point
+          ? distanceKm(point.lat, point.lng, r.lat, r.lng)
+          : null;
+        return r.dishes.flatMap((d) => {
+          if (!eligible(d, q)) return [];
+          const eta = estimate(km, d.prep_minutes, speed);
+          if (
+            q.maxEta !== undefined &&
+            (eta.minutes === null || eta.minutes > q.maxEta)
+          )
+            return [];
+          const total = d.price * q.quantity;
+          const explanation = [
+            q.diet === "jain" ? "Jain-friendly" : d.veg_type,
+            "Spice " + d.spice_level + "/5",
+            "₹" + total + " for " + q.quantity,
+            "Dish rating " + d.rating + "/5",
+          ];
+          if (eta.minutes !== null)
+            explanation.push("Simulated ETA " + eta.minutes + " min");
+          if (!venue.available) explanation.push("Unavailable for orders");
+          return [
+            {
+              ...d,
+              restaurant: venue,
+              quantity: q.quantity,
+              total,
+              eta,
+              score: rank(d, r, q, eta.minutes),
+              explanation,
+            },
+          ];
+        });
+      })
+      .sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
+    const reason = missingLocation
+      ? "Supply lat and lng to check the maximum ETA."
+      : restaurant
+        ? "No menu items match all filters."
+        : "No dishes at available restaurants meet all constraints.";
+    return {
+      ...paginate(results, q, reason),
+      ...(restaurant ? { restaurant } : {}),
+    };
+  }
+  return { list, dishes };
+}
+export type Catalogue = ReturnType<typeof catalogue>;

@@ -1,13 +1,30 @@
-import express, { type Response } from "express";
+import express, { type Response, type ErrorRequestHandler } from "express";
+import { LocationError } from "./catalogue/delivery.js";
+import type { Catalogue } from "./catalogue/service.js";
+import {
+  menuQuery,
+  restaurantId,
+  restaurantQuery,
+  searchQuery,
+} from "./catalogue/query.js";
+import { ZodError } from "zod";
+import { parse } from "node:querystring";
 import type { Status } from "../shared/status.js";
-export function createApp(check: () => Promise<unknown>) {
+export function createApp(check: () => Promise<unknown>, service?: Catalogue) {
   const app = express();
   app.disable("x-powered-by");
+  app.set("json escape", true);
+  app.set("query parser", (input: string) =>
+    parse(input, "&", "=", { maxKeys: 0 }),
+  );
+  app.use((_req, res, next) => {
+    res.set("Cache-Control", "no-store");
+    next();
+  });
   app.get("/api/health", (_, res: Response<Status>) => {
     res.json({ status: "ok" });
   });
   app.get("/api/ready", async (_, res: Response<Status>) => {
-    res.set("Cache-Control", "no-store");
     try {
       await check();
       res.json({ status: "ready" });
@@ -15,5 +32,42 @@ export function createApp(check: () => Promise<unknown>) {
       res.status(503).json({ status: "unavailable" });
     }
   });
+  if (service) {
+    app.get("/api/restaurants", async (req, res) => {
+      res.json(await service.list(restaurantQuery.parse(req.query)));
+    });
+    app.get("/api/restaurants/:id/menu", async (req, res) => {
+      const data = await service.dishes(
+        menuQuery.parse(req.query),
+        restaurantId.parse(req.params.id),
+      );
+      if (!data) {
+        res.status(404).json({ error: "Restaurant not found." });
+        return;
+      }
+      res.json(data);
+    });
+    app.get("/api/dishes/search", async (req, res) => {
+      res.json(await service.dishes(searchQuery.parse(req.query)));
+    });
+  }
+  const handleError: ErrorRequestHandler = (error, _req, res, next) => {
+    if (res.headersSent) return next(error);
+    if (error instanceof LocationError)
+      res.status(400).json({
+        error:
+          "Coordinates must match the requested city and a supported delivery area.",
+      });
+    else if (error instanceof ZodError || error instanceof URIError)
+      res.status(400).json({
+        error: "Invalid catalogue parameters.",
+        fields:
+          error instanceof ZodError
+            ? error.issues.map((i) => i.path.join(".") || "query")
+            : [],
+      });
+    else res.status(503).json({ error: "Catalogue unavailable." });
+  };
+  app.use(handleError);
   return app;
 }

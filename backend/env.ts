@@ -17,6 +17,7 @@ export function parseEnv(input: NodeJS.ProcessEnv) {
       DATABASE_URL: connection(true),
       DATABASE_URL_UNPOOLED: connection(false),
       PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+      DELIVERY_SPEED_KMH: z.coerce.number().min(1).max(60).default(15),
     })
     .safeParse(input);
   if (!result.success)

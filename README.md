@@ -1,6 +1,6 @@
 # Twiggy Genie
 
-India AI Open Round 2 · Milestone 02
+India AI Open Round 2 · Milestone 03
 
 Use Node 22.14.0 and npm 11.5.2. Run commands from the repository root.
 
@@ -14,6 +14,23 @@ Run `npm run validate:data` for a read-only report. Errors produce a nonzero exi
 Run `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test` and `npm run build`. Then `npm start` runs the compiled API. Serve `dist/web` separately with a same-origin proxy for `/api`.
 
 See [architecture](docs/architecture.md) and [development rules](docs/development.md).
+
+## Read-only discovery
+
+Try these GET requests through Vite or the local API.
+
+```text
+/api/restaurants?city=bengaluru&cuisine=South%20Indian&name=chaat&available=true
+/api/restaurants/R001/menu?diet=jain&excludeAllergens=peanut,soy
+/api/dishes/search?city=Bengaluru&diet=veg&excludeAllergens=peanut&quantity=2&maxTotal=700&lat=12.97&lng=77.59&maxEta=60&limit=2
+```
+
+All routes accept page (1–3000, default 1) and limit (1–50, default 25). Responses have items, total matching records, page, limit and a nullable message. Menu responses also contain the restaurant, even for empty menus. Closed menus are for browsing only.
+
+- Restaurants accept city, cuisine, name and available (true or false). City and cuisine are case-insensitive exact matches. Names use case-insensitive substring matching.
+- Menu and dish search accept q (dish name substring), diet (veg, egg, nonveg or jain), excludeAllergens (comma-separated peanut, tree_nut, dairy, soy, gluten, egg or shellfish), minSpice and maxSpice (0–5), maxPrice and maxTotal (0–10,000,000 whole rupees), quantity (1–100, default 1), lat and lng together, and maxEta (0–1440 minutes). Bounds are inclusive. Item total is unit price times quantity before any fees.
+- Dish search additionally accepts city, cuisine and restaurant (name substring). It only returns available venues. Omitted dietary and allergen filters impose no restrictions. Supply every applicable restriction explicitly.
+- No matches return HTTP 200 with an empty array and a reason. Invalid, repeated or unknown parameters return 400. Unknown well-formed restaurant IDs return 404. Database failures return 503.
 
 ## Catalogue operations
 

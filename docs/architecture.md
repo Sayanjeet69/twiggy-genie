@@ -1,5 +1,21 @@
 # Architecture
 
+## Discovery
+
+Express parses strict Zod queries before calling the shared catalogue service. Prisma narrows reads by city or restaurant ID and omits descriptions. The service uses a single injected instant per request. Restaurant browsing sorts available first, then rating descending and ID ascending. Availability requires both the source flag and Asia/Kolkata local time inside the daily interval. Opening is inclusive and closing exclusive. Overnight hours cover the evening and the following morning.
+
+Coordinates must fall within 30 km of a supported city's rounded catalogue bounding-box midpoint (see backend/catalogue/query.ts). Coordinates alone select that city. A conflicting city or menu is rejected. This is a consistency check, not a municipal boundary or delivery guarantee. Haversine uses a 6,371 km Earth radius. Travel minutes round up from unrounded straight-line kilometres times 60 divided by DELIVERY_SPEED_KMH (1–60, default 15). The low speed approximates urban delays. Simulated ETA adds the supplied prep time once regardless of quantity. No routing or traffic data is used. Without coordinates, ETA is unknown and a requested maximum yields no matches.
+
+Eligibility intersects all constraints before scoring. Diet matches the source category exactly, with Jain requiring both veg and the Jain flag. Any listed allergen overlap excludes the item. Data cannot establish cross-contact safety. Results sort by descending score rounded to four decimal places then ascending dish ID before pagination.
+
+- Name match contributes 40 for exact, 25 for prefix, 10 for other substring and zero without a query.
+- A positive spice minimum rewards the spice level. Otherwise a reduced maximum rewards five minus the level. An unrestricted range adds zero.
+- Ratings contribute five times dish rating plus three times restaurant rating.
+- Price adds 10 × max(0, 1 − unit price / reference). Reference is the lesser of the item cap (default ₹500 for scoring only) and total cap per unit when supplied.
+- Known ETA adds max(0, 10 − minutes / 6). Unknown ETA adds zero.
+
+At this scale, ranking up to 3,000 dishes in memory keeps the rules testable and identical across endpoints. Larger catalogues would benefit from pushing more filters into SQL. Availability can change between page requests.
+
 One npm package contains a React status page and an Express API. Vite compiles Tailwind and proxies local API traffic. Only the status type crosses the browser boundary through `shared/`. The browser never imports database or environment code.
 
 The backend entry point loads local settings without replacing process variables, validates them with Zod and constructs one Prisma client. The app factory takes a readiness callback so tests need no network credentials.
