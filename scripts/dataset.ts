@@ -27,7 +27,7 @@ const rid = z
   .refine((s) => +s.slice(1) >= 1 && +s.slice(1) <= 120);
 const rating = z.number().min(0).max(5);
 const positive = z.int().positive();
-const restaurant = z.strictObject({
+export const restaurant = z.strictObject({
   id: rid,
   name: text,
   city,
@@ -51,7 +51,7 @@ const restaurant = z.strictObject({
   is_open: z.boolean(),
   price_band: positive.max(4),
 });
-const dish = z.strictObject({
+export const dish = z.strictObject({
   id: z
     .string()
     .regex(/^D\d{4}$/)
