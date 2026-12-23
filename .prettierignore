@@ -1,0 +1,5 @@
+data/
+dist/
+database/generated/
+package-lock.json
+neon.ts

@@ -1,0 +1,13 @@
+import { createApp } from "./app.js";
+import { loadLocal } from "./local.js";
+import { parseEnv } from "./env.js";
+import { createDatabase } from "../database/client.js";
+loadLocal();
+const env = parseEnv(process.env);
+const db = createDatabase(env.DATABASE_URL);
+const app = createApp(() => db.$queryRaw`SELECT 1`);
+const server = app.listen(env.PORT, "127.0.0.1", () =>
+  console.log("API listening on port", env.PORT),
+);
+for (const signal of ["SIGINT", "SIGTERM"])
+  process.once(signal, () => server.close(() => void db.$disconnect()));

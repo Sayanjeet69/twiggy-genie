@@ -9,3 +9,6 @@ build/
 coverage/
 *.log
 *.tsbuildinfo
+
+data/
+database/generated/

@@ -1,0 +1,28 @@
+import { z } from "zod";
+const connection = (pooled: boolean) =>
+  z.url({ protocol: /^postgres(ql)?$/ }).refine((value) => {
+    const u = URL.parse(value);
+    return (
+      !!u &&
+      !!u.username &&
+      !!u.password &&
+      u.pathname.length > 1 &&
+      u.hostname.split(".")[0].endsWith("-pooler") === pooled &&
+      ["require", "verify-full"].includes(u.searchParams.get("sslmode") ?? "")
+    );
+  });
+export function parseEnv(input: NodeJS.ProcessEnv) {
+  const result = z
+    .object({
+      DATABASE_URL: connection(true),
+      DATABASE_URL_UNPOOLED: connection(false),
+      PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+    })
+    .safeParse(input);
+  if (!result.success)
+    throw new Error(
+      "Invalid configuration for " +
+        result.error.issues.map((i) => i.path[0]).join(", "),
+    );
+  return result.data;
+}
