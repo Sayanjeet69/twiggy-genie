@@ -1,6 +1,6 @@
 # Twiggy Genie
 
-India AI Open Round 2 · Milestone 04
+India AI Open Round 2 · Milestone 05
 
 Use Node 22.14.0 and npm 11.5.2. Run commands from the repository root.
 
@@ -14,6 +14,10 @@ Run `npm run validate:data` for a read-only report. Errors produce a nonzero exi
 Run `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test` and `npm run build`. Then `npm start` runs the compiled API. Serve `dist/web` separately with a same-origin proxy for `/api`.
 
 See [architecture](docs/architecture.md) and [development rules](docs/development.md).
+
+## Authenticated MCP
+
+Express also serves Streamable HTTP at `/mcp`. See the [MCP connection guide](docs/mcp.md) for the tested TypeScript client, 12 tools, HTTPS proxy settings and REST-only approval boundary. Run `npm run test:mcp` for the opt-in rollback-only Neon test.
 
 ## Demo checkout
 

@@ -1,0 +1,235 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { once } from "node:events";
+import request from "supertest";
+import { connect } from "./mcp-client.js";
+import { createApp } from "../backend/app.js";
+import { parseEnv } from "../backend/env.js";
+import { loadLocal } from "../backend/local.js";
+import { createDatabase } from "../database/client.js";
+import { catalogueReader } from "../backend/catalogue/data.js";
+import { catalogue } from "../backend/catalogue/service.js";
+import { commerce } from "../backend/commerce/service.js";
+import type { Tx, Run } from "../backend/commerce/store.js";
+import type { Client } from "@modelcontextprotocol/client";
+
+const rollback = Error("rollback");
+let step = "startup";
+async function scenario(tx: Tx) {
+  let clock = Date.parse("2026-12-23T13:00:00+05:30");
+  const now = () => new Date(clock);
+  // Keep all test identities on one connection and roll back failed service calls.
+  let tail = Promise.resolve();
+  const run: Run = (fn) => {
+    const job = tail.then(async () => {
+      await tx.$executeRawUnsafe("SAVEPOINT mcp_call");
+      try {
+        return await fn(tx);
+      } catch (e) {
+        await tx.$executeRawUnsafe("ROLLBACK TO SAVEPOINT mcp_call");
+        throw e;
+      }
+    });
+    tail = job.then(
+      () => undefined,
+      () => undefined,
+    );
+    return job;
+  };
+  const app = createApp(
+    async () => 1,
+    catalogue(catalogueReader(tx), now),
+    commerce(run, now),
+  );
+  const http = app.listen(0, "127.0.0.1");
+  await once(http, "listening");
+  const address = http.address();
+  if (!address || typeof address === "string") throw Error();
+  const url = new URL("http://127.0.0.1:" + address.port + "/mcp");
+  const clients: Client[] = [];
+  try {
+    async function rest(
+      path: string,
+      auth = "",
+      body: object = {},
+      expected = 200,
+    ) {
+      step = path;
+      const req = request(http).post("/api/" + path);
+      if (auth) req.set("Authorization", "Bearer " + auth);
+      const res = await req.send(body);
+      assert.equal(res.status, expected);
+      return res.body;
+    }
+    const a = (await rest("sessions", "", {}, 201)).token;
+    const b = (await rest("sessions", "", {}, 201)).token;
+    step = "connect";
+    const alice = await connect(url, a);
+    clients.push(alice);
+    const bob = await connect(url, b, "legacy");
+    clients.push(bob);
+    const { tools } = await alice.listTools();
+    assert.equal(tools.length, 12);
+    assert(!tools.some((t) => /confirm|place_order|session/.test(t.name)));
+    console.log(
+      "Connected",
+      alice.getNegotiatedProtocolVersion(),
+      bob.getNegotiatedProtocolVersion(),
+      tools.length,
+      "tools",
+    );
+    const seen = new Set<string>();
+    async function call(
+      client: Client,
+      name: string,
+      args: Record<string, unknown> = {},
+      error = false,
+    ) {
+      step = name;
+      const result = await client.callTool({ name, arguments: args });
+      const text = JSON.stringify(result);
+      assert(
+        !text.includes(a) &&
+          !text.includes(b) &&
+          !/"(token|tokenHash|snapshotHash|userId|description|lat|lng)"/i.test(
+            text,
+          ),
+      );
+      assert.equal(Boolean(result.isError), error);
+      if (!error) {
+        seen.add(name);
+        assert(result.structuredContent);
+      }
+      return (result.structuredContent ?? {}) as Record<string, unknown>;
+    }
+    const [p1, p2] = await Promise.all([
+      call(alice, "update_preferences", {
+        version: 0,
+        diet: "veg",
+        addExclusions: ["peanut"],
+        city: "Bengaluru",
+        budget: 3000,
+      }),
+      call(bob, "get_preferences"),
+    ]);
+    assert.equal(p1.diet, "veg");
+    assert.equal(p2.diet, null);
+    await call(alice, "update_preferences", { version: 1, budget: 4000 }, true);
+    const listing = await call(alice, "search_restaurants", {
+      name: "Chaat Hub 1",
+    });
+    assert(Number(listing.total) > 0);
+    const menu = await call(alice, "get_menu", { restaurantId: "R001" });
+    assert(
+      Array.isArray(menu.items) &&
+        menu.items.length > 0 &&
+        menu.items.every(
+          (i) => i.veg_type === "veg" && !i.allergens.includes("peanut"),
+        ),
+    );
+    const dishes = await call(alice, "search_dishes", {
+      q: "Mysore Masala Dosa",
+      limit: 1,
+    });
+    assert.equal((dishes.items as unknown[]).length, 1);
+    await call(alice, "search_dishes", { diet: "egg" }, true);
+    const line = { dishId: "D0001", quantity: 1 };
+    await call(alice, "add_to_cart", { ...line, version: 1 });
+    await call(alice, "update_cart", { ...line, version: 2, quantity: 2 });
+    const [mine, theirs] = await Promise.all([
+      call(alice, "view_cart"),
+      call(bob, "view_cart"),
+    ]);
+    assert.equal(mine.subtotal, 686);
+    assert.equal(theirs.subtotal, 0);
+    await call(alice, "remove_from_cart", { version: 3, dishId: line.dishId });
+    await call(alice, "add_to_cart", { ...line, quantity: 6, version: 4 });
+    const quote = await call(alice, "preview_order", { version: 5 });
+    assert.equal(quote.total, 2058);
+    assert.equal(quote.extraRequired, true);
+    const { userId } = await tx.authSession.findUniqueOrThrow({
+      where: { tokenHash: createHash("sha256").update(a).digest("hex") },
+      select: { userId: true },
+    });
+    assert.equal(await tx.checkoutConfirmation.count({ where: { userId } }), 0);
+    console.log(
+      "Discovery, saved restrictions, concurrent identity isolation, versioned cart and read-only quote passed.",
+    );
+    const proof = { version: 5, total: 2058 };
+    await rest("orders", a, { ...proof, token: quote.reference }, 400);
+    await rest(
+      "checkout/preview",
+      a,
+      { version: 5, reference: "quote_" + "0".repeat(64) },
+      409,
+    );
+    const review = await rest("checkout/preview", a, {
+      version: 5,
+      reference: quote.reference,
+    });
+    await call(alice, "preview_order", { version: 5 });
+    const extra = await rest("checkout/confirm", a, {
+      ...proof,
+      token: review.token,
+      approve: true,
+    });
+    await rest("orders", a, { ...proof, token: extra.token }, 409);
+    const ready = await rest("checkout/confirm-high", a, {
+      ...proof,
+      token: extra.token,
+      approveAbove2000: true,
+    });
+    const order = await rest("orders", a, { ...proof, token: ready.token });
+    const target = { orderId: order.id };
+    await call(bob, "track_order", target, true);
+    await call(bob, "cancel_order", target, true);
+    assert.equal((await call(alice, "track_order", target)).status, "PLACED");
+    assert.equal(
+      (await call(alice, "cancel_order", target)).status,
+      "CANCELLED",
+    );
+    assert.deepEqual([...seen].sort(), tools.map((t) => t.name).sort());
+    step = "revocation";
+    await request(http)
+      .delete("/api/sessions/current")
+      .set("Authorization", "Bearer " + a)
+      .expect(200);
+    await assert.rejects(alice.callTool({ name: "view_cart", arguments: {} }));
+    clock += 86400000;
+    await assert.rejects(
+      bob.callTool({ name: "get_preferences", arguments: {} }),
+    );
+    console.log(
+      "All 12 tools passed. REST-only approval, order ownership, revocation and expiry verified.",
+    );
+  } finally {
+    await Promise.allSettled(clients.map((c) => c.close()));
+    http.closeAllConnections();
+    http.close();
+  }
+}
+async function check() {
+  loadLocal();
+  const url = new URL(parseEnv(process.env).DATABASE_URL_UNPOOLED);
+  if (url.pathname !== "/twiggy") throw Error();
+  const db = createDatabase(url.href);
+  try {
+    await db.$transaction(
+      async (tx) => {
+        await scenario(tx);
+        throw rollback;
+      },
+      { timeout: 600000, maxWait: 15000 },
+    );
+    throw Error();
+  } catch (e) {
+    if (e !== rollback) throw e;
+    console.log("Neon fixtures rolled back.");
+  } finally {
+    await db.$disconnect();
+  }
+}
+check().catch(() => {
+  console.error("MCP verification failed at", step);
+  process.exitCode = 1;
+});

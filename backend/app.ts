@@ -12,10 +12,12 @@ import { parse } from "node:querystring";
 import type { Status } from "../shared/status.js";
 import type { Commerce } from "./commerce/service.js";
 import { commerceRoutes } from "./commerce/routes.js";
+import { mcpEndpoint } from "./mcp/http.js";
 export function createApp(
   check: () => Promise<unknown>,
   service?: Catalogue,
   shop?: Commerce,
+  publicOrigin?: string,
 ) {
   const app = express();
   app.disable("x-powered-by");
@@ -58,6 +60,8 @@ export function createApp(
     });
   }
   if (shop) app.use("/api", commerceRoutes(shop));
+  if (shop && service)
+    app.all("/mcp", mcpEndpoint(shop, service, publicOrigin));
   const handleError: ErrorRequestHandler = (error, _req, res, next) => {
     if (res.headersSent) return next(error);
     if (error instanceof LocationError)

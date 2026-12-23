@@ -58,7 +58,7 @@ async function order(
 
 type Checkout = Extract<
   Command,
-  { action: "preview" | "confirm" | "extra" | "place" }
+  { action: "inspect" | "preview" | "confirm" | "extra" | "place" }
 >;
 async function checkout(
   tx: Tx,
@@ -69,13 +69,13 @@ async function checkout(
 ) {
   const { userId, version, preferences } = owner;
   const where = { userId_version: { userId, version } };
-  const previous =
-    c.action === "preview"
-      ? null
-      : await tx.checkoutConfirmation.findFirst({
-          where: { userId, version: c.version, tokenHash: digest(c.token) },
-        });
-  if (c.action !== "preview") {
+  const quoting = c.action === "preview" || c.action === "inspect";
+  const previous = quoting
+    ? null
+    : await tx.checkoutConfirmation.findFirst({
+        where: { userId, version: c.version, tokenHash: digest(c.token) },
+      });
+  if (!quoting) {
     if (!previous) throw stale();
     if (
       c.action === "place" &&
@@ -101,12 +101,42 @@ async function checkout(
   if (c.version !== version) throw stale();
   const lines = await linesFor(tx, userId);
   const at = now();
-  const maxEta = c.action === "preview" ? (c.maxEta ?? null) : previous!.maxEta;
+  const maxEta = quoting ? (c.maxEta ?? null) : previous!.maxEta;
   const preview = quote(lines, preferences, at, speed, maxEta);
   const { total } = preview;
   const snapshotHash = digest(
     JSON.stringify({ userId, version, lines, preview }),
   );
+  const reference = "quote_" + digest("display:" + snapshotHash);
+  if (c.action === "inspect") {
+    const {
+      restaurant,
+      items,
+      currency,
+      subtotal,
+      total,
+      eta,
+      warnings,
+      confirmationRequired,
+      extraRequired,
+    } = preview;
+    return {
+      reference,
+      version,
+      restaurant,
+      items,
+      currency,
+      subtotal,
+      total,
+      eta,
+      maxEta,
+      warnings,
+      confirmationRequired,
+      extraRequired,
+    };
+  }
+  if (c.action === "preview" && c.reference && c.reference !== reference)
+    throw stale();
   if (
     previous &&
     (previous.snapshotHash !== snapshotHash || previous.expiresAt <= at)
@@ -214,6 +244,7 @@ export function commerce(run: Run, now = () => new Date(), speed = 15) {
       if (c.action === "track" || c.action === "cancel")
         return order(tx, userId, c.orderId, c.action === "cancel", now);
       if (
+        c.action === "inspect" ||
         c.action === "preview" ||
         c.action === "confirm" ||
         c.action === "extra" ||

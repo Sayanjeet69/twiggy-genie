@@ -7,7 +7,7 @@ import type { Commerce } from "./service.js";
 import { CommerceError, type Command } from "./input.js";
 import { LocationError } from "../catalogue/delivery.js";
 
-function limiter() {
+export function limiter() {
   const buckets = new Map<string, number>();
   let reset = Date.now() + 60000;
   return (key: string, max: number) => {

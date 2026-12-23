@@ -1,5 +1,5 @@
 import type {
-  PrismaClient,
+  Prisma,
   Restaurant,
   Dish,
 } from "../../database/generated/client.js";
@@ -12,7 +12,7 @@ export type Load = (
   where: { city?: string; id?: string },
   includeMenu: boolean,
 ) => Promise<Venue[]>;
-export function catalogueReader(db: PrismaClient): Load {
+export function catalogueReader(db: Prisma.TransactionClient): Load {
   return async (where, includeMenu) => {
     const rows = await db.restaurant.findMany({
       where,

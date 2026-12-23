@@ -11,10 +11,11 @@ export class CommerceError extends Error {
   }
 }
 export const secret = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
-const version = z.int().min(0).max(2147483646);
-const dishId = z.string().regex(/^D\d{4}$/);
-const quantity = z.int().min(1).max(100);
-const orderId = z.uuid();
+export const version = z.int().min(0).max(2147483646);
+export const dishId = z.string().regex(/^D\d{4}$/);
+export const quantity = z.int().min(1).max(100);
+export const orderId = z.uuid();
+export const maxEta = z.int().min(1).max(1440).optional();
 const approval = {
   version,
   token: secret,
@@ -52,8 +53,13 @@ export const command = z.discriminatedUnion("action", [
   z.strictObject({
     action: z.literal("preview"),
     version,
-    maxEta: z.int().min(1).max(1440).optional(),
+    maxEta,
+    reference: z
+      .string()
+      .regex(/^quote_[a-f0-9]{64}$/)
+      .optional(),
   }),
+  z.strictObject({ action: z.literal("inspect"), version, maxEta }),
   z.strictObject({
     action: z.literal("confirm"),
     ...approval,

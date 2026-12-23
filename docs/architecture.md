@@ -1,5 +1,9 @@
 # Architecture
 
+## MCP
+
+The [MCP adapter](mcp.md) binds the official TypeScript SDK to the existing Express process. Each HTTP exchange validates the bearer against the database before SDK dispatch. The catalogue uses that request's preferences. Commerce calls independently authenticate inside their transactions. The inspect command computes a display reference from the checkout snapshot without writing an approval. Trusted REST checkout can compare it before issuing a fresh review credential.
+
 ## Commerce
 
 The [commerce contract](commerce.md) documents security assumptions, requests and state transitions. Express maps requests to strict commands. The service resolves the authenticated owner inside a PostgreSQL transaction and reuses catalogue availability, diet and distance rules. PostgreSQL row locks serialize operations per identity while cart versions detect stale client state. Prices stay in integer rupees.

@@ -13,6 +13,7 @@ const app = createApp(
   () => db.$queryRaw`SELECT 1`,
   catalogue(catalogueReader(db), undefined, env.DELIVERY_SPEED_KMH),
   commerce(transactions(db), undefined, env.DELIVERY_SPEED_KMH),
+  env.MCP_PUBLIC_ORIGIN,
 );
 const server = app.listen(env.PORT, "127.0.0.1", () =>
   console.log("API listening on port", env.PORT),
