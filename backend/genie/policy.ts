@@ -1,0 +1,473 @@
+import { centres, type Search } from "../catalogue/query.js";
+import { CommerceError, type Preferences } from "../commerce/input.js";
+import { deliveryCity, mergedDiet } from "../mcp/policy.js";
+import type { Plan } from "./provider.js";
+
+export type Filters = Partial<Omit<Search, "page" | "limit" | "lat" | "lng">>;
+const allergens: Record<Search["excludeAllergens"][number], RegExp> = {
+  peanut: /\b(peanuts?|groundnuts?|moongfali|nuts?)\b/,
+  tree_nut:
+    /\b(tree[ _-]?nuts?|nuts?|almonds?|cashews?|walnuts?|pistachios?)\b/,
+  gluten: /\b(gluten|wheat)\b/,
+  egg: /\beggs?\b/,
+  soy: /\b(soy|soya)\b/,
+  dairy: /\b(dairy|milk|lactose|cheese|paneer|butter)\b/,
+  shellfish: /\b(shellfish|prawns?|shrimp|crab)\b/,
+};
+const numbers = [
+  "zero",
+  "one",
+  "two",
+  "three",
+  "four",
+  "five",
+  "six",
+  "seven",
+  "eight",
+  "nine",
+  "ten",
+];
+export function numeric(message: string) {
+  return message
+    .toLowerCase()
+    .replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten)\b/g, (m) =>
+      String(numbers.indexOf(m)),
+    )
+    .replace(/(\d),(?=\d{3}\b)/g, "$1");
+}
+function literal(value: string, text: string) {
+  const v = value
+    .toLowerCase()
+    .trim()
+    .replace(/biryanis$/, "biryani");
+  return v && text.includes(v) ? v : undefined;
+}
+const cuisines = [
+  "south indian",
+  "chinese",
+  "street food",
+  "healthy",
+  "desserts",
+  "north indian",
+  "seafood",
+];
+
+// Collapse compound names before matching a standalone "veg" or a negator.
+function normalizeFood(text: string) {
+  return text
+    .replace(/[’‘]/g, "'")
+    .replace(/[‐‑‒–—]/g, "-")
+    .replace(/\s+/g, " ")
+    .replace(/\bnon\s*-?\s*veg(?:etarian)?\b/g, "nonveg")
+    .replace(/\b(?:vegetarian|veggie|shakahari)\b/g, "veg")
+    .replace(/\beggs\b/g, "egg");
+}
+const exclusionStart =
+  /\b(?:no|nothing|avoid|without|exclude|excluding|except|allerg(?:ic|y|ies) to|free of|(?:can't|cannot|don't|do not|never) (?:have|eat|want|include)|not)\s+/;
+export function mentionsRestriction(text: string) {
+  const normalized = normalizeFood(text);
+  return (
+    exclusionStart.test(normalized) ||
+    /₹|\b(veg|nonveg|jain|vegan|egg|allerg\w*|free|intoleran\w*|budget|below|under|within|at most|at least|minimum|maximum|up to|spicy|spice|mild|hot|minutes?|mins?|eta|sensitive to)\b/.test(
+      normalized,
+    )
+  );
+}
+export type DietQuestion = "meat" | "choice" | "nonvegExcluded";
+export type LimitQuestion = "spice" | "budget" | "eta";
+const choose =
+  "Those dietary instructions conflict or are unclear. Which category should I use for this search?";
+const meatQuestion =
+  "I cannot exclude individual meats or fish reliably. Should I search vegetarian dishes only, or egg dishes? I’ll keep meat and fish excluded.";
+const allergenNames = Object.keys(allergens) as (keyof typeof allergens)[];
+const labelPatterns = allergenNames.map((name) => ({
+  name,
+  pattern: new RegExp(allergens[name].source, "g"),
+}));
+const placePattern = new RegExp(
+  "\\b(?:in |near )?(?:" + Object.keys(centres).join("|") + "|bangalore)\\b",
+  "gi",
+);
+
+// Only a standalone, term-specific correction can retract an unknown exclusion.
+// Known exclusions (including saved allergies) are never removed here.
+function correction(text: string) {
+  return normalizeFood(text)
+    .trim()
+    .match(/^correction:\s*i am not allergic to ([\p{L} -]+)[.!]?$/u)?.[1]
+    .trim();
+}
+
+function foodPolicy(
+  text: string,
+  excluded: Set<keyof typeof allergens>,
+  unknown: Set<string>,
+  pending?: DietQuestion,
+) {
+  const wants = new Set<NonNullable<Search["diet"]>>();
+  let excludedHeat = 0,
+    zeroSpice = false;
+  let problem = "",
+    meat = pending === "meat",
+    noNonveg = pending === "nonvegExcluded";
+  function unresolved(term: string) {
+    if (unknown.size < 64) unknown.add(term);
+    else unknown.add("[list too long]");
+  }
+  // Consume known terms individually. Any remaining ingredient needs a hold,
+  // even if another word in the same phrase was a supported label.
+  function exclude(phrase: string, allergy: boolean) {
+    let rest = phrase.replace(/\btree[-_ ]nuts?\b/g, "tree_nut");
+    if (/\bnuts?\b/.test(rest)) excluded.add("tree_nut");
+    for (const { name, pattern } of labelPatterns) {
+      rest = rest.replace(pattern, () => {
+        excluded.add(name);
+        return " ";
+      });
+    }
+    if (!allergy) {
+      excludedHeat += rest.match(/\b(?:spicy|hot|teekha)\b/g)?.length ?? 0;
+      if (/\b(?:spice|heat)\b/.test(rest)) zeroSpice = true;
+      if (/\bnonveg\b/.test(rest)) noNonveg = true;
+      if (/\b(meat|fish|chicken|mutton|beef|pork|seafood)\b/.test(rest))
+        meat = true;
+      if (/\b(veg|jain)\b/.test(rest)) problem = choose;
+      rest = rest.replace(
+        /\b(nonveg|veg|jain|meat|fish|chicken|mutton|beef|pork|seafood|spice|spicy|heat|hot|time limit|food|dishes?|options?)\b/g,
+        " ",
+      );
+    }
+    const residue = rest
+      .replace(
+        /\b(?:please|also|too|either|any|of|to|with|the|all|traces?|avoid|without|no|exclude|excluding)\b/g,
+        " ",
+      )
+      .replace(/[-\s]+/g, " ")
+      .trim();
+    if (residue) unresolved(residue);
+  }
+  // A statement of permission or identity cannot relax a previous filter.
+  const input = normalizeFood(text.replace(/\n/g, ","))
+    .replace(placePattern, " ")
+    .replace(
+      /(?:\b(?:under|within|below|at most|up to|budget(?: of)?|less than|max(?:imum)?|in|eta)\s*)?(?:₹|rs\.?)?\s*\d+\s*(?:rupees|minutes?|mins?|each|total|per (?:item|dish))?\b/g,
+      " ",
+    )
+    .replace(
+      /\b(?:allergies|allergy|allergens?|intolerances?)\s*[:=]\s*/g,
+      "allergic to ",
+    )
+    .replace(/\b(?:intolerant|sensitive) to\b/g, "allergic to")
+    .replace(/\b(?:allergic|allergies|allergy) to[: ]+/g, "allergic to ")
+    .replace(/\b(?:no|not) (?:less than|under|below)\b/g, " ")
+    .replace(/\b(?:i'm|i am|im) not (?:a )?veg\b/g, "")
+    .replace(
+      /\b(?:(?:don't|do not) mind (?:eating )?|(?:okay|ok|fine) with )(?:nonveg|veg|jain|egg)\b/g,
+      "",
+    )
+    .replace(
+      /\b(?:veg|nonveg|jain|egg) (?:(?:is|are) )?(?:fine|okay|ok|allowed|acceptable)\b/g,
+      "",
+    );
+  if (
+    /\b(?:don't|do not|not|never) (?:avoid|exclude|mind|without|not)\b/.test(
+      input,
+    )
+  )
+    problem = choose;
+  for (const clause of input.split(/[.!?]|\b(?:but|however)\b/)) {
+    let listing = false;
+    let allergy = false;
+    // In "peanut and sesame allergies" the marker applies to the list.
+    const suffix = /[- ](?:free|allerg(?:y|ies)|intoleran(?:t|ce))\b/;
+    const parts = clause.split(/[,;|/+&•]|\b(?:and|or|nor|plus|as well as)\b/);
+    const suffixList =
+      parts.length > 1 &&
+      suffix.test(parts.at(-1) ?? "") &&
+      !/\b(no|avoid|without|except|allergic to|exclude)\b/.test(clause);
+    for (const part of parts) {
+      const phrase = part.trim();
+      if (!phrase) continue;
+      const negation = exclusionStart.exec(phrase);
+      if (negation) allergy = negation[0].startsWith("allerg");
+      const newClause =
+        /^(?:i (?:am|want|need|prefer)|i'm|show me|find|make it|only |strictly |(?:veg|jain|nonveg) (?:only|lunch|dinner|food)|(?:mild|less spicy|light)(?: (?:breakfast|lunch|dinner|meal|food))?$)/.test(
+          phrase,
+        );
+      const continuation: boolean =
+        !newClause &&
+        (listing ||
+          (suffixList && !/^(?:veg|jain|nonveg)(?: |$)/.test(phrase)));
+      const negative: string = negation
+        ? phrase.slice(negation.index + negation[0].length)
+        : continuation
+          ? phrase
+          : "";
+      listing = !!negative || suffix.test(phrase);
+      let positive = negation
+        ? phrase.slice(0, negation.index)
+        : continuation
+          ? ""
+          : phrase;
+      // Suffix exclusions such as "egg-free" must not also request egg dishes.
+      positive = positive.replace(
+        /\b(?:tree )?\w+[- ](?:free|allerg(?:y|ies)|intoleran(?:t|ce))\b/g,
+        (term) => {
+          exclude(term.replace(suffix, ""), true);
+          return "";
+        },
+      );
+      for (const match of positive.matchAll(/\b(veg|nonveg|jain|egg)\b/g))
+        wants.add(match[0] as NonNullable<Search["diet"]>);
+      if (!negative) continue;
+      exclude(negative.replace(suffix, ""), allergy || suffix.test(negative));
+    }
+  }
+  if (noNonveg || (meat && excluded.has("egg"))) wants.add("veg");
+  if (wants.has("jain")) wants.delete("veg");
+  const conflict =
+    wants.size > 1 ||
+    (wants.has("egg") && excluded.has("egg")) ||
+    (meat && wants.has("nonveg"));
+  if (conflict) problem = choose;
+  const diet = conflict ? undefined : wants.values().next().value;
+  return { diet, problem, meat, noNonveg, excludedHeat, zeroSpice };
+}
+export function refine(
+  previous: Filters,
+  message: string,
+  plan: Plan,
+  saved: Preferences,
+  pending?: DietQuestion,
+  unresolved: readonly string[] = [],
+  limits: readonly LimitQuestion[] = [],
+) {
+  const corrected = correction(numeric(message));
+  const text = (corrected ? "" : numeric(message)).replace(
+    /\b(?:(?:no|not) more than|not (?:above|over))\b/g,
+    "at most",
+  );
+  const f = { ...previous };
+  const excluded = new Set([
+    ...(saved.exclusions ?? []),
+    ...(f.excludeAllergens ?? []),
+  ]);
+  const unknown = new Set(unresolved);
+  if (corrected) unknown.delete(corrected);
+  const food = foodPolicy(text, excluded, unknown, pending);
+  const { diet } = food;
+  let problem = food.problem;
+  let question: DietQuestion | undefined;
+  if (excluded.size) f.excludeAllergens = [...excluded];
+  const city = (Object.keys(centres) as (keyof typeof centres)[]).find(
+    (k) =>
+      text.includes(k.toLowerCase()) ||
+      (k === "Bengaluru" && text.includes("bangalore")),
+  );
+  try {
+    // A new explicit exclusion supersedes a chat selection that it rules
+    // out. A saved diet still has to agree with the resulting selection.
+    const ruledOut =
+      (previous.diet === "nonveg" && (food.noNonveg || food.meat)) ||
+      (previous.diet === "egg" && excluded.has("egg"));
+    const current = mergedDiet(
+      saved.diet,
+      ruledOut ? undefined : previous.diet,
+    );
+    f.diet = current;
+    if (current === "egg" && diet && diet !== "egg")
+      problem =
+        "That conflicts with your egg filter. Would you like another egg dish?";
+    else
+      f.diet = current === "egg" ? current : mergedDiet(current ?? null, diet);
+    f.city = deliveryCity(saved, city ?? previous.city);
+  } catch (e) {
+    if (e instanceof CommerceError) problem = e.message;
+    else throw e;
+  }
+  if (food.noNonveg && (saved.diet === "nonveg" || food.problem)) {
+    problem =
+      saved.diet === "nonveg"
+        ? "Your saved diet conflicts with excluding non-vegetarian dishes. Check your saved preferences."
+        : choose;
+    question = "nonvegExcluded";
+  } else if (food.meat && (!f.diet || f.diet === "nonveg" || food.problem)) {
+    problem = meatQuestion;
+    question = "meat";
+  } else if (
+    food.problem === choose ||
+    (pending === "choice" && (!diet || problem))
+  ) {
+    problem = choose;
+    question = "choice";
+  }
+  if (/\bvegan\b/.test(text)) unknown.add("vegan");
+  const questions = new Set(limits);
+  const wantsMild =
+    food.zeroSpice ||
+    food.excludedHeat > 0 ||
+    /\b(mild|less spicy|light)\b/.test(text);
+  const wantsHot =
+    (text.replace(/\bless spicy\b/g, "").match(/\b(spicy|hot|teekha)\b/g)
+      ?.length ?? 0) > food.excludedHeat;
+  if (wantsHot && wantsMild) questions.add("spice");
+  else if (wantsHot) {
+    questions.delete("spice");
+    f.minSpice = 4;
+    delete f.maxSpice;
+  } else if (wantsMild) {
+    questions.delete("spice");
+    f.maxSpice = food.zeroSpice ? 0 : 2;
+    delete f.minSpice;
+  }
+  const prices: Pick<Filters, "maxTotal" | "maxPrice"> = {};
+  const times: number[] = [];
+  const minimum = new Set<LimitQuestion>();
+  const bounds = text.replace(
+    /\b(?:(?:not|no) (?:under|below|less than)|at least|minimum(?: of)?)\s*(?:₹|rs\.?)?\s*\d+\s*(?:min(?:ute)?s?\b)?/g,
+    (m) => {
+      minimum.add(/\d\s*min/.test(m) ? "eta" : "budget");
+      return " ";
+    },
+  );
+  for (const m of bounds.matchAll(/(\d+)\s*min(?:ute)?s?\b/g))
+    times.push(Number(m[1]));
+  const anytime = /\b(any time|remove eta|no time limit)\b/.test(text);
+  if (times.length) {
+    f.maxEta = Math.min(...times);
+    questions.delete("eta");
+  }
+  if (anytime && !times.length) {
+    delete f.maxEta;
+    questions.delete("eta");
+  }
+  if (anytime && times.length) questions.add("eta");
+  for (const m of bounds.matchAll(
+    /(?:under|within|below|at most|up to|budget(?: of)?|less than|max(?:imum)?|₹|rs\.?)\s*(?:₹|rs\.?)?\s*(\d+)\b(?!\s*min)/g,
+  )) {
+    const each =
+      /^\s*(?:each|per|a piece)/.test(bounds.slice(m.index + m[0].length)) ||
+      /per (?:dish|item)\s*$/.test(bounds.slice(0, m.index));
+    const field = each ? "maxPrice" : "maxTotal";
+    prices[field] = Math.min(prices[field] ?? Infinity, Number(m[1]));
+    questions.delete("budget");
+  }
+  Object.assign(f, prices);
+  for (const key of minimum) questions.add(key);
+  if (saved.budget !== null)
+    f.maxTotal = Math.min(f.maxTotal ?? Infinity, saved.budget);
+  const amount =
+    text.match(
+      /\b(?:for|make it|quantity|order|get me|i want|show me|find|need|bring me)\s+(\d+)\b(?!\s*min)/,
+    )?.[1] ??
+    text.match(/^(?:please )?(\d+)\b/)?.[1] ??
+    text.match(
+      /\b(\d+) (?:servings|portions|plates|people|of them|dosas?|biryanis?|pizzas?|burgers?)\b/,
+    )?.[1];
+  if (amount) f.quantity = Number(amount);
+  if ((f.quantity ?? 1) > 100 || f.quantity === 0)
+    problem = "How many portions would you like, from 1 to 100?";
+  if (f.maxEta !== undefined && (f.maxEta < 1 || f.maxEta > 1440))
+    problem = "What delivery limit should I use, in minutes from 1 to 1440?";
+  const cuisine =
+    cuisines.find((c) => text.includes(c)) ??
+    (/\bdessert\b/.test(text) ? "desserts" : literal(plan.cuisine, text));
+  if (cuisine && cuisines.includes(cuisine)) {
+    f.cuisine = cuisine;
+    delete f.q;
+  }
+  let dish = literal(plan.dish, text);
+  if (dish)
+    dish = dish
+      .replace(
+        /^(?:spicy|veg|non[- ]?veg(?:etarian)?|vegetarian|mild|jain|light) /,
+        "",
+      )
+      .replace(/(dosa|pizza|burger|biryani)s$/, "$1");
+  if (
+    dish &&
+    (/^(?:nonveg|veg|jain|egg)$/.test(normalizeFood(dish)) ||
+      /\b(?:no|avoid|except|without|nothing)\b/.test(dish))
+  )
+    dish = undefined;
+  if (
+    dish &&
+    !/^(?:food|meal|lunch|dinner|breakfast|something|nice|spicy|light|veg|vegetarian|jain|desserts?|dish|options|anything|more|mild|egg|chinese|r\d{3}|\d+)$/.test(
+      dish,
+    ) &&
+    !cuisines.includes(dish) &&
+    !Object.keys(centres).some((c) => dish!.includes(c.toLowerCase()))
+  ) {
+    if (previous.q !== dish && !cuisines.includes(cuisine ?? ""))
+      delete f.cuisine;
+    f.q = dish;
+  }
+  const explicit = text
+    .match(/\b(?:from|at|menu of)\s+(?!most\b)([^,?.!]+)/)?.[1]
+    ?.split(/\s+in\s+/)[0]
+    .trim();
+  const name = explicit ?? literal(plan.restaurant, text);
+  if (
+    name &&
+    name !== dish &&
+    !Object.keys(centres).some((c) => name.includes(c.toLowerCase())) &&
+    name !== "bangalore" &&
+    (explicit || /\b(restaurant|menu|cafe|house|kitchen|hub)\b/.test(text))
+  )
+    f.restaurant = name;
+  if (/\b(any dish|other options|alternatives?|anything else)\b/.test(text)) {
+    delete f.q;
+    delete f.cuisine;
+    delete f.restaurant;
+  }
+  const conflicts =
+    (excluded.has("shellfish") &&
+      /\b(prawns?|shrimp|crab)\b/.test(f.q ?? text)) ||
+    (excluded.has("egg") &&
+      /\begg (?:fried|curry|roll|biryani)/.test(f.q ?? text)) ||
+    (excluded.has("dairy") && /\bpaneer\b/.test(f.q ?? text));
+  if (conflicts)
+    problem =
+      "That dish conflicts with your exclusions. Ask for other options with the same safety filters.";
+  if (!problem && !f.city)
+    problem =
+      "Which city should I search? Bengaluru, Mumbai, Delhi, Hyderabad, Pune or Chennai?";
+  if (
+    !problem &&
+    (f.maxEta !== undefined ||
+      /\b(eta|near me|delivery time|how long)\b/.test(text)) &&
+    saved.lat === null
+  )
+    problem =
+      "Add delivery coordinates in Location, then try again. City alone cannot establish a simulated ETA.";
+  if (
+    !problem &&
+    /^(?:something nice|whatever|make it \d+|that one|add it)[.! ]*$/.test(
+      text,
+    ) &&
+    !previous.q &&
+    !previous.cuisine &&
+    !previous.restaurant
+  )
+    problem = "Which dish or cuisine would you like?";
+  if (questions.size)
+    problem = questions.has("spice")
+      ? "Conflicting spice requests. Would you like mild or spicy food?"
+      : questions.has("eta")
+        ? "Only maximum ETAs are supported. Which maximum in minutes should I use?"
+        : "Only maximum prices are supported. Which budget cap should I use?";
+  if (unknown.size) {
+    const terms = [...unknown].join(", ");
+    problem =
+      "The catalogue cannot verify these exclusions: " +
+      terms +
+      ". Recommendations and checkout are paused. Check directly with the restaurant. If a term was entered by mistake, correct it explicitly with “Correction: I am not allergic to <term>”.";
+  }
+  return {
+    filters: f,
+    problem,
+    question,
+    unresolved: [...unknown],
+    limitQuestions: [...questions],
+  };
+}

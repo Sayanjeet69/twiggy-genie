@@ -1,5 +1,9 @@
 # Architecture
 
+## Genie
+
+The [Genie agent](genie.md) lives in the API process. A structured model plan passes through conversation policy and a bounded MCP client. The server streams validated tool facts and a model follow-up as newline-delimited JSON. React handles checkout with authenticated REST calls. Chat memory is temporary. PostgreSQL remains the authority for preferences, carts, confirmations and orders.
+
 ## MCP
 
 The [MCP adapter](mcp.md) binds the official TypeScript SDK to the existing Express process. Each HTTP exchange validates the bearer against the database before SDK dispatch. The catalogue uses that request's preferences. Commerce calls independently authenticate inside their transactions. The inspect command computes a display reference from the checkout snapshot without writing an approval. Trusted REST checkout can compare it before issuing a fresh review credential.

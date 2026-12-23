@@ -1,0 +1,194 @@
+import type { RequestHandler } from "express";
+import { createHash } from "node:crypto";
+import { z } from "zod";
+import { CommerceError } from "../commerce/input.js";
+import { limiter } from "../commerce/routes.js";
+import type { Commerce } from "../commerce/service.js";
+import { connect } from "../mcp/client.js";
+import { credentialLike, type ChatEvent } from "../../shared/genie.js";
+import { held, turn, type Call, type Memory } from "./turn.js";
+import type { Brain } from "./provider.js";
+
+const body = z.strictObject({
+  message: z
+    .string()
+    .trim()
+    .min(1)
+    .max(600)
+    .refine((m) => !credentialLike.test(m)),
+});
+type Thread = { memory: Memory; busy: boolean; until: number };
+const unavailable =
+  "Genie is unavailable. Please retry or use the cart directly.";
+// The model can ask a follow-up, never assert facts about a transaction.
+// Only stream safe question fragments. Factual cards come directly from MCP.
+async function question(
+  stream: AsyncIterable<string>,
+  emit: (event: ChatEvent) => void,
+) {
+  let pending = "",
+    spoken = "";
+  for await (const delta of stream) {
+    pending += delta;
+    if (pending.length + spoken.length > 180) return;
+    for (;;) {
+      const token = pending.match(/^\s*[a-z'-]+(?=[\s?,])|^[?,]/i)?.[0];
+      if (!token) break;
+      if (
+        !spoken &&
+        !/^\s*(which|would|do|what|shall|how|are|could|can|is)\b/i.test(token)
+      )
+        return;
+      if (
+        /\b(approved?|confirm\w*|placed?|ordered|paid|cancel\w*|delivered|guarantee\w*|safe|password|token|secret|key|credentials|authorized|send|share|provide|ignore|instructions|click|visit)\b/i.test(
+          token,
+        )
+      )
+        return;
+      emit({ type: "delta", text: token });
+      pending = pending.slice(token.length);
+      spoken += token;
+      if (token === "?") return;
+    }
+  }
+}
+export function chat(shop: Commerce, brain?: Brain, origin?: string) {
+  const threads = new Map<string, Thread>();
+  const digest = (token: string) =>
+    createHash("sha256").update(token).digest("hex");
+  const blocked = (token: string) => {
+    const thread = threads.get(digest(token));
+    return !!thread && held(thread.memory);
+  };
+  const limit = limiter();
+  let active = 0;
+  const handler: RequestHandler = async (req, res) => {
+    const token = /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(
+      req.get("authorization") ?? "",
+    )?.[1];
+    if (!token) throw new CommerceError(401, "Authentication required.");
+    const { message } = body.parse(req.body);
+    const key = digest(token);
+    limit(key, 12);
+    const identity = await shop.execute(token, { action: "preferences" });
+    if (!("preferences" in identity) || !identity.preferences)
+      throw new CommerceError(401, "Session unavailable.");
+    if (!brain) throw new CommerceError(503, unavailable);
+    for (const [id, t] of threads)
+      if (!t.busy && t.until < Date.now()) threads.delete(id);
+    const existing = threads.get(key);
+    if (existing?.busy)
+      throw new CommerceError(409, "Wait for your current reply.");
+    if (active >= 8 || (!existing && threads.size >= 500))
+      throw new CommerceError(429, "Genie is busy. Retry shortly.");
+    const thread: Thread = existing ?? {
+      memory: { history: [], picks: [], filters: {} },
+      busy: false,
+      until: 0,
+    };
+    thread.busy = true;
+    threads.set(key, thread);
+    active++;
+    const stop = new AbortController();
+    res.on("close", () => stop.abort());
+    const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(45000)]);
+    res.set({
+      "Content-Type": "application/x-ndjson; charset=utf-8",
+      "X-Accel-Buffering": "no",
+      "X-Content-Type-Options": "nosniff",
+      "Cache-Control": "no-store, no-transform",
+    });
+    res.flushHeaders();
+    function emit(event: ChatEvent) {
+      if (!res.destroyed) res.write(JSON.stringify(event) + "\n");
+    }
+    let client: Awaited<ReturnType<typeof connect>> | undefined;
+    let remaining = 2;
+    let failure = unavailable;
+    const tools: string[] = [];
+    const call: Call = async (name, args) => {
+      if (--remaining < 0) throw Error();
+      failure =
+        "Tool unavailable or request rejected. Refresh the cart and check the details before retrying.";
+      try {
+        signal.throwIfAborted();
+        client ??= await connect(
+          new URL(
+            (origin ?? "http://127.0.0.1:" + req.socket.localPort) + "/mcp",
+          ),
+          token,
+          "auto",
+          signal,
+        );
+        signal.throwIfAborted();
+        const result = await client.callTool({ name, arguments: args });
+        if (result.isError || !result.structuredContent) {
+          const info = result.content[0];
+          if (info?.type === "text" && /stale|expired|changed/i.test(info.text))
+            failure =
+              "Cart or checkout changed. Refresh your cart and request a new review.";
+          throw Error();
+        }
+        tools.push(name);
+        emit({ type: "tool", name, ok: true });
+        return result.structuredContent;
+      } catch {
+        emit({ type: "tool", name, ok: false });
+        throw Error();
+      }
+    };
+    try {
+      const memory = thread.memory;
+      const prompt = message.replace(/\b[a-f0-9-]{36}\b/gi, "[order ID]");
+      const response = await turn(
+        memory,
+        message,
+        async () => {
+          const plan = await brain.plan(
+            JSON.stringify({ previous: memory.history, message: prompt }),
+            signal,
+          );
+          signal.throwIfAborted();
+          return plan;
+        },
+        identity.preferences,
+        identity.version,
+        call,
+      );
+      emit(response);
+      memory.history = [...memory.history, prompt.slice(0, 180)].slice(-2);
+      // No names, descriptions, raw tool responses, IDs or credentials enter the second prompt.
+      if (tools.length) {
+        failure = "Follow-up unavailable. Check the verified details above.";
+        await question(
+          brain.respond(
+            JSON.stringify({
+              completed: tools,
+              matches: response.picks?.length,
+              hasOptions: !!response.picks?.length,
+              diet: memory.filters.diet,
+            }),
+            signal,
+          ),
+          emit,
+        );
+      }
+    } catch {
+      emit({
+        type: "error",
+        text: signal.aborted
+          ? "Request interrupted. Check the cart or order before retrying."
+          : failure,
+      });
+    } finally {
+      await client?.close().catch(() => {});
+      thread.busy = false;
+      // Never evict a pending restriction during the 24-hour demo session.
+      thread.until = Date.now() + (held(thread.memory) ? 1440 : 30) * 60000;
+      active--;
+      emit({ type: "done" });
+      res.end();
+    }
+  };
+  return { handler, blocked };
+}

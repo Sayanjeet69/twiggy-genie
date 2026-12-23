@@ -21,7 +21,11 @@ export function limiter() {
     buckets.set(key, count + 1);
   };
 }
-export function commerceRoutes(service: Commerce) {
+export function commerceRoutes(
+  service: Commerce,
+  chat?: RequestHandler,
+  blocked?: (token: string) => boolean,
+) {
   const router = express.Router();
   const limit = limiter();
   const protect: RequestHandler = (req, res, next) => {
@@ -47,6 +51,7 @@ export function commerceRoutes(service: Commerce) {
     next();
   };
   const json = express.json({ limit: "8kb", inflate: false });
+  if (chat) router.post("/chat", protect, json, chat);
   const body = z.record(z.string(), z.unknown());
   const route =
     (action: Command["action"] | "create"): RequestHandler =>
@@ -64,6 +69,16 @@ export function commerceRoutes(service: Commerce) {
         req.get("Authorization") ?? "",
       )?.[1];
       if (!token) throw new CommerceError(401, "Authentication required.");
+      if (
+        blocked?.(token) &&
+        ["add", "update", "preview", "confirm", "extra", "place"].includes(
+          action,
+        )
+      )
+        throw new CommerceError(
+          409,
+          "Resolve the pending restriction in chat before continuing.",
+        );
       res.json(
         await service.execute(token, { ...data, ...req.params, action }),
       );

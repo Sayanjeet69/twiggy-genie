@@ -12,6 +12,7 @@ export function mcpEndpoint(
   shop: Commerce,
   catalogue: Catalogue,
   publicOrigin?: string,
+  blocked?: (token: string) => boolean,
 ): RequestHandler {
   const limit = limiter();
   return async (req, res) => {
@@ -73,8 +74,12 @@ export function mcpEndpoint(
       const { preferences, version } = identity;
       const handler = createMcpHandler(
         () =>
-          toolsFor(catalogue, preferences, version, (cmd) =>
-            shop.execute(token, cmd),
+          toolsFor(
+            catalogue,
+            preferences,
+            version,
+            (cmd) => shop.execute(token, cmd),
+            () => !!blocked?.(token),
           ),
         {
           legacy: "stateless",

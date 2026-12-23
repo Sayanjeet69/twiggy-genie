@@ -1,13 +1,13 @@
 # Twiggy Genie
 
-India AI Open Round 2 · Milestone 05
+India AI Open Round 2 · Milestone 06
 
 Use Node 22.14.0 and npm 11.5.2. Run commands from the repository root.
 
 1. Keep the six original competition files in the ignored `data/` directory. Tests use these local fixtures.
 2. Keep the existing `.env.local`. For a fresh checkout, copy `.env.example` to `.env.local` and supply Neon URLs for the same database. The runtime uses the pooled endpoint. Prisma CLI uses the direct endpoint.
 3. Run `npm ci` with dev dependencies. Installation generates the Prisma client locally and does not migrate the database.
-4. Run `npm run dev:api` and `npm run dev:web` in separate terminals. Open the URL printed by Vite. The API listens on loopback port 3000 unless PORT is set.
+4. Choose a [Genie provider](docs/genie.md) for chat. Run `npm run dev:api` and `npm run dev:web` in separate terminals. Open the URL printed by Vite. The API listens on loopback port 3000 unless PORT is set.
 
 Run `npm run validate:data` for a read-only report. Errors produce a nonzero exit. Warnings preserve known source anomalies.
 
@@ -15,13 +15,17 @@ Run `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test` and 
 
 See [architecture](docs/architecture.md) and [development rules](docs/development.md).
 
+## Ask Genie
+
+Try “Veg dosa in Bengaluru”, “make it two, no peanuts” and “add the first one”. Orders are simulated. Only the cart controls can approve or place one. Reloading the page starts a new demo identity. See the [agent guide](docs/genie.md) for the evaluation commands and session limits.
+
 ## Authenticated MCP
 
 Express also serves Streamable HTTP at `/mcp`. See the [MCP connection guide](docs/mcp.md) for the tested TypeScript client, 12 tools, HTTPS proxy settings and REST-only approval boundary. Run `npm run test:mcp` for the opt-in rollback-only Neon test.
 
 ## Demo checkout
 
-See the [commerce API and security model](docs/commerce.md) for the authenticated cart, preference, confirmation and order flow. The commerce migration is already deployed on Twiggy. No session or order is created on startup. Run `npm run test:commerce` for the opt-in Neon rollback test. Keep real credentials out of examples, chat, logs and Git.
+See the [commerce API and security model](docs/commerce.md) for the authenticated cart, preference, confirmation and order flow. The commerce migration is already deployed on Twiggy. Opening React creates a session. Run `npm run test:commerce` for the opt-in Neon rollback test. Keep real credentials out of examples, chat, logs and Git.
 
 ## Read-only discovery
 

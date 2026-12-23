@@ -1,7 +1,7 @@
 import { expect, it, afterAll, beforeAll } from "vitest";
 import request from "supertest";
 import { once } from "node:events";
-import { connect } from "../scripts/mcp-client.js";
+import { connect } from "../backend/mcp/client.js";
 import { createApp } from "../backend/app.js";
 import { commerce } from "../backend/commerce/service.js";
 import type { Tx } from "../backend/commerce/store.js";

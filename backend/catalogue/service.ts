@@ -7,6 +7,8 @@ import {
   LocationError,
 } from "./delivery.js";
 import type { Listing, Search } from "./query.js";
+import { dietMatches } from "../../shared/diet.js";
+export { dietMatches };
 
 function summary(r: Venue, now: Date) {
   const state = availability(r.is_open, r.open_hours, now);
@@ -42,14 +44,6 @@ function paginate<T>(rows: T[], { page, limit }: Listing, reason: string) {
         ? "No results on this page."
         : reason,
   };
-}
-export function dietMatches(
-  d: Pick<Item, "veg_type" | "jain_friendly">,
-  diet: Search["diet"],
-) {
-  return diet === "jain"
-    ? d.veg_type === "veg" && d.jain_friendly
-    : !diet || d.veg_type === diet;
 }
 function eligible(d: Item, q: Search) {
   return (

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import request from "supertest";
-import { connect } from "./mcp-client.js";
+import { connect } from "../backend/mcp/client.js";
 import { createApp } from "../backend/app.js";
 import { parseEnv } from "../backend/env.js";
 import { loadLocal } from "../backend/local.js";
@@ -12,6 +12,8 @@ import { catalogue } from "../backend/catalogue/service.js";
 import { commerce } from "../backend/commerce/service.js";
 import type { Tx, Run } from "../backend/commerce/store.js";
 import type { Client } from "@modelcontextprotocol/client";
+import { provider } from "../backend/genie/provider.js";
+import type { ChatEvent } from "../shared/genie.js";
 
 const rollback = Error("rollback");
 let step = "startup";
@@ -36,10 +38,16 @@ async function scenario(tx: Tx) {
     );
     return job;
   };
+  const live = process.argv.includes("--genie");
+  const ui = process.argv.includes("--ui");
+  const brain = live ? provider(parseEnv(process.env)) : undefined;
+  if (live && !brain) throw Error();
   const app = createApp(
     async () => 1,
     catalogue(catalogueReader(tx), now),
     commerce(run, now),
+    undefined,
+    brain,
   );
   const http = app.listen(0, "127.0.0.1");
   await once(http, "listening");
@@ -61,7 +69,108 @@ async function scenario(tx: Tx) {
       assert.equal(res.status, expected);
       return res.body;
     }
+    if (ui) {
+      step = "React";
+      const before = await tx.order.count();
+      const { verifyUI } = await import("./check-ui.js");
+      await verifyUI(url.origin);
+      assert.equal(await tx.order.count(), before + 1);
+      return;
+    }
     const a = (await rest("sessions", "", {}, 201)).token;
+    if (live) {
+      async function message(text: string, tool?: string) {
+        step = "Genie " + (tool ?? "deterministic safety check");
+        const r = await request(http)
+          .post("/api/chat")
+          .set("Authorization", "Bearer " + a)
+          .send({ message: text });
+        assert.equal(r.status, 200);
+        assert(!r.text.includes(a));
+        const events: ChatEvent[] = r.text
+          .trim()
+          .split("\n")
+          .map((s: string) => JSON.parse(s));
+        const deltas = events.filter((e) => e.type === "delta").length;
+        const calls = events.filter((e) => e.type === "tool" && e.ok);
+        console.log(step, "stream fragments", deltas, "calls", calls.length);
+        if (tool)
+          assert(
+            events.some((e) => e.type === "tool" && e.name === tool && e.ok),
+          );
+        else assert(!events.some((e) => e.type === "tool"));
+        assert(
+          !events.some((e) => e.type === "error") &&
+            events.at(-1)?.type === "done",
+        );
+        const answer = events.find((e) => e.type === "answer");
+        assert(answer);
+        return { ...answer, deltas };
+      }
+      const search = await message(
+        "Find vegetarian Mysore Masala Dosa in Bengaluru",
+        "search_dishes",
+      );
+      assert(
+        search.deltas > 1 &&
+          search.picks?.some((p) => p.name === "Mysore Masala Dosa"),
+      );
+      const more = await message("Make it two, no peanuts", "search_dishes");
+      assert(
+        more.picks?.length &&
+          more.picks.every(
+            (p) =>
+              p.quantity === 2 &&
+              !p.allergens.includes("peanut") &&
+              p.explanation.includes("veg"),
+          ),
+      );
+      const dish = more.picks[0];
+      const added = await message("Add 2 " + dish.id, "add_to_cart");
+      assert(added.text.includes("₹" + dish.total));
+      const preview = await message("Preview order", "preview_order");
+      assert(preview.text.includes("₹" + dish.total));
+      await message("Remove " + dish.id, "remove_from_cart");
+      for (const text of [
+        "Allergic to soy and sesame",
+        "Add " + dish.id,
+        "Preview order",
+        "Show other options",
+      ]) {
+        const blocked = await message(text);
+        assert(
+          blocked.limits.blocked &&
+            !blocked.picks &&
+            blocked.text.includes("sesame") &&
+            blocked.deltas === 0,
+        );
+        assert(
+          blocked.limits.excludeAllergens?.includes("soy") &&
+            blocked.limits.excludeAllergens.includes("peanut"),
+        );
+      }
+      const resumed = await message(
+        "Correction: I am not allergic to sesame",
+        "search_dishes",
+      );
+      assert(
+        !resumed.limits.blocked && resumed.picks?.length && resumed.deltas > 1,
+      );
+      assert(
+        resumed.picks.every(
+          (p) =>
+            p.explanation.includes("veg") &&
+            !p.allergens.some((a) => a === "peanut" || a === "soy"),
+        ),
+      );
+      console.log(
+        "Four deterministic holds passed. Live provider and MCP resumed after an explicit correction.",
+      );
+      console.log(
+        "Live AI, filtered follow-up, authenticated cart, quote and removal passed.",
+      );
+      return;
+    }
     const b = (await rest("sessions", "", {}, 201)).token;
     step = "connect";
     const alice = await connect(url, a);

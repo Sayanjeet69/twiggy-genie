@@ -1,4 +1,5 @@
 import { createApp } from "./app.js";
+import { provider } from "./genie/provider.js";
 import { commerce } from "./commerce/service.js";
 import { transactions } from "./commerce/store.js";
 import { catalogue } from "./catalogue/service.js";
@@ -14,6 +15,7 @@ const app = createApp(
   catalogue(catalogueReader(db), undefined, env.DELIVERY_SPEED_KMH),
   commerce(transactions(db), undefined, env.DELIVERY_SPEED_KMH),
   env.MCP_PUBLIC_ORIGIN,
+  provider(env),
 );
 const server = app.listen(env.PORT, "127.0.0.1", () =>
   console.log("API listening on port", env.PORT),

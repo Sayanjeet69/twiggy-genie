@@ -13,11 +13,14 @@ import type { Status } from "../shared/status.js";
 import type { Commerce } from "./commerce/service.js";
 import { commerceRoutes } from "./commerce/routes.js";
 import { mcpEndpoint } from "./mcp/http.js";
+import { chat } from "./genie/chat.js";
+import type { Brain } from "./genie/provider.js";
 export function createApp(
   check: () => Promise<unknown>,
   service?: Catalogue,
   shop?: Commerce,
   publicOrigin?: string,
+  brain?: Brain,
 ) {
   const app = express();
   app.disable("x-powered-by");
@@ -59,9 +62,11 @@ export function createApp(
       res.json(await service.dishes(searchQuery.parse(req.query)));
     });
   }
-  if (shop) app.use("/api", commerceRoutes(shop));
+  const genie = shop && service ? chat(shop, brain, publicOrigin) : undefined;
+  if (shop)
+    app.use("/api", commerceRoutes(shop, genie?.handler, genie?.blocked));
   if (shop && service)
-    app.all("/mcp", mcpEndpoint(shop, service, publicOrigin));
+    app.all("/mcp", mcpEndpoint(shop, service, publicOrigin, genie?.blocked));
   const handleError: ErrorRequestHandler = (error, _req, res, next) => {
     if (res.headersSent) return next(error);
     if (error instanceof LocationError)

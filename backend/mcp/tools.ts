@@ -77,6 +77,7 @@ export function toolsFor(
   saved: Preferences,
   current: number,
   execute: Execute,
+  blocked: () => boolean = () => false,
 ) {
   const server = new McpServer(
     { name: "twiggy-genie", version: "1.0.0" },
@@ -106,6 +107,20 @@ export function toolsFor(
       },
       async (args) => {
         try {
+          if (
+            blocked() &&
+            [
+              "search_dishes",
+              "get_menu",
+              "search_restaurants",
+              "add_to_cart",
+              "update_cart",
+              "preview_order",
+            ].includes(name)
+          )
+            return failure(
+              "Resolve the pending restriction in chat before continuing.",
+            );
           const value = await fn(inputSchema.parse(args));
           // Fail closed if a future service response gains sensitive fields.
           const json = JSON.stringify(value, (key, field) => {

@@ -1,0 +1,56 @@
+# Streaming Genie
+
+## Provider
+
+Use one server-side configuration in the API process or ignored `.env.local`. Never use a Vite-prefixed key. No provider means chat returns HTTP 503. There is no scripted substitute.
+
+- For OpenAI Chat Completions set `OPENAI_API_KEY`. The default model is `gpt-4.1-mini`. Set `GENIE_MODEL` to override it. A hosted provider receives the user's message and up to two abbreviated previous messages. Treat dietary requests as personal data. Never paste secrets.
+- For a local OpenAI-compatible server set `GENIE_LOCAL_URL=http://127.0.0.1:38821/v1`. The default model alias is `twiggy-local`. This setting takes priority and suppresses the cloud key. The server must support JSON Schema output and streamed chat completions. Redirects are rejected.
+
+The local verification used llama.cpp b13665 and Qwen2.5-1.5B-Instruct Q4_K_M. The Windows example assumes a verified runtime and model already present in ignored `build/genie-local`. They are not npm dependencies or Git assets. In a dedicated PowerShell terminal at the repository root run
+
+```powershell
+.\build\genie-local\runtime\llama-server.exe -m .\build\genie-local\model.gguf --host 127.0.0.1 --port 38821 -t 4 -c 4096 -np 1 --alias twiggy-local --no-webui --log-disable
+```
+
+In the API terminal run
+
+```powershell
+$env:GENIE_LOCAL_URL = "http://127.0.0.1:38821/v1"
+npm run dev:api
+```
+
+Start `npm run dev:web` separately. Use the same environment setting for live tests. Normal searches respect current IST hours. The integration harness uses a fixed lunch hour for reproducibility.
+
+## Conversation
+
+POST `/api/chat` with a session bearer and JSON containing only `message` (1–600 trimmed characters, 8 KB request cap). The client reads newline-delimited JSON events. Tool events report names and success flags. Answer events contain verified facts, optional picks, active limits and an optional tracked order ID. Delta events stream the model's follow-up question. Error events omit internal details. Done ends a completed stream. A disconnect can interrupt the response after a write. Refresh before retrying a cart operation.
+
+The Vercel AI SDK first requests a structured plan. The policy validates literal search terms, carries constraints and asks for missing details. The official MCP client talks to the existing authenticated HTTP endpoint on the actual loopback port or the configured public origin. The client never builds a destination from incoming headers. The MCP layer merges saved preferences again on every call. Chat cannot edit saved preferences. Model-selected actions alone never authorize a write. Cart edits require explicit commands and an observed item. Cancellation requires the full order ID and a direct command.
+
+The second model call receives only tool names, counts, a result flag and the diet category. It streams a short next question. The server projects factual fields directly from tool results. No raw catalogue text, dynamic tool schema, approval secret or bearer enters this step. Model output is plain text, never an executable instruction. Follow-up wording and natural-language extraction can be imperfect, especially with small models. Inspect active filters and listed allergens. Cross-contact is unknown.
+
+Use “Veg dosa for two in Bengaluru under ₹300 each”, “₹500 total”, “no dairy or peanuts”, “other options”, “why”, “add the first one”, “set D2118 to 3” or “remove D2118” with an actual displayed ID. Choose a restaurant by replying with its R-number. Set both coordinates under Location before requesting an ETA. The estimate is simulated. A budget without “each” applies to the total. Saved limits take priority. Chat filters are temporary and do not overwrite persistent preferences.
+
+The API permits 12 turns per session per minute, one active turn per session and eight process-wide. One turn permits two model calls (150 and 40 output tokens, zero retries), two tool calls and a 45-second abort signal. MCP HTTP requests have a 12-second timeout. Session-digest keyed memory holds two 180-character messages, filters, up to three picks and the last tracked order. At most 500 threads are retained. Idle entries expire after 30 minutes on subsequent requests. Pending restrictions extend retention to cover the 24-hour session. Restarting the API clears chat and pending restrictions. Restate restrictions after expiry or restart. React retains ten turns in memory. Reloading loses the current bearer and creates a different demo identity.
+
+## Unverified exclusions
+
+Genie checks explicit restrictions before planning. It keeps recognized labels and pauses recommendations, cart additions, quantity edits and checkout if any exclusion remains unverified. The same session check applies to authenticated MCP and REST operations in this API process. You can still remove items. No chat rule can establish ingredient or cross-contact safety. If an allergy is genuine, check directly with the restaurant.
+
+For a mistaken entry only, use a standalone correction such as `Correction: I am not allergic to sesame`. This retracts that exact unverified term only. Saved allergies, known labels and other pending exclusions remain. General permission and model suggestions cannot clear the block. The parser handles a bounded English vocabulary. Unusual descriptions may require restating the request. A list exceeding 64 unknown terms stays blocked for the session.
+
+## Checkout boundary
+
+React calls the existing REST preview, confirmation, extra confirmation above ₹2,000 and placement endpoints. It compares the server's itemized review with current chat limits before enabling approval. PostgreSQL transactions enforce saved policy, ownership, expiry, exact snapshot, total and version. Each approval rotates the proof. Placement has its own button and a lost response can be retried with the same proof. A stale checkout requires a fresh review. The UI displays the returned order ID and supports tracking and cancellation while PLACED.
+
+There is no MCP `place_order`. The current READY proof is a capability held by the trusted client. Resolving it by identity alone would let an agent decide when to submit. A future tool needs an independent, narrowly scoped finalization grant. A REST client with session access can still emulate clicks. The human confirmation boundary assumes a trusted frontend. Standard MCP OAuth, public HTTPS verification, independent multi-connection contention testing and the complete competition rubric remain outstanding.
+
+## Evaluation
+
+- `npm run eval` runs all 40 supplied intent rows (13 distinct phrasings across profiles) with a mock planner, real HTTP MCP and the original catalogue in memory, plus focused policy, commerce and transport checks. This measures invariants and orchestration, not provider accuracy or official points. Intent 5 has a saved ₹400 budget, so the above-₹2,000 path is exercised separately.
+- `npm run test:mcp` exercises all 12 tools against Neon.
+- `npm run test:genie` requires a real provider and verifies discovery, a filtered follow-up, a cart addition, a read-only quote and removal. It also verifies four blocked requests without inference or tool calls, then a live search after an explicit correction.
+- `npm run test:ui` mounts the React application in Happy DOM and uses the configured model and real HTTP endpoints for discovery, a quantity edit, both approvals, a single placement, tracking and cancellation. It does not test browser layout.
+
+The opt-in integration commands use the direct Twiggy database, one outer transaction and rollback. They never migrate or reseed. A hosted model can incur usage charges.

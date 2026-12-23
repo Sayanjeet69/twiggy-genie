@@ -1,2 +1,415 @@
 @import "tailwindcss";
-@source './main.tsx';
+@source './';
+:root {
+  font-family: "Segoe UI", Arial, sans-serif;
+  color: #203c32;
+  background: #faf8f1;
+  --green: #174735;
+  --orange: #c64112;
+  --line: #e4e4d8;
+}
+body {
+  margin: 0;
+}
+button,
+a {
+  cursor: pointer;
+  font-weight: 600;
+  transition: background 0.16s;
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 3px solid #b44514;
+  outline-offset: 3px;
+}
+button:hover:enabled {
+  background-color: #e3eedf;
+}
+header {
+  border-bottom: 1px solid var(--line);
+}
+.bar,
+main {
+  width: min(1180px, 92%);
+  margin: auto;
+  display: flex;
+  align-items: center;
+  gap: 24px;
+}
+.bar {
+  height: 78px;
+}
+.brand,
+h1,
+h2 {
+  font-family: Georgia, serif;
+  font-weight: 700;
+  letter-spacing: -0.045em;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  font-size: 30px;
+  margin-right: auto;
+  gap: 6px;
+}
+.brand span {
+  font: 24px Arial;
+  background: var(--orange);
+  color: white;
+  padding: 5px 9px;
+  border-radius: 12px;
+  transform: rotate(-8deg);
+  margin-right: 5px;
+}
+em,
+.eyebrow {
+  color: var(--orange);
+}
+.mobile {
+  display: none;
+}
+.location,
+.ideas button,
+.pick button,
+.step {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  background: #fffef9;
+  border: 1px solid #d6dacd;
+  border-radius: 30px;
+  padding: 10px 15px;
+}
+main {
+  align-items: flex-start;
+  gap: 5%;
+  padding: 36px 0;
+}
+.chat {
+  flex: 1;
+  min-width: 0;
+  height: calc(100dvh - 145px);
+  min-height: 525px;
+  display: flex;
+  flex-direction: column;
+}
+.intro {
+  margin: auto;
+  text-align: center;
+  display: grid;
+  justify-items: center;
+  gap: 16px;
+}
+.bowl {
+  width: clamp(150px, 26vh, 245px);
+}
+h1 {
+  font-size: clamp(2rem, 4vw, 3.6rem);
+  line-height: 1.1;
+}
+.intro p {
+  color: #57675d;
+  font-size: 17px;
+}
+.ideas {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}
+.composer {
+  display: flex;
+  align-items: center;
+  background: white;
+  border: 1px solid #cbd3c8;
+  padding: 10px 12px 10px 22px;
+  border-radius: 24px;
+  box-shadow: 0 5px 18px #233d2910;
+  margin-top: 16px;
+}
+.composer input {
+  flex: 1;
+  min-width: 0;
+  outline: none;
+}
+.composer:focus-within {
+  border-color: var(--green);
+}
+.composer button,
+.primary {
+  border-radius: 14px;
+  background: var(--green);
+  color: white;
+  padding: 12px;
+}
+.composer button {
+  border-radius: 50%;
+  min-width: 46px;
+  height: 46px;
+  padding: 0 6px;
+}
+.composer button[aria-label] {
+  font: 26px Arial;
+}
+.composer button:hover:enabled,
+.primary:hover:enabled {
+  background: #286349;
+}
+.primary {
+  width: 100%;
+}
+small,
+footer {
+  font-size: 13px;
+  color: #59695e;
+  display: block;
+  overflow-wrap: anywhere;
+}
+.note {
+  text-align: center;
+  padding-top: 12px;
+}
+aside,
+dialog {
+  width: 34%;
+  border: 1px solid var(--line);
+  background: #fffefb;
+  padding: 26px;
+  border-radius: 24px;
+  box-shadow: 0 6px 22px #233d2906;
+}
+h2 {
+  font-size: 29px;
+}
+h3 {
+  font-weight: 600;
+  margin: 14px 0;
+  font-size: 17px;
+}
+.split {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.link {
+  color: var(--green);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  font-size: 14px;
+  min-height: 36px;
+}
+.empty {
+  text-align: center;
+  margin: 54px auto;
+  color: #59695e;
+  font-size: 15px;
+}
+.empty svg {
+  margin: auto;
+}
+.empty strong {
+  font-size: 17px;
+  color: var(--green);
+  display: block;
+  margin: 10px auto 5px;
+}
+footer,
+.total,
+.receipt {
+  border-top: 1px dashed #cbd3c8;
+  padding-top: 18px;
+  margin-top: 20px;
+}
+footer {
+  text-align: center;
+}
+.line {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.line small {
+  margin: 5px 0;
+}
+.total {
+  font-size: 19px;
+  margin-bottom: 18px;
+}
+.step {
+  padding: 0 4px;
+  gap: 10px;
+}
+.step button {
+  width: 32px;
+  height: 34px;
+  font-size: 19px;
+  border-radius: 30px;
+}
+.review {
+  background: #f7f2df;
+  border-radius: 14px;
+  padding: 14px;
+  font-size: 14px;
+}
+.review ul {
+  list-style: disc;
+  padding: 8px 0 8px 18px;
+}
+.review p {
+  color: #9d3512;
+  margin-bottom: 8px;
+}
+.back {
+  display: block;
+  margin: 8px auto 0;
+}
+.messages {
+  overflow: auto;
+  flex: 1;
+  scrollbar-width: thin;
+  padding-right: 8px;
+  overflow-wrap: anywhere;
+}
+.mine {
+  margin: 18px 0 24px auto;
+  background: #e4edde;
+  padding: 12px 20px;
+  width: fit-content;
+  max-width: 85%;
+  border-radius: 20px 20px 4px 20px;
+}
+.eyebrow {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.tools {
+  margin: 4px 0;
+}
+.pick {
+  padding: 14px 18px;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 17px;
+  margin: 12px 0;
+}
+.pick p {
+  font-size: 14px;
+  margin: 6px 0;
+}
+.pick button {
+  flex-shrink: 0;
+  color: var(--orange);
+  border-color: #efc7aa;
+}
+[role="alert"] {
+  position: fixed;
+  bottom: 15px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #7b301a;
+  color: white;
+  border-radius: 12px;
+  padding: 12px 18px;
+  display: flex;
+  gap: 20px;
+  width: max-content;
+  max-width: 95%;
+}
+dialog {
+  margin: auto;
+  width: min(420px, 92%);
+  color: inherit;
+}
+dialog::backdrop {
+  background: #14291877;
+}
+dialog label {
+  display: block;
+  margin: 14px 0;
+}
+dialog input,
+dialog select {
+  border: 1px solid #999;
+  padding: 10px;
+  border-radius: 10px;
+  width: 100%;
+}
+@media (max-width: 820px) {
+  .bar {
+    height: 66px;
+    gap: 12px;
+  }
+  .brand {
+    font-size: 22px;
+    gap: 3px;
+  }
+  .brand span {
+    font-size: 16px;
+    padding: 4px 6px;
+  }
+  .mobile {
+    display: block;
+    font-size: 13px;
+  }
+  .location {
+    padding: 8px;
+    font-size: 12px;
+  }
+  .location svg {
+    display: none;
+  }
+  main {
+    display: block;
+    padding: 12px 0;
+  }
+  .chat {
+    height: calc(90dvh - 70px);
+    min-height: 520px;
+  }
+  .intro {
+    gap: 10px;
+  }
+  .bowl {
+    width: 150px;
+  }
+  .ideas button {
+    font-size: 13px;
+    padding: 8px 10px;
+  }
+  .composer {
+    padding: 6px 8px 6px 14px;
+  }
+  .note {
+    font-size: 12px;
+  }
+  aside {
+    width: 100%;
+    margin-top: 26px;
+    padding: 20px;
+  }
+  .empty {
+    margin: 24px 0;
+  }
+}
+@media (max-width: 390px) {
+  .brand span {
+    display: none;
+  }
+  .bar {
+    gap: 6px;
+  }
+  .intro h1 {
+    font-size: 28px;
+  }
+}

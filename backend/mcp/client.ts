@@ -7,6 +7,7 @@ export async function connect(
   url: URL,
   bearer: string,
   mode: "legacy" | "auto" = "auto",
+  signal?: AbortSignal,
 ) {
   if (
     url.pathname !== "/mcp" ||
@@ -22,10 +23,19 @@ export async function connect(
   )
     throw Error("Invalid MCP endpoint");
   const client = new Client(
-    { name: "twiggy-check", version: "1.0.0" },
+    { name: "twiggy-genie-client", version: "1.0.0" },
     { versionNegotiation: { mode }, logger: {} },
   );
   const transport = new StreamableHTTPClientTransport(url, {
+    fetch: (input, init) =>
+      fetch(input, {
+        ...init,
+        redirect: "error",
+        signal: AbortSignal.any([
+          AbortSignal.timeout(12000),
+          ...[signal, init?.signal].filter((s): s is AbortSignal => !!s),
+        ]),
+      }),
     requestInit: {
       headers: { Authorization: "Bearer " + bearer },
       redirect: "error",

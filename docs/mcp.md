@@ -8,10 +8,10 @@ The host application creates a demo identity with `POST /api/sessions` and body 
 
 This uses a preconfigured bearer header. It does not implement [MCP OAuth authorization](https://modelcontextprotocol.io/specification/latest/basic/authorization), authorization-server discovery, protected resource metadata, consent or OAuth token issuance. Clients that require that flow cannot connect automatically. No official competition scoring rubric was available to establish an OAuth or naming requirement.
 
-The tested client adapter is [scripts/mcp-client.ts](../scripts/mcp-client.ts). Example configuration in a trusted TypeScript host, using a bearer already held in memory:
+The [client adapter](../backend/mcp/client.ts) is shared by the agent and the integration test. A trusted TypeScript host can use a bearer already held in memory.
 
 ```ts
-import { connect } from "./scripts/mcp-client.js";
+import { connect } from "./backend/mcp/client.js";
 
 export async function discover(sessionBearer: string) {
   const client = await connect(

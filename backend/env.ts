@@ -22,6 +22,16 @@ export function parseEnv(input: NodeJS.ProcessEnv) {
         .refine((s) => URL.parse(s)?.origin === s)
         .optional(),
       DELIVERY_SPEED_KMH: z.coerce.number().min(1).max(60).default(15),
+      OPENAI_API_KEY: z.string().trim().min(1).optional(),
+      GENIE_MODEL: z
+        .string()
+        .regex(/^[\w./:-]{1,100}$/)
+        .optional(),
+      GENIE_LOCAL_URL: z
+        .string()
+        .regex(/^http:\/\/127\.0\.0\.1:\d{1,5}\/v1$/)
+        .pipe(z.url())
+        .optional(),
     })
     .safeParse(input);
   if (!result.success)
