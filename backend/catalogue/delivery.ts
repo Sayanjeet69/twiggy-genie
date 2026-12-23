@@ -28,7 +28,7 @@ export function distanceKm(
   return 12742 * Math.asin(Math.sqrt(Math.min(1, a)));
 }
 export class LocationError extends Error {}
-export function customer(query: Search) {
+export function customer(query: Pick<Search, "lat" | "lng" | "city">) {
   if (query.lat === undefined || query.lng === undefined) return null;
   const { lat, lng } = query;
   const city = Object.keys(centres).find((key) => {

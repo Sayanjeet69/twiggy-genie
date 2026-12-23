@@ -10,7 +10,13 @@ import {
 import { ZodError } from "zod";
 import { parse } from "node:querystring";
 import type { Status } from "../shared/status.js";
-export function createApp(check: () => Promise<unknown>, service?: Catalogue) {
+import type { Commerce } from "./commerce/service.js";
+import { commerceRoutes } from "./commerce/routes.js";
+export function createApp(
+  check: () => Promise<unknown>,
+  service?: Catalogue,
+  shop?: Commerce,
+) {
   const app = express();
   app.disable("x-powered-by");
   app.set("json escape", true);
@@ -51,6 +57,7 @@ export function createApp(check: () => Promise<unknown>, service?: Catalogue) {
       res.json(await service.dishes(searchQuery.parse(req.query)));
     });
   }
+  if (shop) app.use("/api", commerceRoutes(shop));
   const handleError: ErrorRequestHandler = (error, _req, res, next) => {
     if (res.headersSent) return next(error);
     if (error instanceof LocationError)

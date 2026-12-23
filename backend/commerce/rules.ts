@@ -1,0 +1,155 @@
+import type {
+  Allergen,
+  Diet,
+  OrderStatus,
+} from "../../database/generated/enums.js";
+import {
+  availability,
+  customer,
+  distanceKm,
+  estimate,
+} from "../catalogue/delivery.js";
+import { dietMatches } from "../catalogue/service.js";
+import { CommerceError, type Preferences } from "./input.js";
+
+export type Line = {
+  dishId: string;
+  name: string;
+  quantity: number;
+  unitPrice: number;
+  veg_type: Diet;
+  jain_friendly: boolean;
+  allergens: Allergen[];
+  prep_minutes: number;
+  restaurantId: string;
+  restaurantName: string;
+  city: string;
+  lat: number;
+  lng: number;
+  is_open: boolean;
+  open_hours: string;
+};
+export function location(p: Preferences) {
+  return customer({
+    city: p.city ?? undefined,
+    lat: p.lat ?? undefined,
+    lng: p.lng ?? undefined,
+  });
+}
+export function subtotal(items: Pick<Line, "unitPrice" | "quantity">[]) {
+  let total = 0;
+  for (const i of items) {
+    if (
+      !Number.isInteger(i.quantity) ||
+      i.quantity < 1 ||
+      i.quantity > 100 ||
+      !Number.isInteger(i.unitPrice) ||
+      i.unitPrice <= 0
+    )
+      throw new CommerceError(422, "Invalid price or quantity.");
+    total += i.unitPrice * i.quantity;
+    if (total > 2147483647)
+      throw new CommerceError(422, "Subtotal exceeds supported amount.");
+  }
+  return total;
+}
+export function quote(
+  lines: Line[],
+  p: Preferences,
+  at: Date,
+  speed: number,
+  maxEta: number | null,
+) {
+  const r = lines[0];
+  if (!r) throw new CommerceError(409, "Cart is empty.");
+  if (lines.some((l) => l.restaurantId !== r.restaurantId))
+    throw new CommerceError(409, "Clear the cart before changing restaurants.");
+  if (availability(r.is_open, r.open_hours, at) !== "open")
+    throw new CommerceError(422, "Restaurant is unavailable.");
+  const point = location(p);
+  if ((p.city && p.city !== r.city) || (point && point.city !== r.city))
+    throw new CommerceError(422, "Restaurant and delivery city differ.");
+  for (const d of lines) {
+    if (!dietMatches(d, p.diet ?? undefined))
+      throw new CommerceError(
+        422,
+        "Diet restriction conflicts with " + d.dishId,
+      );
+    if (d.allergens.some((a) => p.exclusions?.includes(a)))
+      throw new CommerceError(
+        422,
+        "Allergen exclusion conflicts with " + d.dishId,
+      );
+  }
+  const total = subtotal(lines);
+  if (p.budget !== null && total > p.budget)
+    throw new CommerceError(422, "Subtotal exceeds your budget.");
+  const km = point ? distanceKm(r.lat, r.lng, point.lat, point.lng) : null;
+  const eta = estimate(
+    km,
+    Math.max(...lines.map((d) => d.prep_minutes)),
+    speed,
+  );
+  if (maxEta !== null && (eta.minutes === null || eta.minutes > maxEta))
+    throw new CommerceError(
+      422,
+      eta.minutes === null
+        ? "Set delivery coordinates before requesting an ETA limit."
+        : "Estimated time exceeds the limit.",
+    );
+  const warnings = [
+    "Allergens reflect catalogue labels only. Cross-contact is unknown.",
+    "Total is the item subtotal only. No taxes or fees are simulated.",
+  ];
+  if (!p.diet) warnings.push("No dietary preference specified.");
+  if (p.exclusions === null) warnings.push("Allergy information not provided.");
+  if (!point) warnings.push("No coordinates provided. ETA unknown.");
+  else
+    warnings.push(
+      "Simulated travel and parallel preparation. No live traffic.",
+    );
+  return {
+    restaurant: { id: r.restaurantId, name: r.restaurantName, city: r.city },
+    items: lines.map(
+      ({
+        dishId,
+        name,
+        quantity,
+        unitPrice,
+        allergens,
+        veg_type,
+        jain_friendly,
+      }) => ({
+        dishId,
+        name,
+        quantity,
+        unitPrice,
+        allergens,
+        veg_type,
+        jain_friendly,
+        lineTotal: quantity * unitPrice,
+      }),
+    ),
+    currency: "INR",
+    subtotal: total,
+    total,
+    eta,
+    maxEta,
+    preferences: p,
+    warnings,
+    confirmationRequired: true,
+    extraRequired: total > 2000,
+  };
+}
+export function statusAt(
+  status: OrderStatus,
+  placedAt: Date,
+  now: Date,
+): OrderStatus {
+  if (status === "CANCELLED" || status === "DELIVERED") return status;
+  const minutes = (now.getTime() - placedAt.getTime()) / 60000;
+  if (minutes >= 30) return "DELIVERED";
+  if (minutes >= 15 || status === "OUT_FOR_DELIVERY") return "OUT_FOR_DELIVERY";
+  if (minutes >= 2 || status === "PREPARING") return "PREPARING";
+  return "PLACED";
+}

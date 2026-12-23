@@ -16,7 +16,8 @@
     "validate:data": "tsx scripts/validate.ts",
     "test:constraints": "tsx scripts/check-constraints.ts",
     "db:seed": "tsx scripts/catalogue-cli.ts seed",
-    "db:verify": "tsx scripts/catalogue-cli.ts verify"
+    "db:verify": "tsx scripts/catalogue-cli.ts verify",
+    "test:commerce": "tsx scripts/check-commerce.ts"
   },
   "license": "ISC",
   "type": "module",

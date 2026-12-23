@@ -43,14 +43,17 @@ function paginate<T>(rows: T[], { page, limit }: Listing, reason: string) {
         : reason,
   };
 }
+export function dietMatches(
+  d: Pick<Item, "veg_type" | "jain_friendly">,
+  diet: Search["diet"],
+) {
+  return diet === "jain"
+    ? d.veg_type === "veg" && d.jain_friendly
+    : !diet || d.veg_type === diet;
+}
 function eligible(d: Item, q: Search) {
-  if (
-    q.diet === "jain"
-      ? d.veg_type !== "veg" || !d.jain_friendly
-      : q.diet && d.veg_type !== q.diet
-  )
-    return false;
   return (
+    dietMatches(d, q.diet) &&
     !q.excludeAllergens.some((a) => d.allergens.includes(a)) &&
     (!q.q || d.name.toLowerCase().includes(q.q)) &&
     d.price <= (q.maxPrice ?? Infinity) &&

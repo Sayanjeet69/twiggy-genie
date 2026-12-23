@@ -1,5 +1,11 @@
 # Architecture
 
+## Commerce
+
+The [commerce contract](commerce.md) documents security assumptions, requests and state transitions. Express maps requests to strict commands. The service resolves the authenticated owner inside a PostgreSQL transaction and reuses catalogue availability, diet and distance rules. PostgreSQL row locks serialize operations per identity while cart versions detect stale client state. Prices stay in integer rupees.
+
+Migration `20261223164000_secure_commerce` adds User, AuthSession, Cart, CartItem, CheckoutConfirmation, Order and OrderItem. The user ID is also the permanent cart key. Each confirmation references its cart and uses the cart version as its second key. The same composite foreign key on Order prevents cross-owner confirmation references and duplicates. Restrictive foreign keys protect catalogue and order references. Session and cart-line children can cascade on parent deletion. No public deletion of identities or order history is implemented.
+
 ## Discovery
 
 Express parses strict Zod queries before calling the shared catalogue service. Prisma narrows reads by city or restaurant ID and omits descriptions. The service uses a single injected instant per request. Restaurant browsing sorts available first, then rating descending and ID ascending. Availability requires both the source flag and Asia/Kolkata local time inside the daily interval. Opening is inclusive and closing exclusive. Overnight hours cover the evening and the following morning.

@@ -1,0 +1,95 @@
+# Demo commerce API
+
+All paths below start with `/api`. Send JSON objects with `Content-Type: application/json`. Use the session credential in `Authorization: Bearer <session-token>` on every call except identity creation. Keep credentials out of URLs and logs. Checkout tokens belong only in JSON request bodies and protected responses. Examples use placeholders.
+
+## Identity and preferences
+
+- `POST /sessions` with `{}` creates a fresh demo identity and one empty cart. HTTP 201 returns `{"token":"<session-token>","expiresAt":"<ISO timestamp>","version":0}`. The session expires after 24 hours.
+- `DELETE /sessions/current` revokes the current session. There is no password, account recovery or way to resume a revoked identity.
+- `GET /preferences` returns `{version, preferences}`. Every preference starts at null. An empty exclusions array explicitly declares no exclusions. Null means unknown.
+- `PUT /preferences` replaces all settings. Include the current cart version. Example request for a new user:
+
+```json
+{
+  "version": 0,
+  "preferences": {
+    "diet": "veg",
+    "exclusions": ["peanut"],
+    "city": "Bengaluru",
+    "lat": 13.04221,
+    "lng": 77.61355,
+    "budget": 3000
+  }
+}
+```
+
+The response echoes the preferences and the next version. Diet accepts veg, jain, nonveg or null. Exclusions use the seven catalogue labels. Coordinates must be paired and geographically consistent. Budget is 1–10,000,000 whole rupees or null. To remove an existing exclusion, deliberately include `"confirmRemoval":true` at the top level after showing the user which exclusions will be lost. Changes invalidate existing checkout tokens even if the cart contents stay the same.
+
+Public discovery has explicit query filters and does not read identity defaults. The client should apply defaults to discovery. The server always enforces persisted restrictions at cart add/update and checkout. Checkout accepts only an optional additional maxEta limit at preview. To change other defaults, use the preferences endpoint. A cart can retain ineligible items after preferences change. Remove them before checkout.
+
+## Cart
+
+Use the latest version from the server for every write, including DELETE bodies. Concurrent edits with a stale version fail with 409. Refresh before trying again. Names are never item identifiers.
+
+| Method and path          | Example JSON body                             | Effect                           |
+| ------------------------ | --------------------------------------------- | -------------------------------- |
+| GET /cart                | —                                             | Current cart, items and subtotal |
+| POST /cart/items         | `{"version":1,"dishId":"D0001","quantity":6}` | Add to existing quantity         |
+| PUT /cart/items/D0001    | `{"version":2,"quantity":1}`                  | Replace quantity                 |
+| DELETE /cart/items/D0001 | `{"version":3}`                               | Remove one dish                  |
+| DELETE /cart             | `{"version":4}`                               | Clear cart                       |
+
+Each mutation returns the new cart. Quantities are 1–100 per dish. A cart is limited to one restaurant. Empty carts have zero subtotal and cannot be checked out. Amounts are integer INR. No fees, taxes or payments are simulated. The cart view alone is not permission to place an order.
+
+## Checkout
+
+This example continues immediately after adding six D0001 items while R001 is available. Use actual returned prices, version, tokens and requirements. Each successful approval replaces the previous token. A new preview replaces the outstanding checkout for that cart version.
+
+1. `POST /checkout/preview` with `{"version":2,"maxEta":20}`. The optional maximum is 1–1440 minutes and requires saved coordinates. The response includes the current items, labels, quantities, unit prices, line totals, restaurant, preferences, simulated or unknown ETA, warnings, version, total, stage, expiry and token. Show the user the complete preview before asking for approval.
+2. `POST /checkout/confirm` with `{"version":2,"total":2058,"token":"<review-token>","approve":true}` after explicit approval. For up to ₹2,000 this returns READY. Above ₹2,000 it returns EXTRA.
+3. Only for EXTRA, display the high total again and obtain a second distinct decision. `POST /checkout/confirm-high` with `{"version":2,"total":2058,"token":"<extra-token>","approveAbove2000":true}` returns READY. Never automatically advance through approval requests.
+4. `POST /orders` with `{"version":2,"total":2058,"token":"<ready-token>"}`. Only READY can create an order. Retry an uncertain placement with the exact same body and authenticated identity to retrieve the same order. The server returns the latest simulated status. If an approval response was lost before placement, get a fresh preview.
+
+Example placement response with placeholder ID and time:
+
+```json
+{
+  "id": "<order-uuid>",
+  "restaurantId": "R001",
+  "status": "PLACED",
+  "total": 2058,
+  "currency": "INR",
+  "placedAt": "<ISO timestamp>",
+  "cancelledAt": null,
+  "etaMinutes": 10,
+  "items": [
+    {
+      "dishId": "D0001",
+      "name": "Mysore Masala Dosa",
+      "quantity": 6,
+      "unitPrice": 343
+    }
+  ],
+  "simulated": true
+}
+```
+
+The estimate uses the slowest item preparation time once, assuming parallel preparation, plus simulated travel. It is unknown without coordinates. Cross-contact and unlisted ingredients cannot be assessed from the source labels.
+
+## Tracking and cancellation
+
+`GET /orders/:orderId` returns the current order. `POST /orders/:orderId/cancel` with `{}` can cancel only while PLACED. No GPS, restaurant dispatch, payment or refund occurs. The independent demonstration timeline uses elapsed time from placement. Before two minutes the status is PLACED, from two minutes PREPARING, from 15 minutes OUT_FOR_DELIVERY and from 30 minutes DELIVERED. CANCELLED and DELIVERED are terminal. Time is evaluated on access. Tracking persists forward transitions without a background job.
+
+## HTTP failures
+
+Expect JSON with an error message. HTTP 400 indicates invalid fields or JSON, 401 an invalid session, 403 a blocked origin, transport or unconfirmed allergy removal, 404 missing resources including another user's order, 409 stale state or an invalid transition, 413 oversized input, 415 unsupported encoding or media type, 422 failed eligibility, 429 a rate limit and 503 an internal failure. No commerce query strings are accepted. Use the server's returned version instead of predicting the next write.
+
+## Security model and operational limits
+
+- This demo authenticates possession of a random 32-byte bearer secret. Only SHA-256 digests of session and checkout credentials persist. No role, user ID or trusted price comes from the client. Identity, cart and order ownership are resolved on the server. Order item snapshots have no edit endpoint.
+- The API binds to loopback. Use HTTPS outside local development. A reverse proxy must terminate TLS, reject plaintext, overwrite forwarded protocol headers and avoid logging authorization, coordinates and bodies. Keep the UI same-origin. No ambient cookies or permissive CORS are configured. Cross-site Fetch Metadata requests are rejected. Store browser secrets only in memory, with session loss on reload. A compromised client, XSS or stolen bearer can act as the user. Explicit approval proves a credentialed protocol transition, not human presence.
+- A future MCP adapter must map independently authenticated callers to a trusted identity. Keep session secrets and approval issuance in trusted client/server code. Do not expose raw tokens, approval endpoints or preference-weakening actions to model context. Text is never a checkout credential.
+- Per-process, fixed one-minute IP buckets allow 5 identity attempts, 120 writes and 240 reads. The map is bounded and write bodies are capped at 8 KiB without decompression. Shared proxies can share quotas. Production requires proxy-aware distributed enforcement, retention policies for expired demo identities and stronger identity assurance.
+- An authenticated transaction locks the session, user and cart rows before using their state. Cart and preference edits advance one monotonic version. Catalogue inputs are read in dish-ID order under shared locks. A digest binds the owner, version, current lines including PostgreSQL row revisions, preferences, exact totals, ETA and preview details. A changed snapshot requires a new preview. An approval lasts at most five minutes from preview and never outlives its session.
+- Each approval transition rotates a random secret. Placement conditionally consumes READY and creates the order, copies item prices, clears the cart and increments its version in one transaction. The database permits one order per owner and version. A matching consumed token can retrieve that existing order only. There is no separate client idempotency key to lose. Concurrent lock timeouts can require an identical retry.
+- Run `npm test` offline. Run `npm run test:commerce` against the migrated Twiggy database for the HTTP integration scenario. It uses a fixed Kolkata lunchtime, two fresh users, the direct connection and a deliberately rolled-back outer transaction. Individual requests use savepoints. Overlapping calls queue on that one connection, so this checks duplicate handling and version conflicts without measuring independent production connection contention. Run during a quiet period because shared locks persist until rollback.

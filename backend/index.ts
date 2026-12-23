@@ -1,4 +1,6 @@
 import { createApp } from "./app.js";
+import { commerce } from "./commerce/service.js";
+import { transactions } from "./commerce/store.js";
 import { catalogue } from "./catalogue/service.js";
 import { catalogueReader } from "./catalogue/data.js";
 import { loadLocal } from "./local.js";
@@ -10,6 +12,7 @@ const db = createDatabase(env.DATABASE_URL);
 const app = createApp(
   () => db.$queryRaw`SELECT 1`,
   catalogue(catalogueReader(db), undefined, env.DELIVERY_SPEED_KMH),
+  commerce(transactions(db), undefined, env.DELIVERY_SPEED_KMH),
 );
 const server = app.listen(env.PORT, "127.0.0.1", () =>
   console.log("API listening on port", env.PORT),

@@ -1,6 +1,6 @@
 # Twiggy Genie
 
-India AI Open Round 2 · Milestone 03
+India AI Open Round 2 · Milestone 04
 
 Use Node 22.14.0 and npm 11.5.2. Run commands from the repository root.
 
@@ -14,6 +14,10 @@ Run `npm run validate:data` for a read-only report. Errors produce a nonzero exi
 Run `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test` and `npm run build`. Then `npm start` runs the compiled API. Serve `dist/web` separately with a same-origin proxy for `/api`.
 
 See [architecture](docs/architecture.md) and [development rules](docs/development.md).
+
+## Demo checkout
+
+See the [commerce API and security model](docs/commerce.md) for the authenticated cart, preference, confirmation and order flow. The commerce migration is already deployed on Twiggy. No session or order is created on startup. Run `npm run test:commerce` for the opt-in Neon rollback test. Keep real credentials out of examples, chat, logs and Git.
 
 ## Read-only discovery
 

@@ -37,6 +37,7 @@ model Restaurant {
   is_open     Boolean
   price_band  Int     @db.SmallInt
   dishes      Dish[]
+  orders      Order[]
 
   @@index([city, is_open, cuisine])
 }
@@ -54,5 +55,107 @@ model Dish {
   prep_minutes  Int        @db.SmallInt
   rating        Decimal    @db.Decimal(2, 1)
 
+  cartItems  CartItem[]
+  orderItems OrderItem[]
+
   @@index([restaurant_id, veg_type, price])
+}
+
+enum OrderStatus {
+  PLACED
+  PREPARING
+  OUT_FOR_DELIVERY
+  DELIVERED
+  CANCELLED
+}
+
+enum ApprovalStage {
+  REVIEW
+  EXTRA
+  READY
+  USED
+}
+
+model User {
+  id                String       @id @default(uuid()) @db.Uuid
+  diet              String?
+  exclusions        Allergen[]   @default([])
+  allergiesDeclared Boolean      @default(false)
+  city              String?
+  lat               Float?
+  lng               Float?
+  budget            Int?
+  session           AuthSession?
+  cart              Cart?
+}
+
+model AuthSession {
+  tokenHash String    @id @db.Char(64)
+  userId    String    @unique @db.Uuid
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime  @db.Timestamptz(3)
+  revokedAt DateTime? @db.Timestamptz(3)
+}
+
+model Cart {
+  userId        String                 @id @db.Uuid
+  user          User                   @relation(fields: [userId], references: [id], onDelete: Restrict)
+  version       Int                    @default(0)
+  items         CartItem[]
+  confirmations CheckoutConfirmation[]
+}
+
+model CartItem {
+  userId   String @db.Uuid
+  cart     Cart   @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  dishId   String @db.VarChar(5)
+  dish     Dish   @relation(fields: [dishId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  quantity Int    @db.SmallInt
+
+  @@id([userId, dishId])
+}
+
+model CheckoutConfirmation {
+  userId       String        @db.Uuid
+  cart         Cart          @relation(fields: [userId], references: [userId], onDelete: Restrict)
+  version      Int
+  tokenHash    String        @unique @db.Char(64)
+  snapshotHash String        @db.Char(64)
+  total        Int
+  maxEta       Int?
+  stage        ApprovalStage
+  expiresAt    DateTime      @db.Timestamptz(3)
+  consumedAt   DateTime?     @db.Timestamptz(3)
+  order        Order?
+
+  @@id([userId, version])
+}
+
+model Order {
+  id           String               @id @default(uuid()) @db.Uuid
+  userId       String               @db.Uuid
+  version      Int
+  confirmation CheckoutConfirmation @relation(fields: [userId, version], references: [userId, version], onDelete: Restrict)
+  restaurantId String               @db.VarChar(4)
+  restaurant   Restaurant           @relation(fields: [restaurantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  total        Int
+  etaMinutes   Int?
+  status       OrderStatus          @default(PLACED)
+  placedAt     DateTime             @db.Timestamptz(3)
+  cancelledAt  DateTime?            @db.Timestamptz(3)
+  items        OrderItem[]
+
+  @@unique([userId, version])
+}
+
+model OrderItem {
+  orderId   String @db.Uuid
+  order     Order  @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  dishId    String @db.VarChar(5)
+  dish      Dish   @relation(fields: [dishId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  name      String
+  quantity  Int    @db.SmallInt
+  unitPrice Int
+
+  @@id([orderId, dishId])
 }

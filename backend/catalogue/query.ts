@@ -10,7 +10,7 @@ export const centres = {
   Pune: [18.521, 73.866],
   Chennai: [13.081, 80.282],
 } as const;
-const city = z
+export const city = z
   .string()
   .trim()
   .transform((s, ctx) => {
