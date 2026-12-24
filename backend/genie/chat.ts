@@ -8,7 +8,7 @@ import { mcpCredential, type Commerce } from "../commerce/service.js";
 import { connect } from "../mcp/client.js";
 import { credentialLike, type ChatEvent } from "../../shared/genie.js";
 import { nextSafety, turn, type Call, type Memory } from "./turn.js";
-import type { Brain } from "./provider.js";
+import type { Brain, Metric } from "./provider.js";
 
 const body = z.strictObject({
   message: z
@@ -30,6 +30,7 @@ async function question(
   let pending = "",
     spoken = "";
   for await (const delta of stream) {
+    if (spoken.endsWith("?")) continue;
     pending += delta;
     if (pending.length + spoken.length > 180) return;
     for (;;) {
@@ -49,7 +50,7 @@ async function question(
       emit({ type: "delta", text: token });
       pending = pending.slice(token.length);
       spoken += token;
-      if (token === "?") return;
+      if (token === "?") break;
     }
   }
 }
@@ -60,6 +61,9 @@ export function chat(shop: Commerce, brain?: Brain, origin?: string) {
   const limit = limiter();
   let active = 0;
   const handler: RequestHandler = async (req, res) => {
+    const started = performance.now();
+    const modelCalls: Metric[] = [];
+    const toolCalls: object[] = [];
     const token: string | undefined =
       res.locals.browser ??
       /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(req.get("authorization") ?? "")?.[1];
@@ -114,6 +118,8 @@ export function chat(shop: Commerce, brain?: Brain, origin?: string) {
     const call: Call = async (name: string, args) => {
       if (--remaining < 0 || name === "place_order") throw Error();
       if (name === "preview_order") args = { ...args, readOnly: true };
+      const start = performance.now();
+      let ok = false;
       failure =
         "Tool unavailable or request rejected. Refresh the cart and check the details before retrying.";
       try {
@@ -135,12 +141,15 @@ export function chat(shop: Commerce, brain?: Brain, origin?: string) {
               "Cart or checkout changed. Refresh your cart and request a new review.";
           throw Error();
         }
+        ok = true;
         tools.push(name);
         emit({ type: "tool", name, ok: true });
         return result.structuredContent;
       } catch {
         emit({ type: "tool", name, ok: false });
         throw Error();
+      } finally {
+        toolCalls.push({ name, ok, ms: Math.round(performance.now() - start) });
       }
     };
     try {
@@ -166,6 +175,7 @@ export function chat(shop: Commerce, brain?: Brain, origin?: string) {
           const plan = await brain.plan(
             JSON.stringify({ previous: memory.history, message: prompt }),
             signal,
+            (e) => modelCalls.push(e),
           );
           signal.throwIfAborted();
           return plan;
@@ -189,6 +199,7 @@ export function chat(shop: Commerce, brain?: Brain, origin?: string) {
               diet: memory.filters.diet,
             }),
             signal,
+            (e) => modelCalls.push(e),
           ),
           emit,
         );
@@ -198,13 +209,24 @@ export function chat(shop: Commerce, brain?: Brain, origin?: string) {
         type: "error",
         text: signal.aborted
           ? "Request interrupted. Check the cart or order before retrying."
-          : failure,
+          : modelCalls.at(-1)?.status === "429"
+            ? "Model request limit reached. Check any displayed results and wait before retrying."
+            : failure,
       });
     } finally {
       await client?.close().catch(() => {});
       thread.busy = false;
       thread.until = Date.now() + 30 * 60000;
       active--;
+      if (process.env.GENIE_METRICS === "1" && brain.identity)
+        console.log(
+          JSON.stringify({
+            ...brain.identity,
+            modelCalls,
+            toolCalls,
+            turnMs: Math.round(performance.now() - started),
+          }),
+        );
       emit({ type: "done" });
       res.end();
     }

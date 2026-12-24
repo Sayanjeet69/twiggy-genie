@@ -4,7 +4,11 @@ import { Window, type HTMLInputElement } from "happy-dom";
 
 // Exercise React and HTTP with real commerce. The isolated safety suite supplies a stub planner.
 import { randomBytes } from "node:crypto";
-export async function verifyUI(origin: string, accounts = false) {
+export async function verifyUI(
+  origin: string,
+  accounts = false,
+  conversational = accounts,
+) {
   const window = new Window({ url: origin });
   const document = window.document;
   document.body.innerHTML = '<div id="root"></div>';
@@ -232,7 +236,13 @@ export async function verifyUI(origin: string, accounts = false) {
     }
     const placed = () => visited.filter((p) => p === "/api/orders").length;
     assert.equal(placed(), 1);
-    if (accounts) {
+    if (conversational) {
+      if (!accounts) {
+        await click("Sign in / Profile");
+        await click("End guest session");
+        await until(() => !!button("Veg dosa in Bengaluru"));
+        assert(!content().includes(id));
+      }
       await say("Yes");
       assert(content().includes("No active review"));
       await say("Veg dosa in Bengaluru");

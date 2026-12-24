@@ -1,12 +1,12 @@
 # Twiggy Genie
 
-India AI Open Round 2 · Mission 08A.2
+India AI Open Round 2 · Mission 08B
 
 Backend features are frozen. Changes are limited to verified defects, inference integration, frontend or evaluation requirements, and deployment compatibility. Time-of-day suggestions remain enabled. Weather stays disabled pending provider eligibility. Voice is planned for the functional frontend. [Group ordering](docs/08A.1.md) is deferred until mandatory functionality, genuine evaluations and submission readiness are secured.
 
-See the [requirements audit and backend contracts](docs/08A.md) for verification status, preference memory, live tracking, Hinglish and optional weather. Hosted evaluations and their results are pending.
+See the [requirements audit and backend contracts](docs/08A.md) for verification status, preference memory, live tracking, Hinglish and optional weather. [Live Groq smoke checks](docs/08B.md) passed locally. The official end-to-end evaluation is pending.
 
-> Twiggy production has all five migrations through `20261224060000_accounts_delivery`. Public hosting and hosted-model evaluations remain pending.
+> Twiggy production has all five migrations through `20261224060000_accounts_delivery`. Public hosting remains pending.
 
 Use Node 22.14.0 and npm 11.5.2. Run commands from the repository root.
 

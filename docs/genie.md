@@ -4,7 +4,8 @@
 
 Use one server-side configuration in the API process or ignored `.env.local`. Never use a Vite-prefixed key. No provider means chat returns HTTP 503. There is no scripted substitute.
 
-- For OpenAI Chat Completions set `OPENAI_API_KEY`. The default model is `gpt-4.1-mini`. Set `GENIE_MODEL` to override it. A hosted provider receives the user's message and up to two abbreviated previous messages. Treat dietary requests as personal data. Never paste secrets.
+- For Groq set `GENIE_PROVIDER=groq`, `GENIE_MODEL=openai/gpt-oss-120b` and a server-only `GROQ_API_KEY`. Leave `GENIE_LOCAL_URL` unset for hosted use. See [live evidence and quotas](08B.md).
+- For OpenAI Chat Completions set `GENIE_PROVIDER=openai` and `OPENAI_API_KEY`. The default model is `gpt-4.1-mini`. Set `GENIE_MODEL` to override it. A hosted provider receives the user's message and up to two abbreviated previous messages. Treat dietary requests as personal data. Never paste secrets.
 - For a local OpenAI-compatible server set `GENIE_LOCAL_URL=http://127.0.0.1:38821/v1`. The default model alias is `twiggy-local`. This setting takes priority and suppresses the cloud key. The server must support JSON Schema output and streamed chat completions. Redirects are rejected.
 
 The local verification used llama.cpp b13665 and Qwen2.5-1.5B-Instruct Q4_K_M. The Windows example assumes a verified runtime and model already present in ignored `build/genie-local`. They are not npm dependencies or Git assets. In a dedicated PowerShell terminal at the repository root run
@@ -42,7 +43,7 @@ Ask for a missing city, conflicting diet, unverified allergen or ambiguous item.
 
 A supported edit with a trailing constraint such as “add the second one, but no dairy” saves the restriction before editing. It compares the recommendation with the cart version before that change, then uses the new version and rechecks eligibility. An unknown allergen holds the edit. A swap under a budget checks the whole cart. Its relative spice request applies only to the replacement.
 
-For 07C, budget for up to eight simultaneous agent turns per process, provider streams, MCP connections and database contention. The 45-second signal covers model and tool execution after session and policy loading. Configure proxy streaming timeouts accordingly. Rate limits and transient context are process-local. Multiple replicas need coordinated limits and session routing.
+For hosting, budget for up to eight simultaneous agent turns per process, provider streams, MCP connections and database contention. The 45-second signal covers model and tool execution after session and policy loading. Configure proxy streaming timeouts accordingly. Rate limits and transient context are process-local. Multiple replicas need coordinated limits and session routing.
 
 ## Unverified exclusions
 

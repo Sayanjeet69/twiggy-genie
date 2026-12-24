@@ -22,6 +22,8 @@ export function parseEnv(input: NodeJS.ProcessEnv) {
         .refine((s) => URL.parse(s)?.origin === s)
         .optional(),
       DELIVERY_SPEED_KMH: z.coerce.number().min(1).max(60).default(15),
+      GENIE_PROVIDER: z.enum(["groq", "openai", "local"]).optional(),
+      GROQ_API_KEY: z.string().optional(),
       OPENAI_API_KEY: z.string().trim().min(1).optional(),
       GENIE_MODEL: z
         .string()
