@@ -1,3 +1,4 @@
+import { tracking } from "./events.js";
 import express, {
   type RequestHandler,
   type Response,
@@ -31,6 +32,7 @@ export function commerceRoutes(
   chat?: RequestHandler,
   origin?: string,
   catalogue?: Catalogue,
+  shutdown?: AbortSignal,
 ) {
   const secure = !!origin || process.env.NODE_ENV === "production";
   const name = secure ? "__Host-twiggy" : "twiggy";
@@ -146,11 +148,11 @@ export function commerceRoutes(
   if (catalogue)
     router.get("/discover", protect, async (req, res) => {
       if (!res.locals.browser) throw new CommerceError(401, "Sign in first.");
-      const q = await service.discovery(
+      const { q, memory } = await service.discovery(
         res.locals.browser,
         searchQuery.parse(req.query),
       );
-      res.json(await catalogue.dishes(q));
+      res.json(await catalogue.dishes(q, undefined, memory));
     });
   if (chat) router.post("/chat", protect, json, chat);
   router.post("/eval/token", protect, json, async (req, res) => {
@@ -232,6 +234,7 @@ export function commerceRoutes(
   add("post", "/checkout/confirm", "confirm");
   add("post", "/checkout/confirm-high", "extra");
   add("post", "/orders", "place");
+  router.get("/orders/:id/events", protect, tracking(service, 10000, shutdown));
   add("get", "/orders/:orderId", "track");
   add("post", "/orders/:orderId/cancel", "cancel");
   const errors: ErrorRequestHandler = (err, _req, res, next) => {

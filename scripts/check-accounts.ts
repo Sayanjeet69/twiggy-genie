@@ -282,6 +282,43 @@ export async function verifyAccounts(db: Tx, run: Run, includeUI = false) {
     } finally {
       await client.close();
     }
+    if (includeUI) {
+      const stream = (owner: string, id: string) =>
+        fetch(origin + "/api/" + id + "/events", {
+          headers: { Cookie: owner, Origin: origin, "X-Twiggy": "browser" },
+          signal: AbortSignal.timeout(4000),
+        });
+      assert.equal((await stream(second.cookie(), target)).status, 404);
+      const terminal = await stream(restored.cookie(), target);
+      assert.match(
+        terminal.headers.get("content-type") ?? "",
+        /text\/event-stream/,
+      );
+      assert.deepEqual(JSON.parse((await terminal.text()).split("data: ")[1]), {
+        id: placed.id,
+        status: "DELIVERED",
+      });
+      async function repeat() {
+        const version = (await req("cart")).version;
+        await req("cart/items", { version, dishId: "D0001", quantity: 1 });
+        const review = await req("checkout/preview", { version: version + 1 });
+        const confirmed = await req("checkout/confirm", {
+          ...proof(review),
+          approve: true,
+        });
+        return req("orders", proof(confirmed));
+      }
+      const cancelled = await repeat();
+      await req("orders/" + cancelled.id + "/cancel", {});
+      assert.deepEqual((await req("discover")).inferred.dishes, []);
+      await repeat();
+      seconds += 1800;
+      assert.deepEqual((await req("discover")).inferred.dishes, ["D0001"]);
+      assert.deepEqual((await second.request("discover")).inferred.dishes, []);
+      console.log(
+        "SSE ownership and terminal status, delivered preference memory, cancellation and isolation passed.",
+      );
+    }
     const previous = browser(restored.cookie());
     await req("auth/login", bob);
     await previous.request("auth/me", undefined, 401);

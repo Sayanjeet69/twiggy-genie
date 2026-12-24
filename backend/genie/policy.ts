@@ -28,6 +28,104 @@ const numbers = [
   "nine",
   "ten",
 ];
+// Normalize only recognized user phrases. Approval stays in the browser.
+export function normalizeRequest(raw: string) {
+  const text = raw.toLowerCase().trim().replace(/[.!]$/, "");
+  const number: Record<string, string> = {
+    ek: "1",
+    do: "2",
+    teen: "3",
+    chaar: "4",
+    paanch: "5",
+  };
+  const count = text.match(
+    /^(ek|do|teen|chaar|paanch|\d+) (kar do|aur add karo|aur daalo|hata do)(?:,\s*(.+))?$/,
+  );
+  if (count) {
+    const n = number[count[1]] ?? count[1];
+    const edit =
+      count[2] === "kar do"
+        ? "make it " + n
+        : count[2] === "hata do"
+          ? "remove " + n
+          : "add " + n + " more";
+    if (!count[3]) return edit;
+    // Normalize the trailing constraint below, without recursively parsing edits.
+    return edit + ", " + normalizeConstraints(count[3]);
+  }
+  const swap = text.match(
+    /^([a-z0-9 ]+) ki jagah kuch (kam spicy|sasta)(?: chahiye)?$/,
+  );
+  const restricted =
+    /\b(?:nahi|nahin|nhi|mat|bina|allerg\w*|without|avoid|no|not|andar|rupaye|under|within)\b/.test(
+      text,
+    );
+  if (swap && !restricted)
+    return (
+      "swap the " +
+      swap[1] +
+      " for something " +
+      (swap[2] === "sasta" ? "cheaper" : "less spicy")
+    );
+  const ordinal = text.match(/^(pehla|pehli|dusra|doosra|teesra) add karo$/);
+  if (ordinal)
+    return (
+      "add the " +
+      (ordinal[1].startsWith("p")
+        ? "first"
+        : ordinal[1] === "teesra"
+          ? "third"
+          : "second")
+    );
+  const remove = text.match(/^([a-z0-9 ]+) (?:hata do|remove karo)$/);
+  if (remove && !restricted)
+    return "remove " + (remove[1] === "isko" ? "it" : remove[1]);
+  if (/^(?:order dikhao|order preview dikhao|order check karo)$/.test(text))
+    return "preview order";
+  if (
+    !/\b(?:chahiye|chahie|nahi|nahin|nhi|mat|rupaye|rupay|andar|shakahari|teekha|tikha|anda|bina|se allergy|karo|kuch|haan|hata do|non veg)\b/.test(
+      text,
+    )
+  )
+    return raw;
+  return normalizeConstraints(text);
+}
+function normalizeConstraints(text: string) {
+  let out = text
+    .replace(/\b(?:nahin|nhi)\b/g, "nahi")
+    .replace(/\b(?:anda|ande)\b/g, "egg")
+    .replace(/\b(?:moongphali|mungfali)\b/g, "peanut")
+    .replace(/\bdoodh\b/g, "dairy")
+    .replace(/\b(?:teekha|tikha)\b/g, "spicy")
+    .replace(
+      /\b((?!(?:nahi|mat|chahiye|chahie|hai|do|karo|andar|veg|jain)\b)[a-z]+(?:(?: (?:aur|and) |,\s*)[a-z]+)+) (nahi(?: hona)?(?: chahiye)?|se allergy(?: hai)?)\b/g,
+      (_, list: string, suffix: string) =>
+        (suffix.startsWith("se") ? "allergic to " : "no ") +
+        list.replace(/ aur |,\s*/g, " and "),
+    )
+    .replace(/\bkam spicy\b/g, "mild")
+    .replace(/\b(\d+) (?:rupaye|rupay|rs)(?: ke andar)?\b/g, "under $1")
+    .replace(
+      /\b(\d+) (?:minute|minutes|mins?) ke andar\b/g,
+      "within $1 minutes",
+    )
+    .replace(/\b(\d+) ke andar\b/g, "under $1")
+    .replace(/\b([a-z]+) se allergy(?: hai)?\b/g, "allergic to $1")
+    .replace(/\bbina ([a-z]+)(?: ke)?\b/g, "without $1")
+    .replace(
+      /\b(non[- ]?veg|[a-z]+) (?:nahi|mat)(?: hona| daalna| dalo)?(?: chahiye)?\b/g,
+      "no $1",
+    )
+    .replace(/\b(?:chahiye|chahie|kuch)\b/g, " ")
+    .replace(/\baur\b/g, "and")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (/\bjain\b/.test(text) && /\bonion garlic nahi\b/.test(text))
+    out = out.replace("onion no garlic", "jain");
+  if (/\b(?:nahi|mat|bina|allergy hai|andar|rupaye?)\b/.test(out))
+    return "avoid unverified ingredient";
+  return out;
+}
 export function numeric(message: string) {
   return message
     .toLowerCase()

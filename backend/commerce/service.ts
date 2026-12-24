@@ -1,3 +1,4 @@
+import { favorites } from "../catalogue/context.js";
 import { randomUUID } from "node:crypto";
 import { identities, digest, issue } from "./auth.js";
 export { mcpCredential } from "./auth.js";
@@ -325,6 +326,28 @@ async function changeAddress(
   return { addresses, version: await bump(tx, owner) };
 }
 export function commerce(run: Run, now = () => new Date(), speed = 15) {
+  async function history(tx: Tx, userId: string) {
+    const rows = await tx.order.findMany({
+      where: { userId, status: { not: "CANCELLED" } },
+      orderBy: [{ placedAt: "desc" }, { id: "desc" }],
+      take: 20,
+      select: {
+        status: true,
+        placedAt: true,
+        restaurantId: true,
+        restaurant: { select: { cuisine: true } },
+        items: {
+          take: 25,
+          orderBy: { dishId: "asc" },
+          select: { dishId: true },
+        },
+      },
+    });
+    const at = now();
+    return favorites(
+      rows.filter((o) => statusAt(o.status, o.placedAt, at) === "DELIVERED"),
+    );
+  }
   async function discovery(bearer: string, query: Search) {
     return run(async (tx) => {
       const owner = await lockOwner(tx, digest(bearer), now);
@@ -333,21 +356,33 @@ export function commerce(run: Run, now = () => new Date(), speed = 15) {
           409,
           "Resolve the pending restriction in chat first.",
         );
-      return restrictSearch(
+      const q = restrictSearch(
         mergeSearch(owner.preferences, query),
         owner.safety,
       );
+      return {
+        q,
+        memory:
+          q.q || q.restaurant || q.cuisine
+            ? undefined
+            : await history(tx, owner.userId),
+      };
     });
   }
   async function mcpContext(bearer: string) {
     return run(async (tx) => {
-      const { safety, preferences, version } = await lockOwner(
+      const { safety, preferences, version, userId } = await lockOwner(
         tx,
         digest(bearer),
         now,
         "mcp",
       );
-      return { safety, preferences, version };
+      return {
+        safety,
+        preferences,
+        version,
+        history: () => run((t) => history(t, userId)),
+      };
     });
   }
   async function beginTurn(

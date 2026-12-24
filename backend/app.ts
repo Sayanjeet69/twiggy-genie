@@ -21,6 +21,7 @@ export function createApp(
   shop?: Commerce,
   publicOrigin?: string,
   brain?: Brain,
+  shutdown?: AbortSignal,
 ) {
   const app = express();
   app.disable("x-powered-by");
@@ -66,7 +67,7 @@ export function createApp(
   if (shop)
     app.use(
       "/api",
-      commerceRoutes(shop, genie?.handler, publicOrigin, service),
+      commerceRoutes(shop, genie?.handler, publicOrigin, service, shutdown),
     );
   if (shop && service)
     app.all("/mcp", mcpEndpoint(shop, service, publicOrigin));

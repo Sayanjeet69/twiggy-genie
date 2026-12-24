@@ -1,6 +1,10 @@
 # Twiggy Genie
 
-India AI Open Round 2 · Milestone 07B.4
+India AI Open Round 2 · Mission 08A.2
+
+Backend features are frozen. Changes are limited to verified defects, inference integration, frontend or evaluation requirements, and deployment compatibility. Time-of-day suggestions remain enabled. Weather stays disabled pending provider eligibility. Voice is planned for the functional frontend. [Group ordering](docs/08A.1.md) is deferred until mandatory functionality, genuine evaluations and submission readiness are secured.
+
+See the [requirements audit and backend contracts](docs/08A.md) for verification status, preference memory, live tracking, Hinglish and optional weather. Hosted evaluations and their results are pending.
 
 > Twiggy production has all five migrations through `20261224060000_accounts_delivery`. Public hosting and hosted-model evaluations remain pending.
 

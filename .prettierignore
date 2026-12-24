@@ -3,3 +3,4 @@ dist/
 database/generated/
 package-lock.json
 neon.ts
+docs/COMPETITION_BRIEF.md

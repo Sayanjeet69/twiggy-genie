@@ -67,7 +67,8 @@ export function mcpEndpoint(
     }
     try {
       limit("mcp:" + req.ip, 720);
-      const { preferences, version, safety } = await shop.mcpContext(token);
+      const { preferences, version, safety, history } =
+        await shop.mcpContext(token);
       const handler = createMcpHandler(
         () =>
           toolsFor(
@@ -76,6 +77,7 @@ export function mcpEndpoint(
             version,
             (cmd) => shop.execute(token, cmd, "mcp"),
             safety,
+            history,
           ),
         {
           legacy: "stateless",

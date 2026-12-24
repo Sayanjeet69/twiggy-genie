@@ -123,6 +123,54 @@ export async function start() {
     return api<Profile>("auth/me");
   }
 }
+// Fetch supports the same browser CSRF and session-context headers as other requests.
+export async function watchOrder(
+  id: string,
+  signal: AbortSignal,
+  notify: (status: string) => void,
+) {
+  while (!signal.aborted) {
+    const res = await send(
+      "orders/" + id + "/events",
+      undefined,
+      "GET",
+      signal,
+    );
+    const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = "";
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += value;
+        const frames = buffer.split("\n\n");
+        buffer = frames.pop()!;
+        for (const frame of frames) {
+          const line = frame.split("\n").find((l) => l.startsWith("data: "));
+          if (!line) continue;
+          const event = JSON.parse(line.slice(6));
+          if (
+            event.id !== id ||
+            ![
+              "PLACED",
+              "ACCEPTED",
+              "PREPARING",
+              "OUT_FOR_DELIVERY",
+              "CANCELLED",
+              "DELIVERED",
+            ].includes(event.status)
+          )
+            throw Error();
+          if (!signal.aborted) notify(event.status);
+          if (["DELIVERED", "CANCELLED"].includes(event.status)) return;
+        }
+      }
+    } finally {
+      await reader.cancel();
+    }
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+  }
+}
 export async function ask(
   message: string,
   signal: AbortSignal,

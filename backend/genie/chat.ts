@@ -1,5 +1,6 @@
 import type { RequestHandler } from "express";
 import { createHash } from "node:crypto";
+import { normalizeRequest } from "./policy.js";
 import { z } from "zod";
 import { CommerceError } from "../commerce/input.js";
 import { limiter } from "../commerce/routes.js";
@@ -63,7 +64,7 @@ export function chat(shop: Commerce, brain?: Brain, origin?: string) {
       res.locals.browser ??
       /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(req.get("authorization") ?? "")?.[1];
     if (!token) throw new CommerceError(401, "Authentication required.");
-    const { message } = body.parse(req.body);
+    const message = normalizeRequest(body.parse(req.body).message);
     const key = digest(token);
     limit(key, 12);
     for (const [id, t] of threads)

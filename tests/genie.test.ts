@@ -12,7 +12,7 @@ import { commerce, mcpCredential } from "../backend/commerce/service.js";
 import type { Tx } from "../backend/commerce/store.js";
 import { createApp } from "../backend/app.js";
 import { connect } from "../backend/mcp/client.js";
-import { refine } from "../backend/genie/policy.js";
+import { normalizeRequest, refine } from "../backend/genie/policy.js";
 import type { Plan, Brain } from "../backend/genie/provider.js";
 import {
   nextSafety,
@@ -575,6 +575,24 @@ describe("trusted input and contextual edits", () => {
     ]);
     expect(call.mock.calls.at(-1)?.[1].dishId).toBe("D0001");
   });
+  it("preserves a mixed quantity change and dairy restriction through cart routing", async () => {
+    const cart = { ...current, items: lines.slice(0, 1), subtotal: 600 };
+    const call = vi.fn<Call>().mockResolvedValue(cart);
+    const state = memory();
+    await turn(
+      state,
+      normalizeRequest("Do kar do, dairy nahi."),
+      plan,
+      saved,
+      4,
+      call,
+    );
+    expect(state.filters.excludeAllergens).toContain("dairy");
+    expect(call.mock.calls.at(-1)).toEqual([
+      "update_cart",
+      { dishId: "D0001", version: 4, quantity: 2 },
+    ]);
+  });
   it("distinguishes absolute, relative and whole-line changes", async () => {
     const cart = { ...current, items: lines.slice(0, 1), subtotal: 600 };
     for (const [message, quantity] of [
@@ -708,6 +726,71 @@ describe("trusted input and contextual edits", () => {
     ]);
   });
 });
+it("normalizes Hinglish constraints before policy and holds unknown exclusions", () => {
+  const check = (m: string) =>
+    nextSafety(
+      { filters: {}, unresolved: [], limitQuestions: [] },
+      normalizeRequest(m),
+      empty,
+    );
+  expect(
+    check("Kuch spicy veg chahiye, 300 rupaye ke andar.").filters,
+  ).toMatchObject({ maxTotal: 300, minSpice: 4, diet: "veg" });
+  expect(check("30 minute ke andar chahiye.").filters.maxEta).toBe(30);
+  expect(check("Jain food chahiye, onion garlic nahi.").filters.diet).toBe(
+    "jain",
+  );
+  expect(check("Peanut nahi hona chahiye.").filters.excludeAllergens).toContain(
+    "peanut",
+  );
+  expect(check("anda nahi").filters.excludeAllergens).toContain("egg");
+  expect(check("non veg nahi").filters.diet).toBe("veg");
+  expect(check("Non-veg nahi chahiye.").filters.diet).toBe("veg");
+  expect(check("Anda nahi chahiye.").filters.excludeAllergens).toContain("egg");
+  for (const phrase of [
+    "Peanut aur dairy se allergy hai",
+    "peanut, dairy nahi",
+    "peanut nahi aur dairy nahi",
+    "peanut se allergy hai aur dairy nahi",
+  ]) {
+    expect(check(phrase).filters.excludeAllergens).toEqual(
+      expect.arrayContaining(["peanut", "dairy"]),
+    );
+  }
+  expect(check("Veg chahiye aur peanut nahi").filters).toMatchObject({
+    diet: "veg",
+    excludeAllergens: ["peanut"],
+  });
+  expect(check("Peanut nahi hata do").unresolved.length).toBeGreaterThan(0);
+  expect(check("Do kar do, dairy nahi.").filters.excludeAllergens).toContain(
+    "dairy",
+  );
+  expect(check("Do kar do, 30 minute ke andar").filters.maxEta).toBe(30);
+  expect(check("Peanut nahi aur 300 ke andar").filters).toMatchObject({
+    maxTotal: 300,
+    excludeAllergens: ["peanut"],
+  });
+  expect(check("sesame nahi").unresolved).toContain("sesame");
+});
+it("separates Hinglish cart commands from complete browser approval", () => {
+  expect(normalizeRequest("Do kar do.")).toBe("make it 2");
+  expect(normalizeRequest("Ek aur add karo.")).toBe("add 1 more");
+  expect(normalizeRequest("Paneer ki jagah kuch kam spicy chahiye.")).toBe(
+    "swap the paneer for something less spicy",
+  );
+  expect(normalizeRequest("Order dikhao")).toBe("preview order");
+  expect(affirmative("Haan, order confirm karo.")).toBe(true);
+  for (const text of [
+    "haan",
+    "Haan, lekin quantity badha do.",
+    "Haan, par order abhi mat karo.",
+    "haan, order confirm mat karo",
+    "haan, order confirm karo agar 300 ke andar",
+    "haan, order confirm karo, do kar do",
+    "'haan, order confirm karo'",
+  ])
+    expect(affirmative(text)).toBe(false);
+});
 const users = new Map<string, Preferences>();
 function register(token: string, profile: Preferences) {
   profile = { ...profile };
@@ -720,6 +803,7 @@ function register(token: string, profile: Preferences) {
 }
 const safetyByProfile = new Map<Preferences, unknown>();
 const tx = {
+  order: { findMany: async () => [] },
   cart: { update: async () => {} },
   user: {
     update: async ({

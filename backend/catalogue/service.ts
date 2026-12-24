@@ -1,3 +1,9 @@
+import {
+  contextReasons,
+  type Favorites,
+  type City,
+  type Conditions,
+} from "./context.js";
 import type { Item, Load, Venue } from "./data.js";
 import {
   availability,
@@ -75,7 +81,12 @@ function rank(d: Item, r: Venue, q: Search, minutes: number | null) {
     (text + spice + 5 * d.rating + 3 * r.rating + price + eta).toFixed(4),
   );
 }
-export function catalogue(load: Load, now = () => new Date(), speed = 15) {
+export function catalogue(
+  load: Load,
+  now = () => new Date(),
+  speed = 15,
+  weather?: (city: City) => Promise<Conditions>,
+) {
   async function list(q: Listing) {
     const rows = await load({ city: q.city }, false);
     const time = now();
@@ -95,7 +106,7 @@ export function catalogue(load: Load, now = () => new Date(), speed = 15) {
       );
     return paginate(restaurants, q, "No restaurants match these filters.");
   }
-  async function dishes(q: Search, id?: string) {
+  async function dishes(q: Search, id?: string, memory?: Favorites) {
     const point = customer(q);
     const missingLocation = q.maxEta !== undefined && !point;
     const rows = await load(
@@ -107,6 +118,13 @@ export function catalogue(load: Load, now = () => new Date(), speed = 15) {
     const restaurant = id ? summary(rows[0], time) : null;
     if (restaurant && point && restaurant.city !== point.city)
       throw new LocationError();
+    const city = q.city ?? point?.city;
+    const personalize = !!memory && !id && !q.q && !q.cuisine && !q.restaurant;
+    const conditions =
+      personalize && city
+        ? await weather?.(city as City).catch(() => undefined)
+        : undefined;
+    const hour = new Date(+time + 330 * 60000).getUTCHours();
     const results = rows
       .flatMap((r) => {
         const venue = summary(r, time);
@@ -138,8 +156,31 @@ export function catalogue(load: Load, now = () => new Date(), speed = 15) {
           if (eta.minutes !== null)
             explanation.push("Simulated ETA " + eta.minutes + " min");
           if (!venue.available) explanation.push("Unavailable for orders");
+          const reasons =
+            personalize && city ? contextReasons(d.name, hour, conditions) : [];
+          const preference = personalize
+            ? memory.dishes.includes(d.id)
+              ? 3
+              : memory.restaurants.includes(r.id)
+                ? 2
+                : memory.cuisines.includes(r.cuisine)
+                  ? 1
+                  : 0
+            : 0;
+          if (preference)
+            explanation.push(
+              [
+                "",
+                "Often ordered cuisine",
+                "Often ordered restaurant",
+                "Often ordered dish",
+              ][preference],
+            );
+          explanation.push(...reasons);
           return [
             {
+              preference,
+              context: reasons.length,
               ...d,
               restaurant: venue,
               quantity: q.quantity,
@@ -151,7 +192,13 @@ export function catalogue(load: Load, now = () => new Date(), speed = 15) {
           ];
         });
       })
-      .sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
+      .sort(
+        (a, b) =>
+          b.preference - a.preference ||
+          b.context - a.context ||
+          b.score - a.score ||
+          a.id.localeCompare(b.id),
+      );
     const reason = missingLocation
       ? "Supply lat and lng to check the maximum ETA."
       : restaurant
@@ -159,6 +206,7 @@ export function catalogue(load: Load, now = () => new Date(), speed = 15) {
         : "No dishes at available restaurants meet all constraints.";
     return {
       ...paginate(results, q, reason),
+      ...(personalize ? { inferred: memory } : {}),
       ...(restaurant ? { restaurant } : {}),
     };
   }

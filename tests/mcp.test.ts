@@ -28,6 +28,7 @@ const menu = catalogue(
   now,
 );
 const tx = {
+  order: { findMany: async () => [] },
   $queryRaw: async (_sql: unknown, key: string) => {
     if (![a, b, "e".repeat(43), "c".repeat(43)].map(hash).includes(key))
       return [];
@@ -140,8 +141,24 @@ it.each(["auto", "legacy"] as const)(
           "cancel_order",
         ]),
       );
-      for (const tool of tools)
+      for (const tool of tools) {
         expect(tool.inputSchema.additionalProperties).toBe(false);
+        expect(tool.outputSchema).toMatchObject({
+          type: "object",
+          additionalProperties: false,
+        });
+      }
+      const none = await client.callTool({
+        name: "search_dishes",
+        arguments: { q: "unlistedfoodxyz" },
+      });
+      expect(none.structuredContent).toMatchObject({ items: [], total: 0 });
+      const conflict = await client.callTool({
+        name: "search_dishes",
+        arguments: { diet: "egg" },
+      });
+      expect(conflict.isError).toBe(true);
+      expect(conflict.structuredContent).toBeUndefined();
       const result = await client.callTool({
         name: "get_preferences",
         arguments: {},

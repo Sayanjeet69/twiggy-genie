@@ -1,6 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { Allergen, Diet } from "../../database/generated/enums.js";
+import { Allergen, Diet, OrderStatus } from "../../database/generated/enums.js";
 import {
   centres,
   dishDiet,
@@ -65,6 +65,90 @@ const snapshotItem = z.strictObject({
   quantity,
   unitPrice: z.int(),
 });
+const venue = z.strictObject({
+  id: restaurantId,
+  name: z.string(),
+  city,
+  cuisine: z.string(),
+  rating: z.number(),
+  price_band: z.int(),
+  open_hours: z.string(),
+  sourceOpen: z.boolean(),
+  available: z.boolean(),
+  availability: z.string(),
+});
+const pagination = {
+  total: z.int(),
+  limit: z.int(),
+  page: z.int(),
+  message: z.string().nullable(),
+};
+const menuOutput = z.strictObject({
+  ...pagination,
+  restaurant: venue.optional(),
+  allergyNotice: z.string(),
+  inferred: z
+    .strictObject({
+      restaurants: z.array(restaurantId),
+      cuisines: z.array(z.string()),
+      dishes: z.array(dishId),
+    })
+    .optional(),
+  items: z.array(
+    z.strictObject({
+      id: dishId,
+      name: z.string(),
+      restaurant_id: restaurantId,
+      price: z.int(),
+      rating: z.number(),
+      veg_type: z.enum(Diet),
+      jain_friendly: z.boolean(),
+      spice_level: spice,
+      prep_minutes: z.int(),
+      allergens: z.array(z.enum(Allergen)),
+      restaurant: venue,
+      quantity,
+      total: z.int(),
+      score: z.number(),
+      context: z.int(),
+      preference: z.int(),
+      explanation: z.array(z.string()),
+      eta: z.strictObject({
+        kind: z.enum(["unknown", "simulated"]),
+        minutes: z.int().nullable(),
+        distanceKm: z.number().nullable(),
+        travelMinutes: z.int().nullable(),
+      }),
+    }),
+  ),
+});
+const cartOutput = z.strictObject({
+  version,
+  restaurantId: restaurantId.nullable(),
+  subtotal: z.int(),
+  currency: z.literal("INR"),
+  items: z.array(snapshotItem.extend({ spice_level: spice })),
+});
+const profileOutput = z.strictObject({
+  version,
+  diet: preferenceDiet.nullable(),
+  city: city.nullable(),
+  budget: z.int().nullable(),
+  exclusions: z.array(z.enum(Allergen)).nullable(),
+  hasCoordinates: z.boolean(),
+});
+const tracked = z.strictObject({
+  id: orderId,
+  restaurantId,
+  status: z.enum(OrderStatus),
+  total: z.int(),
+  placedAt: z.iso.datetime(),
+  cancelledAt: z.iso.datetime().nullable(),
+  etaMinutes: z.int().nullable(),
+  items: z.array(snapshotItem),
+  currency: z.literal("INR"),
+  simulated: z.literal(true),
+});
 const patch = z.strictObject({
   version,
   diet: preferenceDiet.optional(),
@@ -92,6 +176,7 @@ export function toolsFor(
   current: number,
   execute: Execute,
   safety: Safety,
+  history: () => Promise<import("../catalogue/context.js").Favorites>,
 ) {
   const server = new McpServer(
     { name: "twiggy-genie", version: "1.0.0" },
@@ -191,13 +276,19 @@ export function toolsFor(
         ),
       });
     },
+    false,
+    z.strictObject({ ...pagination, items: z.array(venue) }),
   );
   async function dishes(args: object, id?: string) {
     const q = restrictSearch(
       mergeSearch(saved, searchQuery.parse(query(args))),
       safety,
     );
-    const result = await catalogue.dishes(q, id);
+    const result = await catalogue.dishes(
+      q,
+      id,
+      id || q.q || q.restaurant || q.cuisine ? undefined : await history(),
+    );
     if (!result) throw new CommerceError(404, "Restaurant not found.");
     if (result.restaurant && q.city && result.restaurant.city !== q.city)
       throw new CommerceError(422, "Menu outside saved city.");
@@ -214,6 +305,8 @@ export function toolsFor(
     "Read a filtered menu by original restaurant ID. Unavailable restaurants are browse-only.",
     z.strictObject({ ...filters, restaurantId }),
     ({ restaurantId, ...args }) => dishes(args, restaurantId),
+    false,
+    menuOutput,
   );
   tool(
     "search_dishes",
@@ -225,12 +318,16 @@ export function toolsFor(
       restaurant: text.optional(),
     }),
     (args) => dishes(args),
+    false,
+    menuOutput,
   );
   tool(
     "get_preferences",
     "Read saved safety defaults and cart version. Null means unknown.",
     z.strictObject({}),
     async () => displayPreferences(saved, current),
+    false,
+    profileOutput,
   );
   tool(
     "update_preferences",
@@ -262,6 +359,7 @@ export function toolsFor(
       return displayPreferences(preferences, current + 1);
     },
     true,
+    profileOutput,
   );
   const line = z.strictObject({ version, dishId, quantity });
   tool(
@@ -270,12 +368,15 @@ export function toolsFor(
     line,
     (args) => execute({ ...args, action: "add" }),
     true,
+    cartOutput,
   );
   tool(
     "view_cart",
     "Read cart items, subtotal in INR and current version.",
     z.strictObject({}),
     () => execute({ action: "cart" }),
+    false,
+    cartOutput,
   );
   tool(
     "update_cart",
@@ -283,6 +384,7 @@ export function toolsFor(
     line.extend({ replacement }),
     (args) => execute({ ...args, action: "update" }),
     true,
+    cartOutput,
   );
   tool(
     "remove_from_cart",
@@ -290,6 +392,7 @@ export function toolsFor(
     z.strictObject({ version, dishId }),
     (args) => execute({ ...args, action: "remove" }),
     true,
+    cartOutput,
   );
   tool(
     "preview_order",
@@ -362,6 +465,8 @@ export function toolsFor(
     "Read your simulated order status and item snapshots.",
     z.strictObject({ orderId }),
     (args) => execute({ ...args, action: "track" }),
+    false,
+    tracked,
   );
   tool(
     "cancel_order",
@@ -369,6 +474,7 @@ export function toolsFor(
     z.strictObject({ orderId }),
     (args) => execute({ ...args, action: "cancel" }),
     true,
+    tracked,
   );
   return server;
 }

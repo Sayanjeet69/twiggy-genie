@@ -62,7 +62,7 @@ function mixedEdit(message: string) {
   const [, edit, restriction] = parts;
   if (
     swapRequest(edit) ||
-    /^(?:make (?:it|that) \d+|add (?:the )?(?:first|second|third|it|d\d{4}|\d+ more))$/.test(
+    /^(?:make (?:it|that) \d+|remove \d+|add (?:the )?(?:first|second|third|it|d\d{4}|\d+ more))$/.test(
       edit,
     )
   )

@@ -195,6 +195,12 @@ async function scenario(tx: Tx) {
     clients.push(bob);
     const { tools } = await alice.listTools();
     assert.equal(tools.length, 13);
+    assert(
+      tools.every(
+        (t) =>
+          t.inputSchema.type === "object" && t.outputSchema?.type === "object",
+      ),
+    );
     assert(!tools.some((t) => /confirm|session/.test(t.name)));
     console.log(
       "Connected",

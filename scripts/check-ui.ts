@@ -58,8 +58,10 @@ export async function verifyUI(origin: string, accounts = false) {
     button(name)!.click();
     await wait(50);
   }
+  let unmount: (() => void) | undefined;
   try {
-    await import("../frontend/main.js");
+    const { root } = await import("../frontend/main.js");
+    unmount = () => root.unmount();
     if (accounts) {
       await click("Sign in / Profile");
       await until(() => !!button("Register this guest"));
@@ -291,6 +293,7 @@ export async function verifyUI(origin: string, accounts = false) {
       "INR. Both approvals, one order, returned ID, tracking and cancellation passed.",
     );
   } finally {
+    unmount?.();
     globalThis.fetch = original;
     await window.happyDOM.close();
   }

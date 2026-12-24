@@ -20,7 +20,7 @@ export function conflicts(review: Review, limits: Limits) {
   );
 }
 export function affirmative(message: string) {
-  return /^(?:yes(?:,? (?:place the order|i confirm))?|confirm the order|go ahead|place it)[.!]?$/i.test(
+  return /^(?:yes(?:,? (?:place the order|i confirm))?|confirm the order|go ahead|place it|haan,? order confirm karo)[.!]?$/i.test(
     message.trim().replace(/[ \t]+/g, " "),
   );
 }

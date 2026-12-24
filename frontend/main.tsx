@@ -4,6 +4,7 @@ import {
   api,
   ApiError,
   ask,
+  watchOrder,
   start,
   type Cart,
   type Order,
@@ -80,6 +81,26 @@ function App() {
     });
   }
   useEffect(init, []);
+  const live =
+    order && !["DELIVERED", "CANCELLED"].includes(order.status)
+      ? order.id
+      : undefined;
+  useEffect(() => {
+    if (!live) return;
+    const stop = new AbortController();
+    void watchOrder(live, stop.signal, (status) =>
+      setOrder((o) =>
+        o?.id === live && !["DELIVERED", "CANCELLED"].includes(o.status)
+          ? { ...o, status }
+          : o,
+      ),
+    ).catch((e) => {
+      if (stop.signal.aborted) return;
+      if (e instanceof ApiError && e.status === 401) switchUser(false);
+      else setError("Live updates paused. Use Track order to refresh.");
+    });
+    return () => stop.abort();
+  }, [live]);
   useEffect(() => {
     bottom.current?.scrollIntoView({ block: "nearest" });
   }, [history]);
@@ -323,6 +344,11 @@ function App() {
               <div ref={bottom} />
             </div>
           )}
+          {order && (
+            <small role="status">
+              Order {order.id} · {order.status.replaceAll("_", " ")}
+            </small>
+          )}
           <form
             className="composer"
             onSubmit={(e) => {
@@ -417,7 +443,7 @@ function App() {
     </>
   );
 }
-const root = createRoot(document.getElementById("root")!);
+export const root = createRoot(document.getElementById("root")!);
 let revision = 0;
 const channel = window.BroadcastChannel
   ? new window.BroadcastChannel("twiggy-identity")

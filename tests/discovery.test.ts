@@ -1,4 +1,9 @@
-import { it, expect } from "vitest";
+import {
+  contextReasons,
+  favorites,
+  weatherProvider,
+} from "../backend/catalogue/context.js";
+import { it, expect, vi } from "vitest";
 import request from "supertest";
 import { readFileSync } from "node:fs";
 import { createApp } from "../backend/app.js";
@@ -12,6 +17,80 @@ import {
 import { parseCatalogue, readSource } from "../scripts/catalogue.js";
 import { searchQuery } from "../backend/catalogue/query.js";
 
+it("uses only repeated choices, preserves constraints and skips personalization for named dishes", async () => {
+  const row = {
+    restaurantId: "R001",
+    restaurant: { cuisine: "South Indian" },
+    items: [{ dishId: "D0010" }],
+  };
+  const history = favorites([row, row]);
+  expect(favorites([row]).dishes).toEqual([]);
+  const dishes = [
+    base,
+    { ...base, id: "D0010", name: "Rice", rating: 2, price: 200 },
+  ];
+  const service = catalogue(async () => [{ ...first, dishes }], now);
+  const ids = async (input: object) =>
+    (await service.dishes(
+      searchQuery.parse({ city: "Bengaluru", ...input }),
+      undefined,
+      history,
+    ))!.items.map((d) => d.id);
+  expect(await ids({})).toEqual(["D0010", "D0001"]);
+  expect(await ids({ q: "dosa" })).toEqual(["D0001"]);
+  expect(await ids({ maxTotal: "150" })).toEqual(["D0001"]);
+  dishes[1].allergens = ["peanut"];
+  expect(await ids({ excludeAllergens: "peanut" })).toEqual(["D0001"]);
+});
+it("uses local meal windows and bounded cached city weather with fallback", async () => {
+  expect(contextReasons("Dosa", 8, undefined)).toContain(
+    "Breakfast suggestion",
+  );
+  expect(contextReasons("Dosa", 17, undefined)).toEqual([]);
+  expect(contextReasons("Soup", 12, "rain")).toHaveLength(1);
+  const request = vi.fn(async () =>
+    Response.json({
+      current: { time: 1, temperature_2m: 34, precipitation: 0 },
+    }),
+  );
+  const weather = weatherProvider(request, () => 1000);
+  expect(await weather("Delhi")).toBe("hot");
+  await weather("Delhi");
+  expect(request).toHaveBeenCalledTimes(1);
+  for (const current of [
+    { time: 1, temperature_2m: 500, precipitation: 0 },
+    { time: 1, temperature_2m: 36, precipitation: -1 },
+    { time: 5000, temperature_2m: 36, precipitation: 0 },
+  ]) {
+    const invalid = weatherProvider(
+      async () => Response.json({ current }),
+      () => 1000,
+    );
+    expect(await invalid("Delhi")).toBeUndefined();
+  }
+  expect(
+    await weatherProvider(async () => {
+      throw Error();
+    })("Delhi"),
+  ).toBeUndefined();
+  const service = catalogue(
+    async () => [
+      { ...first, dishes: [base, { ...base, id: "D0022", name: "Lassi" }] },
+    ],
+    now,
+    15,
+    weather,
+  );
+  expect(
+    (
+      await service.dishes(
+        searchQuery.parse({ city: "Bengaluru" }),
+        undefined,
+        favorites([]),
+      )
+    )?.items[0].name,
+  ).toBe("Lassi");
+});
 const now = () => new Date("2026-12-23T07:00:00Z");
 const base: Item = {
   id: "D0001",
