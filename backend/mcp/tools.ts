@@ -17,6 +17,7 @@ import {
   dishId,
   orderId,
   quantity,
+  replacement,
   version,
   maxEta,
   type Command,
@@ -184,6 +185,10 @@ export function toolsFor(
         ...q,
         city: restrictCity(deliveryCity(saved, q.city), safety.filters.city),
         available: q.available ?? true,
+        minRestaurantRating: Math.max(
+          q.minRestaurantRating ?? 0,
+          safety.filters.minRestaurantRating ?? 0,
+        ),
       });
     },
   );
@@ -274,8 +279,8 @@ export function toolsFor(
   );
   tool(
     "update_cart",
-    "Replace a cart line quantity at the current version.",
-    line,
+    "Set quantity or atomically swap for a cheaper or milder dish from the same restaurant, preserving quantity.",
+    line.extend({ replacement }),
     (args) => execute({ ...args, action: "update" }),
     true,
   );

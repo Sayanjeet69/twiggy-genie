@@ -107,7 +107,7 @@ export function chat(shop: Commerce, brain?: Brain, origin?: string) {
       if (!res.destroyed) res.write(JSON.stringify(event) + "\n");
     }
     let client: Awaited<ReturnType<typeof connect>> | undefined;
-    let remaining = 2;
+    let remaining = 3;
     let failure = unavailable;
     const tools: string[] = [];
     const call: Call = async (name: string, args) => {
@@ -172,11 +172,12 @@ export function chat(shop: Commerce, brain?: Brain, origin?: string) {
         identity.preferences,
         identity.version,
         call,
+        identity.priorVersion,
       );
       emit(response);
       memory.history = [...memory.history, prompt.slice(0, 180)].slice(-2);
       // No names, descriptions, raw tool responses, IDs or credentials enter the second prompt.
-      if (tools.length) {
+      if (response.picks?.length && tools.length) {
         failure = "Follow-up unavailable. Check the verified details above.";
         await question(
           brain.respond(

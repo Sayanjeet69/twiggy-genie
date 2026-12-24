@@ -15,6 +15,8 @@ export const safetySchema = z.strictObject({
       maxTotal: cap,
       maxPrice: cap,
       maxEta: cap,
+      minRestaurantRating: z.number().min(0).max(5).optional(),
+      minDishRating: z.number().min(0).max(5).optional(),
       minSpice: cap,
       maxSpice: cap,
     })
@@ -22,8 +24,8 @@ export const safetySchema = z.strictObject({
   unresolved: z.array(z.string().min(1)).max(65).default([]),
   question: z.enum(["meat", "choice", "nonvegExcluded"]).optional(),
   limitQuestions: z
-    .array(z.enum(["budget", "spice", "eta"]))
-    .max(3)
+    .array(z.enum(["budget", "spice", "eta", "rating"]))
+    .max(4)
     .default([]),
 });
 export type Safety = z.infer<typeof safetySchema>;
@@ -51,6 +53,8 @@ export function restrictSearch(q: Search, { filters: f }: Safety) {
   for (const key of ["maxTotal", "maxPrice", "maxEta", "maxSpice"] as const) {
     if (f[key] !== undefined) q[key] = Math.min(q[key] ?? Infinity, f[key]);
   }
+  for (const key of ["minDishRating", "minRestaurantRating"] as const)
+    if (f[key] !== undefined) q[key] = Math.max(q[key] ?? 0, f[key]);
   q.minSpice = Math.max(q.minSpice, f.minSpice ?? 0);
   return q;
 }

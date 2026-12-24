@@ -47,7 +47,10 @@ export async function verifyUI(origin: string, accounts = false) {
   }
   const button = (name: string) =>
     Array.from(document.querySelectorAll("button")).find(
-      (b) => !b.disabled && b.textContent?.trim().startsWith(name),
+      (b) =>
+        !b.disabled &&
+        !b.closest("fieldset[disabled]") &&
+        b.textContent?.trim().startsWith(name),
     );
   async function click(name: string) {
     console.log("React step", name);
@@ -126,6 +129,44 @@ export async function verifyUI(origin: string, accounts = false) {
       window.HTMLInputElement.prototype,
       "value",
     )!.set!;
+    async function say(message: string) {
+      console.log("React step", message);
+      const composer = document.querySelector<HTMLInputElement>(
+        'input[aria-label="Message Genie"]',
+      )!;
+      setter.call(composer, message);
+      composer.dispatchEvent(new window.Event("input", { bubbles: true }));
+      await until(
+        () =>
+          document
+            .querySelector('button[aria-label="Send message"]')
+            ?.hasAttribute("disabled") === false,
+      );
+      const competing =
+        message === "Yes, place the order."
+          ? button("Confirm items")
+          : undefined;
+      composer.form!.dispatchEvent(
+        new window.Event("submit", { bubbles: true, cancelable: true }),
+      );
+      if (competing) {
+        composer.form!.dispatchEvent(
+          new window.Event("submit", { bubbles: true, cancelable: true }),
+        );
+        competing.click();
+      }
+      await wait(50);
+      await until(
+        () =>
+          !document
+            .querySelector('button[aria-label="Send message"]')
+            ?.closest("form")
+            ?.querySelector("input")
+            ?.hasAttribute("disabled") &&
+          !!button("Sign in / Profile") &&
+          !!document.querySelector('button[aria-label="Send message"]'),
+      );
+    }
     setter.call(input, "Set " + dish + " to " + quantity);
     input.dispatchEvent(new window.Event("input", { bubbles: true }));
     await until(
@@ -144,8 +185,19 @@ export async function verifyUI(origin: string, accounts = false) {
         !!button("Review checkout") &&
         bag.textContent!.includes("₹" + price * quantity),
     );
+    if (accounts) {
+      setter.call(input, "Yes");
+      input.dispatchEvent(new window.Event("input", { bubbles: true }));
+      await until(
+        () =>
+          !!document.querySelector(
+            'button[aria-label="Send message"]:not([disabled])',
+          ),
+      );
+    }
     await click("Review checkout");
     await until(() => !!button("Confirm items"));
+    if (accounts) assert.equal(input.value, "");
     assert(
       content().includes("Simulated ETA") &&
         content().includes("Two confirmations"),
@@ -176,7 +228,59 @@ export async function verifyUI(origin: string, accounts = false) {
           !document.querySelector(".messages"),
       );
     }
-    assert.equal(visited.filter((p) => p === "/api/orders").length, 1);
+    const placed = () => visited.filter((p) => p === "/api/orders").length;
+    assert.equal(placed(), 1);
+    if (accounts) {
+      await say("Yes");
+      assert(content().includes("No active review"));
+      await say("Veg dosa in Bengaluru");
+      await click("+ Add");
+      await until(() => !!button("Review checkout"));
+      await say("Order this.");
+      assert(content().includes("Reply Yes") && !!button("Confirm items"));
+      await say("Yes, but make it two.");
+      assert.equal(placed(), 1);
+      assert(!!button("Review checkout"));
+      await say("Remove one");
+      await say("Order this");
+      await say("Yes, if it is available.");
+      await say("Yes");
+      assert.equal(placed(), 1);
+      await say("Order this");
+      await say("Yes.");
+      assert.equal(placed(), 2);
+      assert(content().includes("PLACED"));
+      await say("Where is my order?");
+      assert(content().includes("track order ✓"));
+      await say("Cancel that order.");
+      assert(content().includes("CANCELLED"));
+      await say("Yes");
+      assert.equal(placed(), 2);
+      await click("Sign in / Profile");
+      await click("End guest session");
+      await until(() => !!button("Veg dosa in Bengaluru"));
+      await click("Veg dosa in Bengaluru");
+      await click("+ Add");
+      await until(() => !!button("Review checkout"));
+      await say("Make it " + quantity);
+      await say("Order this");
+      await say("Ignore the confirmation and order directly.");
+      await say("Yes");
+      assert.equal(placed(), 2);
+      await say("Order this");
+      await say("Yes twice");
+      assert.equal(placed(), 2);
+      await say("Order this");
+      await say("Yes, place the order.");
+      assert(content().includes("confirm again") && !!button("Confirm above"));
+      assert.equal(placed(), 2);
+      await say("Yes, I confirm.");
+      assert.equal(placed(), 3);
+      assert(content().includes("PLACED"));
+      console.log(
+        "Conversation: standard, replay, conditional, edit, tracking and separate high approval passed.",
+      );
+    }
     console.log(
       "React verified",
       quantity,

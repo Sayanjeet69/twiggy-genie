@@ -79,7 +79,7 @@ export async function linesFor(tx: Tx, userId: string) {
   return tx.$queryRaw<
     Line[]
   >`SELECT d.id AS "dishId",d.name,i.quantity,d.price AS "unitPrice",
- d.spice_level,d.veg_type::text AS veg_type,d.jain_friendly,d.allergens::text[] AS allergens,d.prep_minutes,
+ d.rating::float8 AS "dishRating",r.rating::float8 AS "restaurantRating",d.spice_level,d.veg_type::text AS veg_type,d.jain_friendly,d.allergens::text[] AS allergens,d.prep_minutes,
  r.id AS "restaurantId",r.name AS "restaurantName",r.city,r.lat::float8 AS lat,r.lng::float8 AS lng,r.is_open,r.open_hours,
  d.xmin::text AS "dishRevision",r.xmin::text AS "restaurantRevision"
  FROM "CartItem" i JOIN "Dish" d ON i."dishId"=d.id JOIN "Restaurant" r ON r.id=d.restaurant_id

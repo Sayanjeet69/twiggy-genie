@@ -1,6 +1,6 @@
 # Twiggy Genie
 
-India AI Open Round 2 · Milestone 07B.3
+India AI Open Round 2 · Milestone 07B.4
 
 > Twiggy production has all five migrations through `20261224060000_accounts_delivery`. Public hosting and hosted-model evaluations remain pending.
 
@@ -23,7 +23,7 @@ Point both database URLs at the same isolated development database with all five
 
 ## Ask Genie
 
-Try “Veg dosa in Bengaluru”, “make it two, no peanuts” and “add the first one”. Orders are simulated. In Genie, only the cart controls can approve or place one. Reloading restores the current browser session for up to 24 hours. See the [agent guide](docs/genie.md) for the evaluation commands and session limits.
+Try “Veg dosa in Bengaluru”, “make it two, no peanuts” and “add the first one”. Orders are simulated. Try “make it two”, “add one more”, “remove one” or “swap it for something cheaper”. Say “Order this” to review the cart, then “Yes” to approve and place it. Above ₹2,000, confirm again in a separate message. The browser handles approvals. Manual checkout remains available. Reloading restores the current browser session for up to 24 hours. See the [agent guide](docs/genie.md) for the evaluation commands and session limits.
 
 ## Authenticated MCP
 

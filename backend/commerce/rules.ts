@@ -14,6 +14,8 @@ import { CommerceError, type Preferences } from "./input.js";
 
 import type { Safety } from "./safety.js";
 export type Line = {
+  dishRating?: number;
+  restaurantRating?: number;
   spice_level: number;
   dishId: string;
   name: string;
@@ -77,6 +79,8 @@ export function quote(
       (f.city && f.city !== r.city) ||
       !dietMatches(d, f.diet) ||
       d.allergens.some((a) => f.excludeAllergens?.includes(a)) ||
+      (d.dishRating ?? 0) < (f.minDishRating ?? 0) ||
+      (d.restaurantRating ?? 0) < (f.minRestaurantRating ?? 0) ||
       d.unitPrice > (f.maxPrice ?? Infinity) ||
       d.spice_level < (f.minSpice ?? 0) ||
       d.spice_level > (f.maxSpice ?? 5)

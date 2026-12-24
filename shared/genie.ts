@@ -14,6 +14,7 @@ export type PickCard = {
   id: string;
   name: string;
   restaurant: { id: string; name: string; city: string };
+  spice_level?: number;
   price: number;
   quantity: number;
   total: number;
@@ -28,6 +29,7 @@ export type ChatEvent =
       picks?: PickCard[];
       limits: Limits;
       orderId?: string;
+      quote?: { reference: string; version: number };
     }
   | { type: "delta" | "error"; text: string }
   | { type: "done" };

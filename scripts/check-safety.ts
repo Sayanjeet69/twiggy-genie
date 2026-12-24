@@ -586,6 +586,183 @@ if (process.send) {
     }
 
     await verifyAccounts(db, transactions(db), true);
+    // Exercise the same HTTP chat and SDK path with the real catalogue and a stub planner.
+    await db.dish.create({
+      data: source.dishes.find((d) => d.id === "D0055")!,
+    });
+    const shopper = (await shop.create()).token;
+    const limits = {
+      diet: "veg",
+      exclusions: ["peanut"],
+      lat: null,
+      lng: null,
+      city: "Bengaluru",
+      budget: 800,
+    };
+    await api(
+      "preferences",
+      shopper,
+      { version: 0, preferences: limits },
+      200,
+      "PUT",
+    );
+    async function speak(token: string, message: string) {
+      const { text } = await api("chat", token, { message });
+      const events = text
+        .trim()
+        .split("\n")
+        .map((s: string) => JSON.parse(s));
+      assert(!text.includes(token) && !text.includes("confirmation_id"));
+      const answer = events.find((e: { type: string }) => e.type === "answer");
+      assert(answer, "Missing answer for " + message);
+      return answer;
+    }
+    const delhi = (await shop.create()).token;
+    await api(
+      "preferences",
+      delhi,
+      {
+        version: 0,
+        preferences: {
+          ...limits,
+          city: "Delhi",
+          lat: 28.5804,
+          lng: 77.20297,
+          diet: null,
+          exclusions: null,
+          budget: null,
+        },
+      },
+      200,
+      "PUT",
+    );
+    const compound = await speak(
+      delhi,
+      "Order something spicy under ₹300 that arrives in 30 minutes, no peanuts, I'm vegetarian.",
+    );
+    assert(compound.picks?.length, "No compound result: " + compound.text);
+    for (const p of compound.picks) {
+      const row = source.dishes.find((d) => d.id === p.id)!;
+      assert(
+        row.veg_type === "veg" &&
+          row.spice_level >= 4 &&
+          !row.allergens.includes("peanut") &&
+          row.price <= 300 &&
+          row.restaurant_id === "R003" &&
+          row.prep_minutes <= 30,
+      );
+    }
+    const view = async () => {
+      const r = await shop.execute(shopper, { action: "cart" });
+      assert("subtotal" in r && "version" in r && "items" in r);
+      return r;
+    };
+    const choices = await speak(shopper, "Find vegetarian dishes in Bengaluru");
+    assert(choices.picks.some((p: { id: string }) => p.id === "D0001"));
+    await speak(shopper, "Add D0001");
+    assert.equal((await view()).subtotal, 343);
+    await speak(shopper, "Make it two, no peanuts.");
+    assert.equal((await view()).subtotal, 686);
+    await speak(shopper, "Add two more, keep everything vegetarian.");
+    assert.equal((await view()).subtotal, 686); // four portions exceed the saved cap
+    await speak(shopper, "Remove one");
+    await speak(shopper, "Add one more");
+    assert.equal((await view()).subtotal, 686);
+    const original = await view();
+    const swap = {
+      action: "update",
+      version: original.version,
+      dishId: "D0001",
+      quantity: 2,
+      replacement: { dishId: "D0010", price: 228, reason: "milder" },
+    };
+    await assert.rejects(shop.execute(shopper, swap), { status: 422 });
+    await assert.rejects(
+      shop.execute(shopper, {
+        ...swap,
+        replacement: { ...swap.replacement, dishId: "D0051" },
+      }),
+      { status: 422 },
+    );
+    assert.deepEqual(await view(), original);
+    await speak(shopper, "Swap the dosa for something less spicy.");
+    const replaced = await view();
+    assert.equal(replaced.subtotal, 572);
+    assert.equal(replaced.items[0].dishId, "D0005");
+    assert.equal(replaced.items[0].quantity, 2);
+    await assert.rejects(shop.execute(shopper, swap), { status: 409 });
+    const none = await speak(shopper, "Swap it for something cheaper");
+    assert(none.text.includes("unchanged"));
+    assert.deepEqual(await view(), replaced);
+    const raceUser = (await shop.create()).token;
+    await api("cart/items", raceUser, { ...add, quantity: 2 });
+    const concurrent = await Promise.allSettled([
+      shop.execute(raceUser, {
+        action: "update",
+        version: 1,
+        dishId: "D0001",
+        quantity: 1,
+      }),
+      shop.execute(raceUser, {
+        ...swap,
+        version: 1,
+        replacement: { dishId: "D0005", price: 286, reason: "milder" },
+      }),
+    ]);
+    assert.equal(concurrent.filter((x) => x.status === "fulfilled").length, 1);
+    const finalCart = await shop.execute(raceUser, { action: "cart" });
+    assert(
+      "subtotal" in finalCart &&
+        finalCart.subtotal ===
+          (concurrent[0].status === "fulfilled" ? 343 : 572),
+    );
+    const signedOut = await prepare("EXTRA");
+    await api("sessions/current", signedOut.token, {}, 200, "DELETE");
+    await api(
+      "checkout/confirm-high",
+      signedOut.token,
+      { ...signedOut.proof, approveAbove2000: true },
+      401,
+    );
+    const fresh = await prepare("REVIEW");
+    await db.checkoutConfirmation.updateMany({
+      where: { tokenHash: hash(fresh.proof.token) },
+      data: { expiresAt: now() },
+    });
+    await api(
+      "checkout/confirm",
+      fresh.token,
+      { ...fresh.proof, approve: true },
+      409,
+    );
+    const changed = await prepare("EXTRA");
+    await api(
+      "cart/items/D0001",
+      changed.token,
+      { version: 1, quantity: 2 },
+      200,
+      "PUT",
+    );
+    await api(
+      "checkout/confirm-high",
+      changed.token,
+      { ...changed.proof, approveAbove2000: true },
+      409,
+    );
+    const expiredStage = await prepare("EXTRA");
+    await db.checkoutConfirmation.updateMany({
+      where: { tokenHash: hash(expiredStage.proof.token) },
+      data: { expiresAt: now() },
+    });
+    await api(
+      "checkout/confirm-high",
+      expiredStage.token,
+      { ...expiredStage.proof, approveAbove2000: true },
+      409,
+    );
+    console.log(
+      "Compound discovery, relative quantities, atomic substitution, rollback, stale version and high approval expiry passed.",
+    );
     // Only synthetic rows in the disposable cluster are repriced or closed.
     const restaurant = source.restaurants.find((r) => r.id === "R001")!;
     const dish = source.dishes.find((d) => d.id === "D0001")!;
@@ -637,6 +814,19 @@ if (process.send) {
       quantity: 2,
     });
     await assert.rejects(execute(current), { status: 409 });
+    const reviewBeforePrice = await api("checkout/preview", trusted, {
+      version: 2,
+    });
+    await db.dish.update({
+      where: { id: "D9999" },
+      data: { price: dish.price + 2 },
+    });
+    await api(
+      "checkout/confirm",
+      trusted,
+      { ...proof(reviewBeforePrice), approve: true },
+      409,
+    );
     const priced = await grantFor(2);
     await db.dish.update({
       where: { id: "D9999" },

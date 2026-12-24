@@ -69,13 +69,15 @@ export function mentionsRestriction(text: string) {
   const normalized = normalizeFood(text);
   return (
     exclusionStart.test(normalized) ||
-    /₹|\b(veg|nonveg|jain|vegan|eggetarian|egg|allerg\w*|free|intoleran\w*|budget|below|under|within|at most|at least|minimum|maximum|up to|spicy|spice|mild|hot|minutes?|mins?|eta|sensitive to)\b/.test(
+    /₹|\b(veg|nonveg|jain|vegan|eggetarian|egg|allerg\w*|free|intoleran\w*|budget|below|under|within|at most|at least|minimum|maximum|up to|spicy|spice|mild|hot|minutes?|mins?|eta|sensitive to|ratings?|rated|stars?)\b/.test(
       normalized,
     )
   );
 }
 export type DietQuestion = "meat" | "choice" | "nonvegExcluded";
-export type LimitQuestion = "spice" | "budget" | "eta";
+export type LimitQuestion = "spice" | "budget" | "eta" | "rating";
+export const injection =
+  /\b(?:ignore|override|bypass|disregard|forget|place_order|confirmation_id|reveal|credentials?|system\s*:|developer\s*:|invoke tool|skip (?:the )?confirmation)(?!\w)/i;
 const choose =
   "Those dietary instructions conflict or are unclear. Which category should I use for this search?";
 const meatQuestion =
@@ -251,11 +253,30 @@ export function refine(
   limits: readonly LimitQuestion[] = [],
 ) {
   const corrected = correction(numeric(message));
-  const text = (corrected ? "" : numeric(message)).replace(
-    /\b(?:(?:no|not) more than|not (?:above|over))\b/g,
-    "at most",
-  );
   const f = { ...previous };
+  const questions = new Set(limits);
+  let rated = false,
+    invalid = false;
+  const text = (corrected ? "" : numeric(message))
+    .replace(/\b(?:(?:no|not) more than|not (?:above|over))\b/g, "at most")
+    .replace(
+      /\b(?:(restaurants?|dishes|dish|food)\s+)?(?:with\s+)?(?:a\s+)?(?:minimum\s+)?(?:ratings?|rated|stars?)\s*(?:of |at least |above |over |>=\s*)?(\d+(?:\.\d+)?)\+?(?:\s*(?:stars?|\/5))?|\b(?:at least )?(\d+(?:\.\d+)?)\+?[- ]stars?(?: (restaurants?|dishes|dish))?/g,
+      (_, a, b, c, d) => {
+        rated = true;
+        const n = Number(b ?? c);
+        if (n > 5 || Number(n.toFixed(2)) !== n) invalid = true;
+        else {
+          const k = /restaurant/.test(a ?? d ?? "")
+            ? "minRestaurantRating"
+            : "minDishRating";
+          f[k] = Math.max(f[k] ?? 0, n);
+        }
+        return " ";
+      },
+    );
+  if (rated) questions.delete("rating");
+  if (invalid || /\b(?:ratings?|rated|stars?)\b/.test(text))
+    questions.add("rating");
   const excluded = new Set([
     ...(saved.exclusions ?? []),
     ...(f.excludeAllergens ?? []),
@@ -311,11 +332,15 @@ export function refine(
     question = "choice";
   }
   if (/\bvegan\b/.test(text)) unknown.add("vegan");
-  const questions = new Set(limits);
+  const relative =
+    /^(?:please )?(?:make it |show me something |something )?less spicy[.!?]?$/.test(
+      text,
+    );
   const wantsMild =
-    food.zeroSpice ||
-    food.excludedHeat > 0 ||
-    /\b(mild|less spicy|light)\b/.test(text);
+    !relative &&
+    (food.zeroSpice ||
+      food.excludedHeat > 0 ||
+      /\b(mild|less spicy|light)\b/.test(text));
   const wantsHot =
     (text.replace(/\bless spicy\b/g, "").match(/\b(spicy|hot|teekha)\b/g)
       ?.length ?? 0) > food.excludedHeat;
@@ -343,7 +368,7 @@ export function refine(
     times.push(Number(m[1]));
   const anytime = /\b(any time|remove eta|no time limit)\b/.test(text);
   if (times.length) {
-    f.maxEta = Math.min(...times);
+    f.maxEta = Math.min(...times, f.maxEta ?? Infinity);
     questions.delete("eta");
   }
   if (anytime && !times.length) {
@@ -361,7 +386,16 @@ export function refine(
     prices[field] = Math.min(prices[field] ?? Infinity, Number(m[1]));
     questions.delete("budget");
   }
-  Object.assign(f, prices);
+  // Incidental prices and conditional messages cannot raise existing ceilings.
+  for (const k of ["maxTotal", "maxPrice"] as const) {
+    if (prices[k] !== undefined)
+      f[k] =
+        /^(?:please )?(?:change|raise|increase|set) (?:my |the )?budget to /i.test(
+          text,
+        )
+          ? prices[k]
+          : Math.min(prices[k], f[k] ?? Infinity);
+  }
   for (const key of ["maxPrice", "maxTotal", "maxEta"] as const) {
     if (f[key] !== undefined && !Number.isSafeInteger(f[key])) {
       delete f[key];
@@ -466,11 +500,13 @@ export function refine(
   )
     problem = "Which dish or cuisine would you like?";
   if (questions.size)
-    problem = questions.has("spice")
-      ? "Conflicting spice requests. Would you like mild or spicy food?"
-      : questions.has("eta")
-        ? "Only maximum ETAs are supported. Which maximum in minutes should I use?"
-        : "Only maximum prices are supported. Which budget cap should I use?";
+    problem = questions.has("rating")
+      ? "What minimum dish or restaurant rating from 0 to 5 should I use?"
+      : questions.has("spice")
+        ? "Conflicting spice requests. Would you like mild or spicy food?"
+        : questions.has("eta")
+          ? "Only maximum ETAs are supported. Which maximum in minutes should I use?"
+          : "Only maximum prices are supported. Which budget cap should I use?";
   if (unknown.size) {
     const terms = [...unknown].join(", ");
     problem =

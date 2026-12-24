@@ -10,7 +10,7 @@ import {
   type Profile,
 } from "./api.js";
 import { credentialLike, type PickCard, type Limits } from "../shared/genie.js";
-import { Checkout } from "./Checkout.js";
+import { Checkout, useCheckout, affirmative } from "./Checkout.js";
 import { Account } from "./Account.js";
 import { Bowl } from "./Art.js";
 
@@ -40,7 +40,13 @@ function App() {
   const dialog = useRef<HTMLDialogElement>(null);
   const bottom = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const running = useRef(false);
+  const generation = revision;
   function run(work: () => Promise<void>) {
+    if (running.current || generation !== revision) return;
+    running.current = true;
+    // Discard any draft consent before a new review or stage can appear.
+    if (affirmative(text)) setText("");
     setBusy(true);
     setError("");
     work()
@@ -62,7 +68,10 @@ function App() {
               : "Connection interrupted. Refresh the cart before retrying.",
         );
       })
-      .finally(() => setBusy(false));
+      .finally(() => {
+        running.current = false;
+        setBusy(false);
+      });
   }
   function init() {
     run(async () => {
@@ -85,8 +94,22 @@ function App() {
       setRestaurant(info.restaurant.name + " · " + info.restaurant.city);
     }
   }
-  function send(message: string) {
-    if (!cart || busy || !message.trim()) return;
+  const checkout = useCheckout(
+    cart,
+    limits,
+    setOrder,
+    refresh,
+    () => generation === revision,
+  );
+  function send(message: string, typed = false) {
+    if (
+      !cart ||
+      busy ||
+      running.current ||
+      generation !== revision ||
+      !message.trim()
+    )
+      return;
     if (credentialLike.test(message)) {
       setError("Remove credentials or long identifiers before sending.");
       return;
@@ -98,13 +121,52 @@ function App() {
     }
     render();
     setText("");
+    if (typed && affirmative(message)) {
+      run(async () => {
+        try {
+          item.answer = await checkout.advance(true);
+        } catch (e) {
+          item.answer = "Check your order and review status before continuing.";
+          throw e;
+        } finally {
+          render();
+        }
+      });
+      return;
+    }
+    if (checkout.retry) {
+      item.answer =
+        "Check order history or use Retry same placement before continuing.";
+      render();
+      return;
+    }
+    checkout.clear();
+    if (
+      /^(?:no|not yet|don't place it(?: yet)?|do not place it(?: yet)?|yes twice|i didn't say yes|what happens if i say yes|the restaurant says yes|yes to removing (?:the )?[a-z]+|["'“‘]yes["'”’])[.!?]?$/i.test(
+        message.trim(),
+      )
+    ) {
+      item.answer = "No order placed. Say “Order this” for a new review.";
+      render();
+      return;
+    }
+    const contextual =
+      order &&
+      /^(?:where is my order|track (?:it|my order)|cancel that order)[?.!]?$/i.test(
+        message.trim(),
+      )
+        ? (/^cancel/i.test(message.trim()) ? "cancel order " : "track ") +
+          order.id
+        : message;
     const stop = new AbortController();
     setStream(stop);
     run(async () => {
       let tracked = "";
+      let quote: { reference: string; version: number } | undefined,
+        policy = limits;
       try {
         await ask(
-          message,
+          contextual,
           AbortSignal.any([stop.signal, AbortSignal.timeout(55000)]),
           (event) => {
             if (event.type === "tool") {
@@ -117,17 +179,24 @@ function App() {
               item.answer = event.text;
               item.picks = event.picks;
               setLimits(event.limits);
+              policy = event.limits;
+              quote = event.quote;
               tracked = event.orderId ?? "";
             }
             if (event.type === "delta") item.question += event.text;
             if (event.type === "done" && !item.question.endsWith("?"))
               item.question = "";
             if (event.type === "error") {
+              quote = undefined;
               item.answer += " " + event.text;
             }
             render();
           },
         );
+        if (quote && generation === revision && !stop.signal.aborted) {
+          item.answer = await checkout.advance(true, quote, policy);
+          render();
+        }
       } catch (e) {
         item.answer ||= "Reply unavailable.";
         render();
@@ -258,11 +327,15 @@ function App() {
             className="composer"
             onSubmit={(e) => {
               e.preventDefault();
-              send(text);
+              send(text, true);
             }}
           >
             <input
               ref={input}
+              disabled={busy}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && e.repeat) e.preventDefault();
+              }}
               value={text}
               onInput={(e) => setText(e.currentTarget.value)}
               placeholder="Ask Genie for a dish or update your cart…"
@@ -299,7 +372,7 @@ function App() {
             refresh={refresh}
             run={run}
             busy={busy}
-            limits={limits}
+            controller={checkout}
           />
         ) : (
           !busy && (

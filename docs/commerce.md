@@ -67,6 +67,8 @@ This example continues immediately after adding six D0001 items while R001 is av
 3. Only for EXTRA, display the high total again and obtain a second distinct decision. `POST /checkout/confirm-high` with `{"version":2,"total":2058,"token":"<extra-token>","approveAbove2000":true}` returns READY. Never automatically advance through approval requests.
 4. `POST /orders` with `{"version":2,"total":2058,"token":"<ready-token>"}`. Only READY can create an order. Retry an uncertain placement with the exact same body and authenticated identity to retrieve the same order. The server returns the latest simulated status. If an approval response was lost before placement, get a fresh preview.
 
+The browser shares this flow between buttons and conversational checkout. A read-only MCP quote supplies a public reference to REST preview. A complete affirmative reply from the composer advances one approval stage. A READY result from a conversational approval places the order immediately. The browser keeps proofs in memory and sends them only to trusted REST endpoints. An intervening chat request clears the displayed approval context. Check history or retry the same placement proof after an uncertain response.
+
 Example placement response with placeholder ID and time:
 
 ```json

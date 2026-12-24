@@ -53,7 +53,7 @@ All input objects reject extra keys. Results use structuredContent with an equiv
 | update_preferences | Version plus any of diet, addExclusions, city, budget | Updated defaults and version                                      |
 | add_to_cart        | version, dishId, quantity                             | Cart after increment                                              |
 | view_cart          | Empty object                                          | Cart lines, subtotal, restaurantId and version                    |
-| update_cart        | version, dishId, quantity                             | Cart after replacing quantity                                     |
+| update_cart        | version, dishId, quantity, optional replacement       | Cart after setting quantity or an atomic swap                     |
 | remove_from_cart   | version, dishId                                       | Cart after removal                                                |
 | preview_order      | Optional version, maxEta, readOnly                    | Snapshot, confirmation_id and expiresAt unless readOnly           |
 | place_order        | confirmation_id, approveAbove2000 above INR 2,000     | Created order including id and immutable item prices              |
@@ -61,6 +61,8 @@ All input objects reject extra keys. Results use structuredContent with an equiv
 | cancel_order       | orderId UUID                                          | Cancelled order if still PLACED (first minute)                    |
 
 Use original restaurant and dish IDs. Quantity is 1–100 per dish. All money is whole INR. Use the returned version for subsequent mutations. Cancellation is a real state change in the simulator. Hosts should require explicit user intent for writes.
+
+For a swap, supply the existing dishId and its unchanged quantity to `update_cart`, plus `replacement` containing the new dishId, reason (`cheaper` or `milder`) and observed unit price as `price`. Read the current version and spice_level from `view_cart` and verify the candidate with `get_menu`. A single transaction checks the original line, same restaurant, new price, strict improvement and full-cart eligibility. Duplicate lines, stale state or mismatches fail without a partial removal. Existing quantity-only calls are unchanged.
 
 REST and MCP restaurant searches accept minRestaurantRating. Menus and dish searches accept both minRestaurantRating and minDishRating. These inclusive thresholds range from 0 to 5 with up to two decimal places. Filtering precedes ranking and pagination.
 

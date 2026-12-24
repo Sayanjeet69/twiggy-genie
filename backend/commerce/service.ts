@@ -32,7 +32,8 @@ function cartView(version: number, lines: Line[]) {
   return {
     version,
     restaurantId: lines[0]?.restaurantId ?? null,
-    items: lines.map(({ dishId, name, unitPrice, quantity }) => ({
+    items: lines.map(({ dishId, name, unitPrice, quantity, spice_level }) => ({
+      spice_level,
       dishId,
       name,
       unitPrice,
@@ -366,7 +367,7 @@ export function commerce(run: Run, now = () => new Date(), speed = 15) {
         version = await bump(tx, owner);
       }
       // The turn replays the message once against the prior state, with the new cart version.
-      return { safety, preferences, version };
+      return { safety, preferences, version, priorVersion: owner.version };
     });
   }
   async function execute(
@@ -544,6 +545,43 @@ export function commerce(run: Run, now = () => new Date(), speed = 15) {
           },
         });
         return { preferences: p, version: await bump(tx, owner) };
+      }
+      if (c.action === "update" && c.replacement) {
+        const swap = c.replacement;
+        const before = await linesFor(tx, userId);
+        const old = before.find((i) => i.dishId === c.dishId);
+        if (
+          !old ||
+          old.quantity !== c.quantity ||
+          before.some((i) => i.dishId === swap.dishId)
+        )
+          throw stale();
+        const candidate = await tx.dish.findUnique({
+          where: { id: swap.dishId },
+          select: { restaurant_id: true },
+        });
+        if (candidate?.restaurant_id !== old.restaurantId)
+          throw new CommerceError(
+            422,
+            "Choose another dish from this restaurant.",
+          );
+        await tx.cartItem.update({
+          where: { userId_dishId: { userId, dishId: c.dishId } },
+          data: { dishId: swap.dishId },
+        });
+        const after = await linesFor(tx, userId);
+        const next = after.find((i) => i.dishId === swap.dishId);
+        if (
+          !next ||
+          next.restaurantId !== old.restaurantId ||
+          next.unitPrice !== swap.price ||
+          (swap.reason === "milder"
+            ? next.spice_level >= old.spice_level
+            : next.unitPrice >= old.unitPrice)
+        )
+          throw stale();
+        quote(after, preferences, now(), speed, null, owner.safety.filters);
+        return cartView(await bump(tx, owner), after);
       }
       if (c.action === "clear")
         await tx.cartItem.deleteMany({ where: { userId } });

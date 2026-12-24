@@ -19,6 +19,136 @@ export function conflicts(review: Review, limits: Limits) {
     )
   );
 }
+export function affirmative(message: string) {
+  return /^(?:yes(?:,? (?:place the order|i confirm))?|confirm the order|go ahead|place it)[.!]?$/i.test(
+    message.trim().replace(/[ \t]+/g, " "),
+  );
+}
+export function reviewText(r: Review) {
+  return [
+    r.restaurant.name + " · " + r.restaurant.city,
+    ...r.items.map(
+      (i) =>
+        i.quantity +
+        " × " +
+        i.name +
+        " at ₹" +
+        i.unitPrice +
+        " each (listed allergens: " +
+        (i.allergens?.join(", ") || "none") +
+        ")",
+    ),
+    "Total ₹" +
+      r.total +
+      ". Estimated ETA " +
+      (r.eta.minutes === null ? "unknown" : r.eta.minutes + " min") +
+      ".",
+    ...r.warnings,
+    r.extraRequired ? "Two separate confirmations required." : "",
+    "Place this order? Reply Yes to confirm.",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+// Only browser input can advance the in-memory REST review. Never pass a proof to chat.
+export function useCheckout(
+  cart: Cart | undefined,
+  limits: Limits,
+  saveOrder: (order: Order) => void,
+  refresh: () => Promise<void>,
+  sameSession: () => boolean,
+) {
+  const [review, setReview] = useState<Review>();
+  const [retry, setRetry] = useState(false);
+  const current = review?.version === cart?.version ? review : undefined;
+  const blocked =
+    limits.blocked || !!(current && !retry && conflicts(current, limits));
+  function clear() {
+    setReview(undefined);
+    setRetry(false);
+  }
+  async function advance(
+    conversation: boolean,
+    quote?: { reference: string; version: number },
+    policy = limits,
+  ) {
+    if (!cart || !sameSession()) return "";
+    if (conversation && !quote && (!current || retry || blocked))
+      return retry
+        ? "Check order history or use Retry same placement."
+        : "No active review. Say “Order this” to review your cart.";
+    let active = quote ? undefined : current;
+    try {
+      if (!active) {
+        const preview = await api<Review>("checkout/preview", {
+          version: quote?.version ?? cart.version,
+          maxEta: policy.maxEta,
+          reference: quote?.reference,
+        });
+        if (policy.blocked || conflicts(preview, policy))
+          throw new ApiError(409, "Review conflicts with your restrictions.");
+        setReview(preview);
+        return reviewText(preview);
+      }
+      const proof = (r: Review) => ({
+        version: r.version,
+        total: r.total,
+        token: r.token,
+      });
+      if (active.stage !== "READY") {
+        active =
+          active.stage === "REVIEW"
+            ? await api<Review>("checkout/confirm", {
+                ...proof(active),
+                approve: true,
+              })
+            : await api<Review>("checkout/confirm-high", {
+                ...proof(active),
+                approveAbove2000: true,
+              });
+        if (!sameSession()) return "";
+        setReview(active);
+        if (active.stage === "EXTRA")
+          return (
+            "Your order totals ₹" +
+            active.total +
+            ". It exceeds ₹2,000. Please confirm again in a separate message."
+          );
+        if (!conversation) return "";
+      }
+      if (active.stage !== "READY")
+        throw new ApiError(409, "Please review the cart again.");
+      const placed = await api<Order>("orders", proof(active));
+      clear();
+      saveOrder(placed);
+      active = undefined;
+      await refresh();
+      return (
+        "Simulated order " +
+        placed.id +
+        " · " +
+        placed.status +
+        " · ₹" +
+        placed.total
+      );
+    } catch (error) {
+      if (
+        active?.stage === "READY" &&
+        (!(error instanceof ApiError) || error.status >= 500)
+      ) {
+        setRetry(true);
+        throw new ApiError(
+          503,
+          "Placement response unavailable. Retry the same request to recover the order.",
+        );
+      }
+      clear();
+      if (error instanceof ApiError && error.status === 409) await refresh();
+      throw error;
+    }
+  }
+  return { current, retry, clear, advance, blocked, held: limits.blocked };
+}
 export function Checkout({
   cart,
   restaurant,
@@ -26,7 +156,7 @@ export function Checkout({
   saveOrder,
   run,
   refresh,
-  limits,
+  controller,
   busy,
 }: {
   cart: Cart;
@@ -35,14 +165,10 @@ export function Checkout({
   saveOrder: (order: Order) => void;
   run: (job: () => Promise<void>) => void;
   refresh: () => Promise<void>;
-  limits: Limits;
+  controller: ReturnType<typeof useCheckout>;
   busy: boolean;
 }) {
-  const [review, setReview] = useState<Review>();
-  const [retry, setRetry] = useState(false);
-  const current = review?.version === cart.version ? review : undefined;
-  const blocked =
-    limits.blocked || (!!current && !retry && conflicts(current, limits));
+  const { current, blocked, retry, clear, advance } = controller;
   const { version } = cart;
   const items = current?.items ?? cart.items;
   const step = current?.stage;
@@ -57,56 +183,6 @@ export function Checkout({
       await refresh();
     });
   }
-  function checkout() {
-    if (blocked) return;
-    run(async () => {
-      try {
-        if (!current) {
-          setReview(
-            await api<Review>("checkout/preview", {
-              version,
-              maxEta: limits.maxEta,
-            }),
-          );
-          return;
-        }
-        const proof = { version, total, token: current.token };
-        if (step === "REVIEW")
-          setReview(
-            await api<Review>("checkout/confirm", { ...proof, approve: true }),
-          );
-        else if (step === "EXTRA")
-          setReview(
-            await api<Review>("checkout/confirm-high", {
-              ...proof,
-              approveAbove2000: true,
-            }),
-          );
-        else if (step === "READY") {
-          const placed = await api<Order>("orders", proof);
-          saveOrder(placed);
-          setReview(undefined);
-          setRetry(false);
-          await refresh();
-        }
-      } catch (error) {
-        if (
-          step === "READY" &&
-          (!(error instanceof ApiError) || error.status >= 500)
-        ) {
-          setRetry(true);
-          throw new ApiError(
-            503,
-            "Placement response unavailable. Retry the same request to recover the order.",
-          );
-        }
-        setReview(undefined);
-        setRetry(false);
-        if (error instanceof ApiError && error.status === 409) await refresh();
-        throw error;
-      }
-    });
-  }
   return (
     <aside id="cart" aria-label="Shopping cart">
       <div className="split">
@@ -116,7 +192,7 @@ export function Checkout({
           disabled={busy || retry}
           onClick={() =>
             run(async () => {
-              setReview(undefined);
+              clear();
               await refresh();
             })
           }
@@ -160,7 +236,7 @@ export function Checkout({
                 <div className="split">
                   <div className="step">
                     <button
-                      disabled={busy || limits.blocked || i.quantity === 1}
+                      disabled={busy || controller.held || i.quantity === 1}
                       aria-label={"Decrease " + i.name}
                       onClick={() => change(i.dishId, i.quantity - 1)}
                     >
@@ -168,7 +244,7 @@ export function Checkout({
                     </button>
                     {i.quantity}
                     <button
-                      disabled={busy || limits.blocked || i.quantity >= 100}
+                      disabled={busy || controller.held || i.quantity >= 100}
                       aria-label={"Increase " + i.name}
                       onClick={() => change(i.dishId, i.quantity + 1)}
                     >
@@ -223,7 +299,7 @@ export function Checkout({
             <strong>{current ? "Total" : "Subtotal"}</strong>
             <strong>₹{total}</strong>
           </div>
-          {limits.blocked ? (
+          {controller.held ? (
             <p role="status">
               Checkout paused. Resolve the restriction in chat before
               continuing.
@@ -240,7 +316,11 @@ export function Checkout({
             key={step ?? "start"}
             className="primary"
             disabled={busy || blocked}
-            onClick={checkout}
+            onClick={() =>
+              run(async () => {
+                await advance(false);
+              })
+            }
           >
             {!current
               ? "Review checkout"
@@ -256,7 +336,7 @@ export function Checkout({
             <button
               className="link back"
               disabled={busy}
-              onClick={() => setReview(undefined)}
+              onClick={() => clear()}
             >
               Back to cart
             </button>

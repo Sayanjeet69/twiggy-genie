@@ -293,7 +293,11 @@ export async function verifyAccounts(db: Tx, run: Run, includeUI = false) {
       "Accounts, normalized registration race, cookies, conversion, isolation, addresses, immutable snapshots and REST/MCP lifecycle passed.",
     );
     seconds = 0;
-    if (includeUI) await verifyUI(origin, true);
+    if (includeUI) {
+      const before = await db.order.count();
+      await verifyUI(origin, true);
+      assert.equal(await db.order.count(), before + 3);
+    }
   } finally {
     server.closeAllConnections();
     server.close();
