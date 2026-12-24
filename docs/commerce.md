@@ -25,7 +25,7 @@ All paths below start with `/api`. Send JSON objects with `Content-Type: applica
 }
 ```
 
-The response echoes the preferences and the next version. Diet accepts veg, jain, nonveg or null. Exclusions use the seven catalogue labels. Coordinates must be paired and geographically consistent. Budget is 1–10,000,000 whole rupees or null. To remove an existing exclusion, deliberately include `"confirmRemoval":true` at the top level after showing the user which exclusions will be lost. Changes invalidate existing checkout tokens even if the cart contents stay the same.
+The response echoes the preferences and the next version. Diet accepts veg, jain, eggetarian, nonveg or null. Saved nonveg permits all food categories. Eggetarian permits vegetarian and egg dishes. Exclusions use the seven catalogue labels. Coordinates must be paired and geographically consistent. Budget is 1–10,000,000 whole rupees or null. To remove an existing exclusion, deliberately include `"confirmRemoval":true` at the top level after showing the user which exclusions will be lost. Changes invalidate existing checkout tokens even if the cart contents stay the same.
 
 Public discovery has explicit query filters and does not read identity defaults. The client should apply defaults to discovery. The server always enforces persisted restrictions at cart add/update and checkout. Checkout accepts only an optional additional maxEta limit at preview. To change other defaults, use the preferences endpoint. A cart can retain ineligible items after preferences change. Remove them before checkout.
 
@@ -45,7 +45,7 @@ Each mutation returns the new cart. Quantities are 1–100 per dish. A cart is l
 
 ## Checkout
 
-For [MCP handoff](mcp.md), send the display reference as `reference` with the version and any applicable maxEta to the REST preview endpoint. A changed snapshot returns 409 before approval issuance if still eligible, or an eligibility error otherwise.
+For a read-only [MCP handoff](mcp.md), send the display reference as `reference` with the version and any applicable maxEta to the REST preview endpoint. A changed snapshot returns 409 before approval issuance if still eligible, or an eligibility error otherwise.
 
 This example continues immediately after adding six D0001 items while R001 is available. Use actual returned prices, version, tokens and requirements. Each successful approval replaces the previous token. A new preview replaces the outstanding checkout for that cart version.
 
@@ -99,6 +99,8 @@ Expect JSON with an error message. HTTP 400 indicates invalid fields or JSON, 40
 - Run `npm test` offline. Run `npm run test:commerce` against the migrated Twiggy database for the HTTP integration scenario. It uses a fixed Kolkata lunchtime, two fresh users, the direct connection and a deliberately rolled-back outer transaction. Individual requests use savepoints. Overlapping calls queue on that one connection, so this checks duplicate handling and version conflicts without measuring independent production connection contention. Run during a quiet period because shared locks persist until rollback.
 
 ## Durable safety rollout
+
+The 07B.2 migration widens only `User_diet_check`. Prisma schema comparisons do not validate this SQL check. Verify its definition directly. If the transaction fails, inspect migration history and the constraint before retrying. After deployment, reverting to the three-value constraint requires resolving any saved eggetarian profiles first. Do not silently reclassify them. Prefer a forward fix. Restoring the pre-migration backup requires reconciling subsequent writes.
 
 PostgreSQL stores only active filters, unknown exclusion terms and pending clarification categories on the user. Treat these as sensitive. Trusted chat updates them under the owner lock before inference. Saved restrictions are checked independently. The cart version invalidates REVIEW, EXTRA and READY even if a later correction restores the same filters. A transaction that wins the lock first takes effect first. A later restriction cannot recall a completed order. Removal and clearing remain available during holds.
 

@@ -48,10 +48,15 @@ export const restaurantQuery = z.strictObject({
     .optional(),
 });
 export const restaurantId = z.string().regex(/^R\d{3}$/);
+export const dishDiet = z.enum([
+  ...Object.values(Diet),
+  "jain",
+  "eggetarian",
+] as const);
 const filters = {
   ...page,
   q: text.optional(),
-  diet: z.enum([...Object.values(Diet), "jain"] as const).optional(),
+  diet: dishDiet.optional(),
   excludeAllergens: z
     .string()
     .max(150)

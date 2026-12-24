@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { Allergen, Diet } from "../../database/generated/enums.js";
-import { city, type Search } from "../catalogue/query.js";
+import { Allergen } from "../../database/generated/enums.js";
+import { city, dishDiet, type Search } from "../catalogue/query.js";
 import { CommerceError } from "./input.js";
 import { mergedDiet } from "../mcp/policy.js";
 
@@ -10,7 +10,7 @@ export const safetySchema = z.strictObject({
   filters: z
     .strictObject({
       city: city.optional(),
-      diet: z.enum([...Object.values(Diet), "jain"] as const).optional(),
+      diet: dishDiet.optional(),
       excludeAllergens: z.array(z.enum(Allergen)).max(7).optional(),
       maxTotal: cap,
       maxPrice: cap,
@@ -44,11 +44,7 @@ export function restrictCity(
 }
 export function restrictSearch(q: Search, { filters: f }: Safety) {
   q.city = restrictCity(q.city, f.city);
-  if (f.diet === "egg") {
-    if (q.diet && q.diet !== "egg")
-      throw new CommerceError(422, "Diet conflicts with active restrictions.");
-    q.diet = "egg";
-  } else q.diet = mergedDiet(f.diet ?? null, q.diet);
+  q.diet = mergedDiet(f.diet ?? null, q.diet);
   q.excludeAllergens = [
     ...new Set([...q.excludeAllergens, ...(f.excludeAllergens ?? [])]),
   ];

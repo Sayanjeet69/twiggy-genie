@@ -81,7 +81,7 @@ it("requires both vegetarian and Jain flags", () => {
   expect(() => preview({ jain_friendly: false }, { diet: "jain" })).toThrow(
     /Diet/,
   );
-  expect(() => preview({}, { diet: "nonveg" })).toThrow(/Diet/);
+  expect(preview({}, { diet: "nonveg" }).total).toBe(2000);
   expect(preview({}, { diet: "jain" }).total).toBe(2000);
 });
 it.each([-1, 0, 1.5, 101, Number.MAX_SAFE_INTEGER])(
@@ -338,4 +338,25 @@ it("limits identity creation attempts", async () => {
   for (let i = 0; i < 5; i++)
     await request(app).post("/api/sessions").send({ userId: 1 }).expect(400);
   await request(app).post("/api/sessions").send({}).expect(429);
+});
+
+it.each(["veg", "egg", "nonveg"] as const)(
+  "checks eggetarian and unrestricted compatibility for %s",
+  (veg_type) => {
+    const line = { veg_type };
+    expect(preview(line, { diet: "nonveg" }).total).toBe(2000);
+    if (veg_type === "nonveg")
+      expect(() => preview(line, { diet: "eggetarian" })).toThrow(/Diet/);
+    else expect(preview(line, { diet: "eggetarian" }).total).toBe(2000);
+    if (veg_type !== "veg")
+      expect(() => preview(line, { diet: "veg" })).toThrow(/Diet/);
+  },
+);
+it("egg exclusion overrides eggetarian permission", () => {
+  expect(() =>
+    preview(
+      { veg_type: "egg", allergens: ["egg"] },
+      { diet: "eggetarian", exclusions: ["egg"] },
+    ),
+  ).toThrow(/Allergen/);
 });

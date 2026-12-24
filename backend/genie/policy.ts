@@ -1,3 +1,4 @@
+import { preferenceFilter } from "../../shared/diet.js";
 import { centres, type Search } from "../catalogue/query.js";
 import { CommerceError, type Preferences } from "../commerce/input.js";
 import { deliveryCity, mergedDiet } from "../mcp/policy.js";
@@ -68,7 +69,7 @@ export function mentionsRestriction(text: string) {
   const normalized = normalizeFood(text);
   return (
     exclusionStart.test(normalized) ||
-    /₹|\b(veg|nonveg|jain|vegan|egg|allerg\w*|free|intoleran\w*|budget|below|under|within|at most|at least|minimum|maximum|up to|spicy|spice|mild|hot|minutes?|mins?|eta|sensitive to)\b/.test(
+    /₹|\b(veg|nonveg|jain|vegan|eggetarian|egg|allerg\w*|free|intoleran\w*|budget|below|under|within|at most|at least|minimum|maximum|up to|spicy|spice|mild|hot|minutes?|mins?|eta|sensitive to)\b/.test(
       normalized,
     )
   );
@@ -217,13 +218,20 @@ function foodPolicy(
           return "";
         },
       );
-      for (const match of positive.matchAll(/\b(veg|nonveg|jain|egg)\b/g))
+      for (const match of positive.matchAll(
+        /\b(veg|nonveg|jain|eggetarian|egg)\b/g,
+      ))
         wants.add(match[0] as NonNullable<Search["diet"]>);
       if (!negative) continue;
       exclude(negative.replace(suffix, ""), allergy || suffix.test(negative));
     }
   }
   if (noNonveg || (meat && excluded.has("egg"))) wants.add("veg");
+  if (
+    wants.has("eggetarian") &&
+    (wants.has("veg") || wants.has("egg") || wants.has("jain"))
+  )
+    wants.delete("eggetarian");
   if (wants.has("jain")) wants.delete("veg");
   const conflict =
     wants.size > 1 ||
@@ -269,15 +277,17 @@ export function refine(
     // out. A saved diet still has to agree with the resulting selection.
     const ruledOut =
       ((previous.diet === "egg" || previous.diet === "nonveg") &&
-        (diet === "veg" || diet === "jain")) ||
+        (diet === "veg" ||
+          diet === "jain" ||
+          (previous.diet === "nonveg" && diet === "eggetarian"))) ||
       (previous.diet === "nonveg" && (food.noNonveg || food.meat)) ||
       (previous.diet === "egg" && excluded.has("egg"));
     const current = mergedDiet(
-      saved.diet,
+      preferenceFilter(saved.diet) ?? null,
       ruledOut ? undefined : previous.diet,
     );
     f.diet = current;
-    if (current === "egg" && diet && diet !== "egg")
+    if (current === "egg" && diet && diet !== "egg" && diet !== "eggetarian")
       problem =
         "That conflicts with your egg filter. Would you like another egg dish?";
     else
@@ -287,11 +297,8 @@ export function refine(
     if (e instanceof CommerceError) problem = e.message;
     else throw e;
   }
-  if (food.noNonveg && (saved.diet === "nonveg" || food.problem)) {
-    problem =
-      saved.diet === "nonveg"
-        ? "Your saved diet conflicts with excluding non-vegetarian dishes. Check your saved preferences."
-        : choose;
+  if (food.noNonveg && food.problem) {
+    problem = choose;
     question = "nonvegExcluded";
   } else if (food.meat && (!f.diet || f.diet === "nonveg" || food.problem)) {
     problem = meatQuestion;

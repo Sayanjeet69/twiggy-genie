@@ -134,3 +134,15 @@ it.each([
     status: 401,
   });
 });
+
+it("intersects eggetarian chat with egg-only and vegetarian searches across restarts", () => {
+  const state = replay("eggetarian", "more options");
+  expect(state.filters.diet).toBe("eggetarian");
+  for (const diet of ["egg", "veg", "jain"])
+    expect(restrictSearch(searchQuery.parse({ diet }), state).diet).toBe(diet);
+  expect(() =>
+    restrictSearch(searchQuery.parse({ diet: "nonveg" }), state),
+  ).toThrow();
+  expect(replay("veg", "eggetarian").filters.diet).toBe("veg");
+  expect(replay("eggetarian", "avoid nonveg").filters.diet).toBe("veg");
+});

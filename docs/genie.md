@@ -44,7 +44,13 @@ For a mistaken entry only, use a standalone correction such as `Correction: I am
 
 React calls the existing REST preview, confirmation, extra confirmation above ₹2,000 and placement endpoints. It compares the server's itemized review with current chat limits before enabling approval. PostgreSQL transactions enforce saved policy, ownership, expiry, exact snapshot, total and version. Each approval rotates the proof. Placement has its own button and a lost response can be retried with the same proof. A stale checkout requires a fresh review. The UI displays the returned order ID and supports tracking and cancellation while PLACED.
 
-MCP `place_order` is mandatory and pending for 07B.2, alongside `POST /api/eval/token`. Placement must require a single-use, expiring confirmation ID from `preview_order` bound to the owner and cart version. Genie must retain explicit approval and the extra step above ₹2,000. Credentials cannot prove human presence. The local contention test covers one placement waiting on a safety edit. Broader load tests, public HTTPS verification and genuine hosted-model evaluations remain pending.
+External MCP checkout accepts a scoped confirmation ID. Genie forces `readOnly: true` on previews and rejects `place_order` in its tool adapter. Its planner has no placement action. The model receives neither authorization evidence nor raw tool output. Credentials cannot prove human presence. Broader load tests, public HTTPS verification and hosted-model evaluation remain pending.
+
+## 07B.2 development log
+
+Codex extended session creation for evaluator profiles, separated saved preferences from dish filters, reused transactional checkout for MCP and added SDK and PostgreSQL regression checks.
+
+During checkpoint review Codex added a batch limit test and extended the rollback-only SDK checks. Local PostgreSQL 18 verification covered all four diets, rejected both missing and false high-value approval, and confirmed that a Genie quote leaves an existing MCP grant usable. Two concurrent attempts using one grant created one order.
 
 ## 07B development log
 
@@ -53,7 +59,7 @@ Codex reviewed durable restrictions and scoped authentication, corrected MCP res
 ## Evaluation
 
 - `npm run eval` runs all 40 supplied intent rows (13 distinct phrasings across profiles) with a mock planner, real HTTP MCP and the original catalogue in memory, plus focused policy, commerce and transport checks. This measures invariants and orchestration, not provider accuracy or official points. Intent 5 has a saved ₹400 budget, so the above-₹2,000 path is exercised separately.
-- `npm run test:mcp` exercises all 12 tools against Neon.
+- `npm run test:mcp` exercises all 13 tools in a rollback-only transaction.
 - `npm run test:genie` requires a real provider and verifies discovery, a filtered follow-up, a cart addition, a read-only quote and removal. It also verifies four blocked requests without inference or tool calls, then a live search after an explicit correction.
 - `npm run test:ui` mounts the React application in Happy DOM and uses the configured model and real HTTP endpoints for discovery, a quantity edit, both approvals, a single placement, tracking and cancellation. It does not test browser layout.
 

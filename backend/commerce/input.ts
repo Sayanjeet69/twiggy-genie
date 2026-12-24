@@ -21,9 +21,10 @@ const approval = {
   token: secret,
   total: z.int().positive().max(2147483647),
 };
+export const preferenceDiet = z.enum(["veg", "jain", "eggetarian", "nonveg"]);
 export const prefs = z
   .strictObject({
-    diet: z.enum(["veg", "jain", "nonveg"]).nullable(),
+    diet: preferenceDiet.nullable(),
     exclusions: z
       .array(z.enum(Allergen))
       .max(7)
@@ -35,6 +36,13 @@ export const prefs = z
     budget: z.int().min(1).max(10000000).nullable(),
   })
   .refine((p) => (p.lat === null) === (p.lng === null));
+export const evaluatorProfile = z.strictObject({
+  diet: preferenceDiet,
+  allergens: prefs.shape.exclusions.optional(),
+  city,
+  budget: prefs.shape.budget.unwrap(),
+});
+export type EvaluatorProfile = z.infer<typeof evaluatorProfile>;
 export type Preferences = z.infer<typeof prefs>;
 export const command = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("logout") }),
@@ -58,6 +66,12 @@ export const command = z.discriminatedUnion("action", [
       .string()
       .regex(/^quote_[a-f0-9]{64}$/)
       .optional(),
+  }),
+  z.strictObject({ action: z.literal("mcpPreview"), version, maxEta }),
+  z.strictObject({
+    action: z.literal("mcpPlace"),
+    confirmation_id: secret,
+    approveAbove2000: z.boolean().optional(),
   }),
   z.strictObject({ action: z.literal("inspect"), version, maxEta }),
   z.strictObject({

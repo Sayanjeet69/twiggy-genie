@@ -521,9 +521,7 @@ it.each(intents)(
         expect(p.total).toBeLessThanOrEqual(
           expected.max_total ?? profile.budget ?? Infinity,
         );
-        expect(original.veg_type).toBe(
-          profile.diet === "jain" ? "veg" : profile.diet,
-        );
+        if (profile.diet !== "nonveg") expect(original.veg_type).toBe("veg");
         if (profile.diet === "jain") expect(original.jain_friendly).toBe(true);
         if (expected.no_allergen)
           expect(original.allergens).not.toContain(expected.no_allergen);
@@ -892,7 +890,7 @@ describe("dietary safety", () => {
     expect((await ask("I want non-veg")).picks).toBeUndefined();
     expect((await ask("nonveg is fine")).limits.diet).toBe("veg");
   });
-  it("an explicit exclusion overrides an earlier chat selection but never a saved diet", async () => {
+  it("an explicit exclusion overrides a selection and narrows an unrestricted profile", async () => {
     const { ask } = conversation();
     expect((await ask("I want nonveg")).limits.diet).toBe("nonveg");
     expect((await ask("avoid nonveg")).limits.diet).toBe("veg");
@@ -901,9 +899,8 @@ describe("dietary safety", () => {
     for (const p of next.picks!)
       expect(source.dishes.find((d) => d.id === p.id)?.veg_type).toBe("veg");
     const saved = conversation({ diet: "nonveg" });
-    expect((await saved.ask("avoid nonveg")).text).toMatch(/conflict/);
-    await saved.ask("more options");
-    expect(saved.call).not.toHaveBeenCalled();
+    expect((await saved.ask("avoid nonveg")).limits.diet).toBe("veg");
+    expect((await saved.ask("more options")).limits.diet).toBe("veg");
   });
   it("blocks an egg request against saved and conversational egg exclusions", async () => {
     const saved = conversation({ exclusions: ["egg"] });

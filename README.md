@@ -1,8 +1,8 @@
 # Twiggy Genie
 
-India AI Open Round 2 · Milestone 07B
+India AI Open Round 2 · Milestone 07B.2
 
-> **Database checkpoint.** Twiggy production has applied `20261224010000_durable_safety`. Sessions created before this migration cannot authenticate. Start a new session and restate prior restrictions. See [rollout and isolated verification](docs/commerce.md#durable-safety-rollout).
+> The Twiggy production database has all four migrations through `20261224050000_eggetarian_preference`. Public hosting and hosted-model evaluations remain pending.
 
 Use Node 22.14.0 and npm 11.5.2. Run commands from the repository root.
 
@@ -19,11 +19,33 @@ See [architecture](docs/architecture.md) and [development rules](docs/developmen
 
 ## Ask Genie
 
-Try “Veg dosa in Bengaluru”, “make it two, no peanuts” and “add the first one”. Orders are simulated. Only the cart controls can approve or place one. Reloading the page starts a new demo identity. See the [agent guide](docs/genie.md) for the evaluation commands and session limits.
+Try “Veg dosa in Bengaluru”, “make it two, no peanuts” and “add the first one”. Orders are simulated. In Genie, only the cart controls can approve or place one. Reloading the page starts a new demo identity. See the [agent guide](docs/genie.md) for the evaluation commands and session limits.
 
 ## Authenticated MCP
 
-Express also serves Streamable HTTP at `/mcp`. See the [MCP connection guide](docs/mcp.md) for the tested TypeScript client, 12 tools, HTTPS proxy settings and REST-only approval boundary. Run `npm run test:mcp` for the opt-in rollback-only Neon test.
+Express also serves Streamable HTTP at `/mcp`. See the [MCP connection guide](docs/mcp.md) for the tested TypeScript client, 13 tools, HTTPS proxy settings and checkout boundaries. Run `npm run test:mcp` for the opt-in rollback-only Neon test.
+
+## Evaluator access
+
+Send JSON to `POST /api/eval/token` without an Authorization header. Each successful request creates a fresh user and empty cart.
+
+```json
+{ "diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 500 }
+```
+
+HTTP 200 returns only the MCP bearer.
+
+```json
+{ "token": "<scoped-mcp-bearer>" }
+```
+
+Use `Authorization: Bearer <scoped-mcp-bearer>` on every Streamable HTTP request to `/mcp`. The token expires after 24 hours. Keep it outside prompts, tool arguments and logs. Per-process limits per IP per minute are 60 evaluator identities, 120 shared commerce writes and 720 MCP requests. The demo session creation limit is separate.
+
+Supply a supported city and a whole-rupee budget from 1 to 10,000,000. Omitted or null allergens mean unknown. An empty array means explicitly none. Saved `veg` allows vegetarian dishes, `jain` requires Jain-eligible vegetarian dishes, `eggetarian` allows vegetarian and egg dishes, and `nonveg` imposes no additional restriction. Explicit dish filters `egg` and `nonveg` still select those classifications only. Allergens and active restrictions always apply.
+
+Use `search_restaurants`, then `get_menu` with the restaurant's `id` as `restaurantId`. Call `add_to_cart` with dishId, quantity and version (initially 0). Check `view_cart`, then call `preview_order` with `{}`. Review the items and total. Submit `place_order` with `{"confirmation_id":"<id-from-preview>"}`. Above INR 2,000, obtain an additional explicit decision and include `"approveAbove2000":true` in that call. Pass the returned `id` as `orderId` to `track_order` or, while PLACED, `cancel_order`.
+
+The ID expires within five minutes and can create one order. A new authorizing preview, cart or policy change, credential rotation or changed checkout snapshot invalidates it. A credential cannot prove human presence. Genie uses a read-only preview and separate trusted UI approvals. See the [MCP guide](docs/mcp.md) for schemas and limitations.
 
 ## Demo checkout
 
@@ -42,7 +64,7 @@ Try these GET requests through Vite or the local API.
 All routes accept page (1–3000, default 1) and limit (1–50, default 25). Responses have items, total matching records, page, limit and a nullable message. Menu responses also contain the restaurant, even for empty menus. Closed menus are for browsing only.
 
 - Restaurants accept city, cuisine, name and available (true or false). City and cuisine are case-insensitive exact matches. Names use case-insensitive substring matching.
-- Menu and dish search accept q (dish name substring), diet (veg, egg, nonveg or jain), excludeAllergens (comma-separated peanut, tree_nut, dairy, soy, gluten, egg or shellfish), minSpice and maxSpice (0–5), maxPrice and maxTotal (0–10,000,000 whole rupees), quantity (1–100, default 1), lat and lng together, and maxEta (0–1440 minutes). Bounds are inclusive. Item total is unit price times quantity before any fees.
+- Menu and dish search accept q (dish name substring), diet (veg, egg, eggetarian, nonveg or jain), excludeAllergens (comma-separated peanut, tree_nut, dairy, soy, gluten, egg or shellfish), minSpice and maxSpice (0–5), maxPrice and maxTotal (0–10,000,000 whole rupees), quantity (1–100, default 1), lat and lng together, and maxEta (0–1440 minutes). Bounds are inclusive. Item total is unit price times quantity before any fees.
 - Dish search additionally accepts city, cuisine and restaurant (name substring). It only returns available venues. Omitted dietary and allergen filters impose no restrictions. Supply every applicable restriction explicitly.
 - No matches return HTTP 200 with an empty array and a reason. Invalid, repeated or unknown parameters return 400. Unknown well-formed restaurant IDs return 404. Database failures return 503.
 

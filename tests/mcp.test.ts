@@ -127,7 +127,19 @@ it.each(["auto", "legacy"] as const)(
       expect(client.getNegotiatedProtocolVersion()).toBe(
         mode === "auto" ? "2026-07-28" : "2025-11-25",
       );
-      expect(tools).toHaveLength(12);
+      expect(tools).toHaveLength(13);
+      expect(tools.map((t) => t.name)).toEqual(
+        expect.arrayContaining([
+          "search_restaurants",
+          "get_menu",
+          "add_to_cart",
+          "view_cart",
+          "preview_order",
+          "place_order",
+          "track_order",
+          "cancel_order",
+        ]),
+      );
       for (const tool of tools)
         expect(tool.inputSchema.additionalProperties).toBe(false);
       const result = await client.callTool({
@@ -210,7 +222,7 @@ it("validates transport headers, JSON, protocol version and size", async () => {
     .expect(200)
     .expect("Cache-Control", /no-store/);
   expect(res.headers["mcp-session-id"]).toBeUndefined();
-  expect(message(res).result.tools).toHaveLength(12);
+  expect(message(res).result.tools).toHaveLength(13);
 });
 it("applies the active chat city to restaurant discovery without a saved city", async () => {
   const client = await connect(url, "c".repeat(43));
@@ -229,7 +241,7 @@ it("applies the active chat city to restaurant discovery without a saved city", 
     await client.close();
   }
 });
-it("rejects unknown methods, placement and approval, and invalid fields", async () => {
+it("rejects unknown methods, unconfirmed placement and approval, and invalid fields", async () => {
   const client = await connect(url, a);
   try {
     const bad = [
@@ -243,6 +255,7 @@ it("rejects unknown methods, placement and approval, and invalid fields", async 
       ["preview_order", { version: 1, approve: true }],
       ["add_to_cart", { quantity: 0, version: 1, dishId: "D0001" }],
       ["place_order", {}],
+      ["place_order", { confirmation_id: "invalid" }],
       ["confirm_order", {}],
     ] as const;
     for (const [name, args] of bad) {
@@ -314,4 +327,60 @@ it("keeps concurrent preferences separate and excludes injected descriptions", a
   } finally {
     await Promise.all([first.close(), second.close()]);
   }
+});
+
+const evaluator = {
+  diet: "veg",
+  allergens: ["peanut"],
+  city: "Bengaluru",
+  budget: 500,
+};
+it("admits a full evaluator batch and counts attempts against shared writes", async () => {
+  let created = 0;
+  const batch = createApp(async () => 1, menu, {
+    ...shop,
+    create: async () => ({
+      token: String(++created),
+      version: 0,
+      expiresAt: now(),
+    }),
+  });
+  const issue = () => request(batch).post("/api/eval/token").send(evaluator);
+  for (let i = 0; i < 60; i++) await issue().expect(200);
+  await issue().expect(429);
+  expect(created).toBe(60);
+  // Unauthenticated writes still consume the shared 120-request allowance.
+  const write = () =>
+    request(batch).post("/api/sessions/current/renew").send({});
+  for (let i = 0; i < 59; i++) await write().expect(401);
+  await write().expect(429);
+});
+it.each([
+  { diet: "egg" },
+  { diet: "vegan" },
+  { city: "Atlantis" },
+  { allergens: ["sesame"] },
+  { allergens: ["egg", "egg"] },
+  { budget: -1 },
+  { budget: "500" },
+  { budget: 1.5 },
+  { admin: true },
+])("rejects invalid evaluator fields %j", async (patch) => {
+  await request(app)
+    .post("/api/eval/token")
+    .send({ ...evaluator, ...patch })
+    .expect(400);
+});
+it("requires a valid evaluator profile and JSON", async () => {
+  for (const body of ["{}", "{"])
+    await request(app)
+      .post("/api/eval/token")
+      .type("json")
+      .send(body)
+      .expect(400);
+  await request(app)
+    .post("/api/eval/token")
+    .set("Authorization", "Bearer " + a)
+    .send(evaluator)
+    .expect(403);
 });

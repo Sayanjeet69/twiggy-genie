@@ -66,7 +66,7 @@ export function mcpEndpoint(
       return;
     }
     try {
-      limit("mcp:" + req.ip, 120);
+      limit("mcp:" + req.ip, 720);
       const { preferences, version, safety } = await shop.mcpContext(token);
       const handler = createMcpHandler(
         () =>

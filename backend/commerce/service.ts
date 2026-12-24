@@ -1,6 +1,7 @@
 import { randomBytes, createHash, createHmac } from "node:crypto";
 import {
   command,
+  type EvaluatorProfile,
   CommerceError,
   secret,
   type Command,
@@ -17,6 +18,7 @@ import {
   type Tx,
 } from "./store.js";
 
+import { canTightenDiet } from "../mcp/policy.js";
 import { held, safetySchema, type Safety } from "./safety.js";
 
 // A one-way audience-specific bearer lets Genie call MCP without forwarding REST authority.
@@ -29,6 +31,9 @@ const hashes = (token: string) => ({
 const issue = () => randomBytes(32).toString("base64url");
 const digest = (input: string) =>
   createHash("sha256").update(input).digest("hex");
+// Different digest domains prevent a READY grant from crossing checkout audiences.
+const confirmationHash = (token: string, mcp: boolean) =>
+  digest(mcp ? "twiggy/mcp/checkout/v1:" + token : token);
 const stale = () =>
   new CommerceError(409, "Checkout changed or expired. Request a new preview.");
 function cartView(version: number, lines: Line[]) {
@@ -73,7 +78,16 @@ async function order(
 
 type Checkout = Extract<
   Command,
-  { action: "inspect" | "preview" | "confirm" | "extra" | "place" }
+  {
+    action:
+      | "inspect"
+      | "mcpPreview"
+      | "mcpPlace"
+      | "preview"
+      | "confirm"
+      | "extra"
+      | "place";
+  }
 >;
 async function checkout(
   tx: Tx,
@@ -84,11 +98,23 @@ async function checkout(
 ) {
   const { userId, version, preferences } = owner;
   const where = { userId_version: { userId, version } };
-  const quoting = c.action === "preview" || c.action === "inspect";
+  const quoting =
+    c.action === "preview" ||
+    c.action === "inspect" ||
+    c.action === "mcpPreview";
+  const suppliedHash = quoting
+    ? undefined
+    : c.action === "mcpPlace"
+      ? confirmationHash(c.confirmation_id, true)
+      : confirmationHash(c.token, false);
   const previous = quoting
     ? null
     : await tx.checkoutConfirmation.findFirst({
-        where: { userId, version: c.version, tokenHash: digest(c.token) },
+        where: {
+          userId,
+          version: c.action === "mcpPlace" ? version : c.version,
+          tokenHash: suppliedHash,
+        },
       });
   if (!quoting) {
     if (!previous) throw stale();
@@ -103,17 +129,20 @@ async function checkout(
       });
       return order(tx, userId, existing.id, false, now);
     }
-    const expected = { confirm: "REVIEW", extra: "EXTRA", place: "READY" }[
-      c.action
-    ];
+    const expected = {
+      confirm: "REVIEW",
+      extra: "EXTRA",
+      place: "READY",
+      mcpPlace: "READY",
+    }[c.action];
     if (
       previous.stage !== expected ||
-      previous.total !== c.total ||
+      (c.action !== "mcpPlace" && previous.total !== c.total) ||
       previous.expiresAt <= now()
     )
       throw stale();
   }
-  if (c.version !== version) throw stale();
+  if (c.action !== "mcpPlace" && c.version !== version) throw stale();
   const lines = await linesFor(tx, userId);
   const at = now();
   const maxEta = quoting ? (c.maxEta ?? null) : previous!.maxEta;
@@ -127,10 +156,11 @@ async function checkout(
   );
   const { total } = preview;
   const snapshotHash = digest(
-    JSON.stringify({ userId, version, lines, preview }),
+    JSON.stringify({ userId, version, lines, preview, safety: owner.safety }),
   );
   const reference = "quote_" + digest("display:" + snapshotHash);
-  if (c.action === "inspect") {
+  // Keep saved preferences and coordinates off the MCP wire.
+  const publicQuote = () => {
     const {
       restaurant,
       items,
@@ -138,6 +168,7 @@ async function checkout(
       subtotal,
       total,
       eta,
+      maxEta,
       warnings,
       confirmationRequired,
       extraRequired,
@@ -156,7 +187,8 @@ async function checkout(
       confirmationRequired,
       extraRequired,
     };
-  }
+  };
+  if (c.action === "inspect") return publicQuote();
   if (c.action === "preview" && c.reference && c.reference !== reference)
     throw stale();
   if (
@@ -164,12 +196,17 @@ async function checkout(
     (previous.snapshotHash !== snapshotHash || previous.expiresAt <= at)
   )
     throw stale();
-  if (c.action === "place") {
+  if (c.action === "place" || c.action === "mcpPlace") {
+    if (c.action === "mcpPlace" && preview.extraRequired && !c.approveAbove2000)
+      throw new CommerceError(
+        403,
+        "Confirm orders above INR 2000 with approveAbove2000 after review.",
+      );
     const consumed = await tx.checkoutConfirmation.updateMany({
       where: {
         userId,
         version,
-        tokenHash: digest(c.token),
+        tokenHash: suppliedHash,
         stage: "READY",
         expiresAt: { gt: at },
         snapshotHash,
@@ -214,7 +251,7 @@ async function checkout(
         ? "EXTRA"
         : "READY";
   const data = {
-    tokenHash: digest(token),
+    tokenHash: confirmationHash(token, c.action === "mcpPreview"),
     snapshotHash,
     total,
     maxEta,
@@ -228,22 +265,35 @@ async function checkout(
       update: data,
     });
   else await tx.checkoutConfirmation.update({ where, data });
+  if (c.action === "mcpPreview")
+    return { ...publicQuote(), confirmation_id: token, expiresAt };
   return { ...preview, version, stage, expiresAt, token };
 }
 export function commerce(run: Run, now = () => new Date(), speed = 15) {
-  async function create() {
+  async function create(profile?: EvaluatorProfile) {
     const token = issue();
     const expiresAt = new Date(now().getTime() + 24 * 3600000);
     await run((tx) =>
       tx.user.create({
         data: {
+          ...(profile && {
+            diet: profile.diet,
+            city: profile.city,
+            budget: profile.budget,
+            exclusions: profile.allergens ?? [],
+            allergiesDeclared: profile.allergens != null,
+          }),
           cart: { create: {} },
           session: { create: { ...hashes(token), expiresAt } },
         },
         select: { id: true },
       }),
     );
-    return { token, expiresAt, version: 0 };
+    return {
+      token: profile ? mcpCredential(token) : token,
+      expiresAt,
+      version: 0,
+    };
   }
   async function session(bearer: string, action: "mcp" | "renew") {
     return run(async (tx) => {
@@ -302,6 +352,8 @@ export function commerce(run: Run, now = () => new Date(), speed = 15) {
     return run(async (tx) => {
       const owner = await lockOwner(tx, hash, now, audience);
       const mcp = audience === "mcp";
+      if (!mcp && (c.action === "mcpPreview" || c.action === "mcpPlace"))
+        throw new CommerceError(403, "MCP session required.");
       if (
         mcp &&
         ![
@@ -310,6 +362,8 @@ export function commerce(run: Run, now = () => new Date(), speed = 15) {
           "update",
           "remove",
           "inspect",
+          "mcpPreview",
+          "mcpPlace",
           "track",
           "cancel",
           "preferences",
@@ -323,6 +377,8 @@ export function commerce(run: Run, now = () => new Date(), speed = 15) {
           "add",
           "update",
           "inspect",
+          "mcpPreview",
+          "mcpPlace",
           "preview",
           "confirm",
           "extra",
@@ -348,6 +404,8 @@ export function commerce(run: Run, now = () => new Date(), speed = 15) {
         return order(tx, userId, c.orderId, c.action === "cancel", now);
       if (
         c.action === "inspect" ||
+        c.action === "mcpPreview" ||
+        c.action === "mcpPlace" ||
         c.action === "preview" ||
         c.action === "confirm" ||
         c.action === "extra" ||
@@ -363,9 +421,7 @@ export function commerce(run: Run, now = () => new Date(), speed = 15) {
           mcp &&
           ((preferences.budget !== null &&
             (p.budget === null || p.budget > preferences.budget)) ||
-            (preferences.diet &&
-              preferences.diet !== p.diet &&
-              !(preferences.diet === "veg" && p.diet === "jain")) ||
+            !canTightenDiet(preferences.diet, p.diet) ||
             (preferences.city && preferences.city !== p.city) ||
             p.lat !== preferences.lat ||
             p.lng !== preferences.lng)

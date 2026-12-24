@@ -9,7 +9,7 @@ import {
   distanceKm,
   estimate,
 } from "../catalogue/delivery.js";
-import { dietMatches } from "../catalogue/service.js";
+import { preferenceFilter, dietMatches } from "../../shared/diet.js";
 import { CommerceError, type Preferences } from "./input.js";
 
 import type { Safety } from "./safety.js";
@@ -82,7 +82,7 @@ export function quote(
       d.spice_level > (f.maxSpice ?? 5)
     )
       throw new CommerceError(422, "Cart conflicts with active restrictions.");
-    if (!dietMatches(d, p.diet ?? undefined))
+    if (!dietMatches(d, preferenceFilter(p.diet)))
       throw new CommerceError(
         422,
         "Diet restriction conflicts with " + d.dishId,

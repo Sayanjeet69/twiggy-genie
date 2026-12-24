@@ -110,8 +110,9 @@ export function chat(shop: Commerce, brain?: Brain, origin?: string) {
     let remaining = 2;
     let failure = unavailable;
     const tools: string[] = [];
-    const call: Call = async (name, args) => {
-      if (--remaining < 0) throw Error();
+    const call: Call = async (name: string, args) => {
+      if (--remaining < 0 || name === "place_order") throw Error();
+      if (name === "preview_order") args = { ...args, readOnly: true };
       failure =
         "Tool unavailable or request rejected. Refresh the cart and check the details before retrying.";
       try {

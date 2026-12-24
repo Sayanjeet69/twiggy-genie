@@ -4,7 +4,7 @@ import express, {
 } from "express";
 import { z } from "zod";
 import type { Commerce } from "./service.js";
-import { CommerceError, type Command } from "./input.js";
+import { evaluatorProfile, CommerceError, type Command } from "./input.js";
 import { LocationError } from "../catalogue/delivery.js";
 
 export function limiter() {
@@ -48,6 +48,14 @@ export function commerceRoutes(service: Commerce, chat?: RequestHandler) {
   };
   const json = express.json({ limit: "8kb", inflate: false });
   if (chat) router.post("/chat", protect, json, chat);
+  router.post("/eval/token", protect, json, async (req, res) => {
+    if (req.headers.authorization !== undefined)
+      throw new CommerceError(403, "Anonymous creation only.");
+    limit("eval:" + req.ip, 60);
+    const profile = evaluatorProfile.parse(req.body);
+    const { token } = await service.create(profile);
+    res.json({ token });
+  });
   const body = z.record(z.string(), z.unknown());
   const route =
     (action: Command["action"] | "create" | "renew" | "mcp"): RequestHandler =>

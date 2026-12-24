@@ -1,3 +1,5 @@
+import { PrismaPg } from "@prisma/adapter-pg";
+import { PrismaClient } from "../database/generated/client.js";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
@@ -13,6 +15,7 @@ import { commerce } from "../backend/commerce/service.js";
 import type { Tx, Run } from "../backend/commerce/store.js";
 import type { Client } from "@modelcontextprotocol/client";
 import { provider } from "../backend/genie/provider.js";
+import { nextSafety } from "../backend/genie/turn.js";
 import type { ChatEvent } from "../shared/genie.js";
 
 const rollback = Error("rollback");
@@ -42,10 +45,11 @@ async function scenario(tx: Tx) {
   const ui = process.argv.includes("--ui");
   const brain = live ? provider(parseEnv(process.env)) : undefined;
   if (live && !brain) throw Error();
+  const shop = commerce(run, now);
   const app = createApp(
     async () => 1,
     catalogue(catalogueReader(tx), now),
-    commerce(run, now),
+    shop,
     undefined,
     brain,
   );
@@ -185,8 +189,8 @@ async function scenario(tx: Tx) {
     );
     clients.push(bob);
     const { tools } = await alice.listTools();
-    assert.equal(tools.length, 12);
-    assert(!tools.some((t) => /confirm|place_order|session/.test(t.name)));
+    assert.equal(tools.length, 13);
+    assert(!tools.some((t) => /confirm|session/.test(t.name)));
     console.log(
       "Connected",
       alice.getNegotiatedProtocolVersion(),
@@ -260,7 +264,10 @@ async function scenario(tx: Tx) {
     assert.equal(theirs.subtotal, 0);
     await call(alice, "remove_from_cart", { version: 3, dishId: line.dishId });
     await call(alice, "add_to_cart", { ...line, quantity: 6, version: 4 });
-    const quote = await call(alice, "preview_order", { version: 5 });
+    const quote = await call(alice, "preview_order", {
+      version: 5,
+      readOnly: true,
+    });
     assert.equal(quote.total, 2058);
     assert.equal(quote.extraRequired, true);
     const { userId } = await tx.authSession.findUniqueOrThrow({
@@ -283,7 +290,7 @@ async function scenario(tx: Tx) {
       version: 5,
       reference: quote.reference,
     });
-    await call(alice, "preview_order", { version: 5 });
+    await call(alice, "preview_order", { version: 5, readOnly: true });
     const extra = await rest("checkout/confirm", a, {
       ...proof,
       token: review.token,
@@ -304,7 +311,146 @@ async function scenario(tx: Tx) {
       (await call(alice, "cancel_order", target)).status,
       "CANCELLED",
     );
+    await call(alice, "add_to_cart", { ...line, quantity: 6, version: 6 });
+    const grant = await call(alice, "preview_order");
+    assert.equal(grant.extraRequired, true);
+    const submit = { confirmation_id: grant.confirmation_id };
+    await call(alice, "place_order", submit, true);
+    await call(
+      alice,
+      "place_order",
+      { ...submit, approveAbove2000: false },
+      true,
+    );
+    await call(bob, "place_order", { ...submit, approveAbove2000: true }, true);
+    await rest(
+      "orders",
+      a,
+      { version: 7, total: 2058, token: grant.confirmation_id },
+      409,
+    );
+    const placed = await call(alice, "place_order", {
+      ...submit,
+      approveAbove2000: true,
+    });
+    assert.equal(placed.status, "PLACED");
+    await call(
+      alice,
+      "place_order",
+      { ...submit, approveAbove2000: true },
+      true,
+    );
     assert.deepEqual([...seen].sort(), tools.map((t) => t.name).sort());
+    // Exercise evaluator issuance inside the same rollback-only transaction.
+    async function evaluator(
+      diet: string,
+      allergens: string[],
+      city = "Bengaluru",
+    ) {
+      const response = await rest("eval/token", "", {
+        diet,
+        allergens,
+        city,
+        budget: 500,
+      });
+      assert.deepEqual(Object.keys(response), ["token"]);
+      for (const path of ["sessions/current/mcp", "sessions/current/renew"])
+        await rest(path, response.token, {}, 401);
+      await rest("checkout/preview", response.token, { version: 0 }, 401);
+      const client = await connect(url, response.token);
+      clients.push(client);
+      assert.deepEqual(await call(client, "get_preferences"), {
+        diet,
+        city,
+        exclusions: allergens,
+        budget: 500,
+        version: 0,
+        hasCoordinates: false,
+      });
+      return client;
+    }
+    const buyer = await evaluator("veg", ["peanut"]);
+    const other = await evaluator("jain", []);
+    const eggs = await evaluator("eggetarian", [], "Delhi");
+    const allergic = await evaluator("eggetarian", ["egg"], "Delhi");
+    const unrestricted = await evaluator("nonveg", []);
+    const required = [
+      "search_restaurants",
+      "get_menu",
+      "add_to_cart",
+      "view_cart",
+      "preview_order",
+      "place_order",
+      "track_order",
+      "cancel_order",
+    ];
+    const available = (await buyer.listTools()).tools.map((t) => t.name);
+    assert(required.every((name) => available.includes(name)));
+    assert(Number((await call(buyer, "search_restaurants")).total) > 0);
+    assert(
+      Number((await call(buyer, "get_menu", { restaurantId: "R001" })).total) >
+        0,
+    );
+    for (const [client, diet, allowed] of [
+      [eggs, "veg", true],
+      [eggs, "egg", true],
+      [eggs, "nonveg", false],
+      [allergic, "egg", false],
+      [unrestricted, "nonveg", true],
+    ] as const) {
+      const result = await call(
+        client,
+        "get_menu",
+        { restaurantId: client === unrestricted ? "R001" : "R003", diet },
+        client === eggs && diet === "nonveg",
+      );
+      assert.equal(Number(result.total) > 0, allowed);
+    }
+    const eggLine = { version: 0, dishId: "D0056", quantity: 1 };
+    await call(allergic, "add_to_cart", eggLine, true);
+    await call(eggs, "add_to_cart", eggLine);
+    await call(buyer, "add_to_cart", { ...line, version: 0 });
+    assert.equal((await call(other, "view_cart")).subtotal, 0);
+    assert.equal((await call(buyer, "view_cart")).subtotal, 343);
+    const expired = await call(buyer, "preview_order");
+    clock += 300001;
+    await call(
+      buyer,
+      "place_order",
+      { confirmation_id: expired.confirmation_id },
+      true,
+    );
+    const fresh = await call(buyer, "preview_order");
+    const approval = { confirmation_id: fresh.confirmation_id };
+    await call(other, "place_order", approval, true);
+    const purchase = await call(buyer, "place_order", approval);
+    const owned = { orderId: purchase.id };
+    await call(other, "track_order", owned, true);
+    assert.equal((await call(buyer, "track_order", owned)).status, "PLACED");
+    assert.equal(
+      (await call(buyer, "cancel_order", owned)).status,
+      "CANCELLED",
+    );
+    await call(alice, "add_to_cart", { ...line, quantity: 6, version: 8 });
+    const high = await call(alice, "preview_order");
+    const stale = {
+      confirmation_id: high.confirmation_id,
+      approveAbove2000: true,
+    };
+    await call(alice, "update_cart", { ...line, version: 9 });
+    await call(alice, "place_order", stale, true);
+    const pending = await call(alice, "preview_order");
+    await shop.beginTurn(a, (s, p) => nextSafety(s, "avoid sesame", p));
+    await call(
+      alice,
+      "place_order",
+      { confirmation_id: pending.confirmation_id },
+      true,
+    );
+    await call(alice, "preview_order", {}, true);
+    console.log(
+      "Evaluator profiles, expiry, ownership, high-value approval and safety invalidation passed.",
+    );
     step = "revocation";
     await request(http)
       .delete("/api/sessions/current")
@@ -316,7 +462,7 @@ async function scenario(tx: Tx) {
       bob.callTool({ name: "get_preferences", arguments: {} }),
     );
     console.log(
-      "All 12 tools passed. REST-only approval, order ownership, revocation and expiry verified.",
+      "All 13 tools passed. Scoped checkout, order ownership, revocation and expiry verified.",
     );
   } finally {
     await Promise.allSettled(clients.map((c) => c.close()));
@@ -325,10 +471,20 @@ async function scenario(tx: Tx) {
   }
 }
 async function check() {
-  loadLocal();
-  const url = new URL(parseEnv(process.env).DATABASE_URL_UNPOOLED);
-  if (url.pathname !== "/twiggy") throw Error();
-  const db = createDatabase(url.href);
+  const local = process.env.TEST_DATABASE_URL;
+  if (!local) loadLocal();
+  const url = new URL(local ?? parseEnv(process.env).DATABASE_URL_UNPOOLED);
+  if (
+    local
+      ? url.hostname !== "127.0.0.1" ||
+        url.pathname !== "/twiggy_safety_test" ||
+        url.search
+      : url.pathname !== "/twiggy"
+  )
+    throw Error();
+  const db = local
+    ? new PrismaClient({ adapter: new PrismaPg({ connectionString: local }) })
+    : createDatabase(url.href);
   try {
     await db.$transaction(
       async (tx) => {
@@ -340,7 +496,7 @@ async function check() {
     throw Error();
   } catch (e) {
     if (e !== rollback) throw e;
-    console.log("Neon fixtures rolled back.");
+    console.log("MCP fixtures rolled back.");
   } finally {
     await db.$disconnect();
   }

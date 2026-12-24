@@ -1,13 +1,16 @@
+import { preferenceFilter } from "../../shared/diet.js";
 import { CommerceError, type Preferences } from "../commerce/input.js";
 import { customer } from "../catalogue/delivery.js";
 import type { Search } from "../catalogue/query.js";
 
 export function mergedDiet(
-  saved: Preferences["diet"],
+  saved: Search["diet"] | null,
   requested: Search["diet"],
 ) {
   if (!saved) return requested;
   if (!requested || saved === requested) return saved;
+  if (saved === "eggetarian" && requested !== "nonveg") return requested;
+  if (requested === "eggetarian" && saved !== "nonveg") return saved;
   if (
     (saved === "jain" && requested === "veg") ||
     (saved === "veg" && requested === "jain")
@@ -17,6 +20,14 @@ export function mergedDiet(
     422,
     "No matches. Requested diet conflicts with saved diet.",
   );
+}
+export function canTightenDiet(
+  saved: Preferences["diet"],
+  next: Preferences["diet"],
+) {
+  if (!saved || saved === next) return true;
+  if (!next) return false;
+  return mergedDiet(preferenceFilter(saved) ?? null, next) === next;
 }
 export function deliveryCity(saved: Preferences, city?: Search["city"]) {
   const place =
@@ -45,7 +56,7 @@ export function mergeSearch(saved: Preferences, q: Search): Search {
     city: deliveryCity(saved, q.city),
     lat: saved.lat ?? q.lat,
     lng: saved.lng ?? q.lng,
-    diet: mergedDiet(saved.diet, q.diet),
+    diet: mergedDiet(preferenceFilter(saved.diet) ?? null, q.diet),
     excludeAllergens: [
       ...new Set([...(saved.exclusions ?? []), ...q.excludeAllergens]),
     ],
