@@ -1,5 +1,11 @@
-import { randomBytes, createHash } from "node:crypto";
-import { command, CommerceError, secret, type Command } from "./input.js";
+import { randomBytes, createHash, createHmac } from "node:crypto";
+import {
+  command,
+  CommerceError,
+  secret,
+  type Command,
+  type Preferences,
+} from "./input.js";
 import { location, quote, statusAt, subtotal, type Line } from "./rules.js";
 import {
   bump,
@@ -11,6 +17,15 @@ import {
   type Tx,
 } from "./store.js";
 
+import { held, safetySchema, type Safety } from "./safety.js";
+
+// A one-way audience-specific bearer lets Genie call MCP without forwarding REST authority.
+export const mcpCredential = (trusted: string) =>
+  createHmac("sha256", trusted).update("twiggy/mcp/v1").digest("base64url");
+const hashes = (token: string) => ({
+  tokenHash: digest(token),
+  mcpTokenHash: digest(mcpCredential(token)),
+});
 const issue = () => randomBytes(32).toString("base64url");
 const digest = (input: string) =>
   createHash("sha256").update(input).digest("hex");
@@ -102,7 +117,14 @@ async function checkout(
   const lines = await linesFor(tx, userId);
   const at = now();
   const maxEta = quoting ? (c.maxEta ?? null) : previous!.maxEta;
-  const preview = quote(lines, preferences, at, speed, maxEta);
+  const preview = quote(
+    lines,
+    preferences,
+    at,
+    speed,
+    maxEta,
+    owner.safety.filters,
+  );
   const { total } = preview;
   const snapshotHash = digest(
     JSON.stringify({ userId, version, lines, preview }),
@@ -216,20 +238,101 @@ export function commerce(run: Run, now = () => new Date(), speed = 15) {
       tx.user.create({
         data: {
           cart: { create: {} },
-          session: { create: { tokenHash: digest(token), expiresAt } },
+          session: { create: { ...hashes(token), expiresAt } },
         },
         select: { id: true },
       }),
     );
     return { token, expiresAt, version: 0 };
   }
-  async function execute(bearer: string, input: unknown) {
+  async function session(bearer: string, action: "mcp" | "renew") {
+    return run(async (tx) => {
+      const owner = await lockOwner(tx, digest(bearer), now);
+      if (action === "mcp")
+        return { token: mcpCredential(bearer), expiresAt: owner.expiresAt };
+      const token = issue(),
+        expiresAt = new Date(now().getTime() + 86400000);
+      await tx.authSession.update({
+        where: { userId: owner.userId },
+        data: { ...hashes(token), expiresAt },
+      });
+      return { token, expiresAt, version: await bump(tx, owner) };
+    });
+  }
+  async function mcpContext(bearer: string) {
+    return run(async (tx) => {
+      const { safety, preferences, version } = await lockOwner(
+        tx,
+        digest(bearer),
+        now,
+        "mcp",
+      );
+      return { safety, preferences, version };
+    });
+  }
+  async function beginTurn(
+    bearer: string,
+    change: (state: Safety, p: Preferences) => Safety,
+  ) {
+    return run(async (tx) => {
+      const owner = await lockOwner(tx, digest(bearer), now);
+      const { safety, preferences } = owner;
+      let version = owner.version;
+      const next = safetySchema.parse(change(safety, preferences));
+      if (JSON.stringify(next) !== JSON.stringify(safety)) {
+        await tx.user.update({
+          where: { id: owner.userId },
+          data: { safety: next },
+        });
+        version = await bump(tx, owner);
+      }
+      // The turn replays the message once against the prior state, with the new cart version.
+      return { safety, preferences, version };
+    });
+  }
+  async function execute(
+    bearer: string,
+    input: unknown,
+    audience: "trusted" | "mcp" = "trusted",
+  ) {
     if (!secret.safeParse(bearer).success)
       throw new CommerceError(401, "Authentication required.");
     const c = command.parse(input);
     const hash = digest(bearer);
     return run(async (tx) => {
-      const owner = await lockOwner(tx, hash, now);
+      const owner = await lockOwner(tx, hash, now, audience);
+      const mcp = audience === "mcp";
+      if (
+        mcp &&
+        ![
+          "cart",
+          "add",
+          "update",
+          "remove",
+          "inspect",
+          "track",
+          "cancel",
+          "preferences",
+          "save",
+        ].includes(c.action)
+      )
+        throw new CommerceError(403, "Trusted session required.");
+      if (
+        held(owner.safety) &&
+        [
+          "add",
+          "update",
+          "inspect",
+          "preview",
+          "confirm",
+          "extra",
+          "place",
+        ].includes(c.action)
+      )
+        throw new CommerceError(
+          409,
+          "Resolve the pending restriction in chat before continuing.",
+        );
       const { userId, version, preferences } = owner;
       if (c.action === "logout") {
         await tx.authSession.update({
@@ -257,8 +360,23 @@ export function commerce(run: Run, now = () => new Date(), speed = 15) {
         const p = c.preferences;
         location(p);
         if (
+          mcp &&
+          ((preferences.budget !== null &&
+            (p.budget === null || p.budget > preferences.budget)) ||
+            (preferences.diet &&
+              preferences.diet !== p.diet &&
+              !(preferences.diet === "veg" && p.diet === "jain")) ||
+            (preferences.city && preferences.city !== p.city) ||
+            p.lat !== preferences.lat ||
+            p.lng !== preferences.lng)
+        )
+          throw new CommerceError(
+            403,
+            "Cannot weaken saved preferences or change location.",
+          );
+        if (
           preferences.exclusions?.some((a) => !p.exclusions?.includes(a)) &&
-          !c.confirmRemoval
+          (mcp || !c.confirmRemoval)
         )
           throw new CommerceError(
             403,
@@ -311,10 +429,10 @@ export function commerce(run: Run, now = () => new Date(), speed = 15) {
       }
       const lines = await linesFor(tx, userId);
       if (c.action === "add" || c.action === "update")
-        quote(lines, preferences, now(), speed, null);
+        quote(lines, preferences, now(), speed, null, owner.safety.filters);
       return cartView(await bump(tx, owner), lines);
     });
   }
-  return { create, execute };
+  return { create, execute, session, mcpContext, beginTurn };
 }
 export type Commerce = ReturnType<typeof commerce>;

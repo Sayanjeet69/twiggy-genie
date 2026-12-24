@@ -4,7 +4,7 @@
 
 Run `npm ci` and `npm run dev:api` from the repository root with the existing database configuration. The local endpoint is `http://127.0.0.1:3000/mcp` on the Express API, not the Vite port. No cloud deployment is implied.
 
-The host application creates a demo identity with `POST /api/sessions` and body `{}`, or reuses the user's current credential. Keep the returned token in trusted memory. A second session creation means a different identity. Configure the MCP HTTP client to send the same session bearer on **every** request, including discovery. Never put it in a prompt, URL, tool argument, checked-in configuration, browser storage or trace. Disallow redirects and redact HTTP headers in tracing. Revoke with `DELETE /api/sessions/current` in trusted code. Sessions last 24 hours.
+The host application creates a demo identity with `POST /api/sessions` and body `{}`, or reuses the user's current credential. Keep the returned token in trusted memory. A second session creation means a different identity. Use the trusted bearer to POST `{}` to `/api/sessions/current/mcp`. Configure the MCP HTTP client to send only the returned scoped bearer on **every** request, including discovery. Never put it in a prompt, URL, tool argument, checked-in configuration, browser storage or trace. Disallow redirects and redact HTTP headers in tracing. Revoke with `DELETE /api/sessions/current` in trusted code. Sessions last 24 hours.
 
 This uses a preconfigured bearer header. It does not implement [MCP OAuth authorization](https://modelcontextprotocol.io/specification/latest/basic/authorization), authorization-server discovery, protected resource metadata, consent or OAuth token issuance. Clients that require that flow cannot connect automatically. No official competition scoring rubric was available to establish an OAuth or naming requirement.
 
@@ -13,10 +13,10 @@ The [client adapter](../backend/mcp/client.ts) is shared by the agent and the in
 ```ts
 import { connect } from "./backend/mcp/client.js";
 
-export async function discover(sessionBearer: string) {
+export async function discover(mcpBearer: string) {
   const client = await connect(
     new URL("http://127.0.0.1:3000/mcp"),
-    sessionBearer,
+    mcpBearer,
     "auto",
   );
   try {
@@ -32,7 +32,7 @@ export async function discover(sessionBearer: string) {
 }
 ```
 
-For an independent SDK host install `@modelcontextprotocol/client@2.6.0` and copy the adapter. The underlying configuration uses `StreamableHTTPClientTransport` with `requestInit.headers.Authorization` set to `Bearer <session-token>` at runtime. Automatic negotiation tested with 2026-07-28 uses discovery. Passing `"legacy"` exercises 2025-11-25 initialize and initialized notification. Use the SDK for version metadata and request headers.
+For an independent SDK host install `@modelcontextprotocol/client@2.6.0` and copy the adapter. The underlying configuration uses `StreamableHTTPClientTransport` with `requestInit.headers.Authorization` set to `Bearer <mcp-token>` at runtime. Automatic negotiation tested with 2026-07-28 uses discovery. Passing `"legacy"` exercises 2025-11-25 initialize and initialized notification. Use the SDK for version metadata and request headers.
 
 ## Protocol and deployment
 
@@ -71,7 +71,7 @@ Preference updates can add exclusions, set an initial city, set or tighten the d
 2. In a separate trusted client with the same identity, POST `/api/checkout/preview` with the returned version, reference and maxEta if specified (omit null). Example body: `{"version":5,"reference":"<quote-reference>"}`. The server recomputes the snapshot and rejects a stale reference. Display the fresh REST preview to the human.
 3. Follow the [commerce confirmation process](commerce.md) in trusted code. Require explicit approval and a separate high-value decision above ₹2,000. Keep each rotated token outside model access. Only trusted REST code submits the READY credential to POST /api/orders. Return the resulting order ID to the user for tracking.
 
-There is no place_order, approval or identity tool. The trusted client itself is a security boundary. A party with the underlying bearer and unrestricted REST access could perform the approval protocol. Never grant the model unrestricted HTTP access with that credential. This milestone supplies the protocol and tested handoff, not a new interactive checkout screen.
+There is no place_order, approval or identity tool. The trusted client itself is a security boundary. The MCP bearer is rejected by trusted REST routes even if the caller has a checkout proof. Keep the trusted bearer separate. Its holder can complete the protocol.
 
 ## Verification
 

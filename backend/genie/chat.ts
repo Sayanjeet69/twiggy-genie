@@ -3,10 +3,10 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { CommerceError } from "../commerce/input.js";
 import { limiter } from "../commerce/routes.js";
-import type { Commerce } from "../commerce/service.js";
+import { mcpCredential, type Commerce } from "../commerce/service.js";
 import { connect } from "../mcp/client.js";
 import { credentialLike, type ChatEvent } from "../../shared/genie.js";
-import { held, turn, type Call, type Memory } from "./turn.js";
+import { nextSafety, turn, type Call, type Memory } from "./turn.js";
 import type { Brain } from "./provider.js";
 
 const body = z.strictObject({
@@ -56,10 +56,6 @@ export function chat(shop: Commerce, brain?: Brain, origin?: string) {
   const threads = new Map<string, Thread>();
   const digest = (token: string) =>
     createHash("sha256").update(token).digest("hex");
-  const blocked = (token: string) => {
-    const thread = threads.get(digest(token));
-    return !!thread && held(thread.memory);
-  };
   const limit = limiter();
   let active = 0;
   const handler: RequestHandler = async (req, res) => {
@@ -70,10 +66,6 @@ export function chat(shop: Commerce, brain?: Brain, origin?: string) {
     const { message } = body.parse(req.body);
     const key = digest(token);
     limit(key, 12);
-    const identity = await shop.execute(token, { action: "preferences" });
-    if (!("preferences" in identity) || !identity.preferences)
-      throw new CommerceError(401, "Session unavailable.");
-    if (!brain) throw new CommerceError(503, unavailable);
     for (const [id, t] of threads)
       if (!t.busy && t.until < Date.now()) threads.delete(id);
     const existing = threads.get(key);
@@ -89,6 +81,18 @@ export function chat(shop: Commerce, brain?: Brain, origin?: string) {
     thread.busy = true;
     threads.set(key, thread);
     active++;
+    let identity;
+    try {
+      identity = await shop.beginTurn(token, (prior, p) =>
+        nextSafety(prior, message, p),
+      );
+      if (!brain) throw new CommerceError(503, unavailable);
+    } catch (error) {
+      active--;
+      thread.busy = false;
+      if (!existing) threads.delete(key);
+      throw error;
+    }
     const stop = new AbortController();
     res.on("close", () => stop.abort());
     const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(45000)]);
@@ -116,7 +120,7 @@ export function chat(shop: Commerce, brain?: Brain, origin?: string) {
           new URL(
             (origin ?? "http://127.0.0.1:" + req.socket.localPort) + "/mcp",
           ),
-          token,
+          mcpCredential(token),
           "auto",
           signal,
         );
@@ -139,6 +143,19 @@ export function chat(shop: Commerce, brain?: Brain, origin?: string) {
     };
     try {
       const memory = thread.memory;
+      const { q, quantity, cuisine, restaurant } = memory.filters;
+      const {
+        filters,
+        question: pending,
+        unresolved,
+        limitQuestions,
+      } = identity.safety;
+      Object.assign(memory, {
+        filters: { q, quantity, cuisine, restaurant, ...filters },
+        question: pending,
+        unresolved,
+        limitQuestions,
+      });
       const prompt = message.replace(/\b[a-f0-9-]{36}\b/gi, "[order ID]");
       const response = await turn(
         memory,
@@ -183,12 +200,11 @@ export function chat(shop: Commerce, brain?: Brain, origin?: string) {
     } finally {
       await client?.close().catch(() => {});
       thread.busy = false;
-      // Never evict a pending restriction during the 24-hour demo session.
-      thread.until = Date.now() + (held(thread.memory) ? 1440 : 30) * 60000;
+      thread.until = Date.now() + 30 * 60000;
       active--;
       emit({ type: "done" });
       res.end();
     }
   };
-  return { handler, blocked };
+  return { handler };
 }

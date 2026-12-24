@@ -77,6 +77,7 @@ enum ApprovalStage {
 }
 
 model User {
+  safety            Json         @default("{}")
   id                String       @id @default(uuid()) @db.Uuid
   diet              String?
   exclusions        Allergen[]   @default([])
@@ -90,11 +91,12 @@ model User {
 }
 
 model AuthSession {
-  tokenHash String    @id @db.Char(64)
-  userId    String    @unique @db.Uuid
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  expiresAt DateTime  @db.Timestamptz(3)
-  revokedAt DateTime? @db.Timestamptz(3)
+  mcpTokenHash String?   @unique @db.Char(64)
+  tokenHash    String    @id @db.Char(64)
+  userId       String    @unique @db.Uuid
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt    DateTime  @db.Timestamptz(3)
+  revokedAt    DateTime? @db.Timestamptz(3)
 }
 
 model Cart {

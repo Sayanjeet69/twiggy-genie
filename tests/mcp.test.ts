@@ -29,16 +29,19 @@ const menu = catalogue(
 );
 const tx = {
   $queryRaw: async (_sql: unknown, key: string) => {
-    if (![a, b, "e".repeat(43)].map(hash).includes(key)) return [];
+    if (![a, b, "e".repeat(43), "c".repeat(43)].map(hash).includes(key))
+      return [];
+    const chatCity = key === hash("c".repeat(43));
     const first = key === hash(a);
     return [
       {
+        safety: chatCity ? { filters: { city: "Mumbai" } } : {},
         userId: first ? "one" : "two",
         version: first ? 1 : 2,
         expiresAt:
           key === hash("e".repeat(43)) ? now() : new Date(+now() + 1e6),
         diet: first ? "veg" : "jain",
-        city: first ? "Bengaluru" : "Delhi",
+        city: chatCity ? null : first ? "Bengaluru" : "Delhi",
         budget: 350,
         lat: null,
         lng: null,
@@ -208,6 +211,23 @@ it("validates transport headers, JSON, protocol version and size", async () => {
     .expect("Cache-Control", /no-store/);
   expect(res.headers["mcp-session-id"]).toBeUndefined();
   expect(message(res).result.tools).toHaveLength(12);
+});
+it("applies the active chat city to restaurant discovery without a saved city", async () => {
+  const client = await connect(url, "c".repeat(43));
+  try {
+    const name = "search_restaurants";
+    const result = await client.callTool({ name, arguments: {} });
+    const { items } = result.structuredContent as { items: { city: string }[] };
+    expect(items.length).toBeGreaterThan(0);
+    expect(items.every((r) => r.city === "Mumbai")).toBe(true);
+    const conflict = await client.callTool({
+      name,
+      arguments: { city: "Delhi" },
+    });
+    expect(conflict.isError).toBe(true);
+  } finally {
+    await client.close();
+  }
 });
 it("rejects unknown methods, placement and approval, and invalid fields", async () => {
   const client = await connect(url, a);

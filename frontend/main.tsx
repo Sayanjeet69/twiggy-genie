@@ -88,8 +88,7 @@ function App() {
     const stop = new AbortController();
     setStream(stop);
     run(async () => {
-      let changed = false,
-        tracked = "";
+      let tracked = "";
       try {
         await ask(
           message,
@@ -100,8 +99,6 @@ function App() {
                 ...item.tools,
                 event.name.replaceAll("_", " ") + (event.ok ? " ✓" : " failed"),
               ];
-              if (/add_to_cart|remove_from_cart|update_cart/.test(event.name))
-                changed = true;
             }
             if (event.type === "answer") {
               item.answer = event.text;
@@ -114,19 +111,18 @@ function App() {
               item.question = "";
             if (event.type === "error") {
               item.answer += " " + event.text;
-              changed = true;
             }
             render();
           },
         );
       } catch (e) {
-        changed = true;
         item.answer ||= "Reply unavailable.";
         render();
         throw e;
       } finally {
         setStream(undefined);
-        if (changed || stop.signal.aborted) await refresh();
+        // Even a clarification can change safety constraints and invalidate checkout.
+        await refresh();
         if (tracked) setOrder(await api<Order>("orders/" + tracked));
         input.current?.focus();
       }
@@ -168,6 +164,10 @@ function App() {
           {!history.length ? (
             <div className="intro">
               <Bowl />
+              <small>
+                New demo identity. Restate allergies and restrictions after
+                reloading.
+              </small>
               <h1>
                 What are you <em>craving?</em>
               </h1>

@@ -14,6 +14,7 @@ import type { Tx } from "../backend/commerce/store.js";
 
 const at = new Date("2026-12-23T13:00:00+05:30");
 const item: Line = {
+  spice_level: 1,
   dishId: "D0001",
   name: "Dosa",
   quantity: 2,
@@ -171,6 +172,7 @@ async function approvedFixture() {
             {
               ...profile,
               userId: "owner",
+              safety: {},
               version: 1,
               expiresAt: new Date(+at + 3600000),
             },

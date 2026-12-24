@@ -1,5 +1,6 @@
 import type { Prisma, PrismaClient } from "../../database/generated/client.js";
 import { CommerceError, prefs, type Preferences } from "./input.js";
+import { safetySchema, type Safety } from "./safety.js";
 import type { Line } from "./rules.js";
 export type Tx = Prisma.TransactionClient;
 export type Run = <T>(fn: (tx: Tx) => Promise<T>) => Promise<T>;
@@ -12,6 +13,7 @@ export function transactions(db: PrismaClient): Run {
     });
 }
 export type Owner = {
+  safety: Safety;
   userId: string;
   version: number;
   preferences: Preferences;
@@ -21,26 +23,39 @@ export async function lockOwner(
   tx: Tx,
   hash: string,
   now: () => Date,
+  audience: "trusted" | "mcp" = "trusted",
 ): Promise<Owner> {
+  const mcp = audience === "mcp";
   // Preference edits, revocation and checkout all take the same per-user lock.
   const [session] = await tx.$queryRaw<
-    (Preferences & { userId: string; version: number; expiresAt: Date })[]
+    (Preferences & {
+      safety: unknown;
+      userId: string;
+      version: number;
+      expiresAt: Date;
+    })[]
   >`
- SELECT c."userId",c.version,s."expiresAt",u.diet,u.city,u.lat,u.lng,u.budget,
+ SELECT u.safety,c."userId",c.version,s."expiresAt",u.diet,u.city,u.lat,u.lng,u.budget,
  CASE WHEN u."allergiesDeclared" THEN u.exclusions::text[] ELSE NULL END AS exclusions
  FROM "AuthSession" s JOIN "Cart" c ON c."userId"=s."userId" JOIN "User" u ON u.id=c."userId"
- WHERE s."tokenHash"=${hash} AND s."revokedAt" IS NULL FOR UPDATE OF c,s,u`;
+ WHERE ((s."tokenHash"=${hash} AND NOT ${mcp}) OR (s."mcpTokenHash"=${hash} AND ${mcp})) AND s."mcpTokenHash" IS NOT NULL AND s."revokedAt" IS NULL FOR UPDATE OF c,s,u`;
   if (!session || session.expiresAt <= now())
     throw new CommerceError(401, "Invalid or expired session.");
-  const { userId, version, expiresAt, ...rest } = session;
-  return { userId, version, expiresAt, preferences: prefs.parse(rest) };
+  const { userId, version, expiresAt, safety, ...rest } = session;
+  return {
+    userId,
+    version,
+    expiresAt,
+    safety: safetySchema.parse(safety),
+    preferences: prefs.parse(rest),
+  };
 }
 export async function linesFor(tx: Tx, userId: string) {
   // Lock catalogue inputs through checkout and bind row versions to the preview.
   return tx.$queryRaw<
     Line[]
   >`SELECT d.id AS "dishId",d.name,i.quantity,d.price AS "unitPrice",
- d.veg_type::text AS veg_type,d.jain_friendly,d.allergens::text[] AS allergens,d.prep_minutes,
+ d.spice_level,d.veg_type::text AS veg_type,d.jain_friendly,d.allergens::text[] AS allergens,d.prep_minutes,
  r.id AS "restaurantId",r.name AS "restaurantName",r.city,r.lat::float8 AS lat,r.lng::float8 AS lng,r.is_open,r.open_hours,
  d.xmin::text AS "dishRevision",r.xmin::text AS "restaurantRevision"
  FROM "CartItem" i JOIN "Dish" d ON i."dishId"=d.id JOIN "Restaurant" r ON r.id=d.restaurant_id

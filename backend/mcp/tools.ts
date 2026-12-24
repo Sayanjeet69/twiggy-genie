@@ -26,6 +26,12 @@ import {
   mergeSearch,
 } from "./policy.js";
 
+import {
+  held,
+  restrictCity,
+  restrictSearch,
+  type Safety,
+} from "../commerce/safety.js";
 const text = z.string().trim().min(1).max(100);
 const city = text.describe(
   "Supported city: " + Object.keys(centres).join(", "),
@@ -77,7 +83,7 @@ export function toolsFor(
   saved: Preferences,
   current: number,
   execute: Execute,
-  blocked: () => boolean = () => false,
+  safety: Safety,
 ) {
   const server = new McpServer(
     { name: "twiggy-genie", version: "1.0.0" },
@@ -108,7 +114,7 @@ export function toolsFor(
       async (args) => {
         try {
           if (
-            blocked() &&
+            held(safety) &&
             [
               "search_dishes",
               "get_menu",
@@ -125,7 +131,7 @@ export function toolsFor(
           // Fail closed if a future service response gains sensitive fields.
           const json = JSON.stringify(value, (key, field) => {
             if (
-              /^(token|tokenHash|snapshotHash|authorization|userId|lat|lng|description)$/i.test(
+              /^(token|tokenHash|mcpTokenHash|snapshotHash|authorization|userId|lat|lng|description)$/i.test(
                 key,
               )
             )
@@ -165,13 +171,16 @@ export function toolsFor(
       const q = restaurantQuery.parse(query(args));
       return catalogue.list({
         ...q,
-        city: deliveryCity(saved, q.city),
+        city: restrictCity(deliveryCity(saved, q.city), safety.filters.city),
         available: q.available ?? true,
       });
     },
   );
   async function dishes(args: object, id?: string) {
-    const q = mergeSearch(saved, searchQuery.parse(query(args)));
+    const q = restrictSearch(
+      mergeSearch(saved, searchQuery.parse(query(args))),
+      safety,
+    );
     const result = await catalogue.dishes(q, id);
     if (!result) throw new CommerceError(404, "Restaurant not found.");
     if (result.restaurant && q.city && result.restaurant.city !== q.city)

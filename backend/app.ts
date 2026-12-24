@@ -63,10 +63,9 @@ export function createApp(
     });
   }
   const genie = shop && service ? chat(shop, brain, publicOrigin) : undefined;
-  if (shop)
-    app.use("/api", commerceRoutes(shop, genie?.handler, genie?.blocked));
+  if (shop) app.use("/api", commerceRoutes(shop, genie?.handler));
   if (shop && service)
-    app.all("/mcp", mcpEndpoint(shop, service, publicOrigin, genie?.blocked));
+    app.all("/mcp", mcpEndpoint(shop, service, publicOrigin));
   const handleError: ErrorRequestHandler = (error, _req, res, next) => {
     if (res.headersSent) return next(error);
     if (error instanceof LocationError)

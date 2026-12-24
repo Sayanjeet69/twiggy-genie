@@ -12,7 +12,9 @@ import {
 import { dietMatches } from "../catalogue/service.js";
 import { CommerceError, type Preferences } from "./input.js";
 
+import type { Safety } from "./safety.js";
 export type Line = {
+  spice_level: number;
   dishId: string;
   name: string;
   quantity: number;
@@ -59,6 +61,7 @@ export function quote(
   at: Date,
   speed: number,
   maxEta: number | null,
+  f: Safety["filters"] = {},
 ) {
   const r = lines[0];
   if (!r) throw new CommerceError(409, "Cart is empty.");
@@ -70,6 +73,15 @@ export function quote(
   if ((p.city && p.city !== r.city) || (point && point.city !== r.city))
     throw new CommerceError(422, "Restaurant and delivery city differ.");
   for (const d of lines) {
+    if (
+      (f.city && f.city !== r.city) ||
+      !dietMatches(d, f.diet) ||
+      d.allergens.some((a) => f.excludeAllergens?.includes(a)) ||
+      d.unitPrice > (f.maxPrice ?? Infinity) ||
+      d.spice_level < (f.minSpice ?? 0) ||
+      d.spice_level > (f.maxSpice ?? 5)
+    )
+      throw new CommerceError(422, "Cart conflicts with active restrictions.");
     if (!dietMatches(d, p.diet ?? undefined))
       throw new CommerceError(
         422,
@@ -82,7 +94,10 @@ export function quote(
       );
   }
   const total = subtotal(lines);
-  if (p.budget !== null && total > p.budget)
+  if (
+    total > (f.maxTotal ?? Infinity) ||
+    (p.budget !== null && total > p.budget)
+  )
     throw new CommerceError(422, "Subtotal exceeds your budget.");
   const km = point ? distanceKm(r.lat, r.lng, point.lat, point.lng) : null;
   const eta = estimate(
@@ -90,6 +105,7 @@ export function quote(
     Math.max(...lines.map((d) => d.prep_minutes)),
     speed,
   );
+  if (f.maxEta !== undefined) maxEta = Math.min(maxEta ?? Infinity, f.maxEta);
   if (maxEta !== null && (eta.minutes === null || eta.minutes > maxEta))
     throw new CommerceError(
       422,

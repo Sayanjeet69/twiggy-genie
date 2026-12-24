@@ -1,3 +1,4 @@
+import { held, type Safety } from "../commerce/safety.js";
 import { z } from "zod";
 import type { ChatEvent, PickCard } from "../../shared/genie.js";
 import type { Preferences } from "../commerce/input.js";
@@ -21,12 +22,82 @@ export type Memory = {
   unresolved?: string[];
   limitQuestions?: LimitQuestion[];
 };
-export function held(state: Memory) {
-  return !!(
-    state.question ||
-    state.unresolved?.length ||
-    state.limitQuestions?.length
+
+function restrictionRequest(
+  state: Partial<Safety> & { filters: Filters },
+  text: string,
+  message: string,
+  saved: Preferences,
+) {
+  const listPrefix =
+    /^(?:also|and|plus|as well as|\+)\s+(?!(?:no|avoid|without|exclude|allergic|make|show|find|under|within|add|remove|i)\b)/;
+  const listSuffix = /\s+(?:too|as well)$/;
+  const continuation =
+    (held(state) ||
+      state.filters.excludeAllergens?.length ||
+      saved.exclusions?.length) &&
+    (listPrefix.test(text) || listSuffix.test(text));
+  return continuation
+    ? "avoid " + text.replace(listPrefix, "").replace(listSuffix, "")
+    : mentionsRestriction(text) || held(state)
+      ? message
+      : undefined;
+}
+export function nextSafety(
+  state: Safety,
+  message: string,
+  saved: Preferences,
+): Safety {
+  const request =
+    restrictionRequest(
+      state,
+      numeric(message).trim().replace(/[.!]$/, ""),
+      message,
+      saved,
+    ) ?? message;
+  const { filters, question, limitQuestions, unresolved } = refine(
+    state.filters,
+    request,
+    { action: "search_dishes", dish: "", restaurant: "", cuisine: "" },
+    // Saved preferences are enforced independently at read and checkout time.
+    // Copying them into chat would make a trusted preference edit ineffective.
+    {
+      diet: null,
+      city: null,
+      lat: null,
+      lng: null,
+      budget: null,
+      exclusions: null,
+    },
+    state.question,
+    state.unresolved,
+    state.limitQuestions,
   );
+  const {
+    city,
+    diet,
+    excludeAllergens,
+    maxTotal,
+    maxPrice,
+    maxEta,
+    minSpice,
+    maxSpice,
+  } = filters;
+  return {
+    filters: {
+      city,
+      diet,
+      excludeAllergens,
+      maxTotal,
+      maxPrice,
+      maxEta,
+      minSpice,
+      maxSpice,
+    },
+    question,
+    limitQuestions,
+    unresolved,
+  };
 }
 function assess(
   state: Memory,
@@ -127,17 +198,8 @@ export async function turn(
       },
     };
   }
-  // Resolve explicit restrictions before any planner-selected action.
-  const listPrefix =
-    /^(?:also|and|plus|as well as|\+)\s+(?!(?:no|avoid|without|exclude|allergic|make|show|find|under|within|add|remove|i)\b)/;
-  const listSuffix = /\s+(?:too|as well)$/;
-  const continuation =
-    (held(state) || state.filters.excludeAllergens?.length) &&
-    (listPrefix.test(text) || listSuffix.test(text));
-  if (mentionsRestriction(text) || held(state) || continuation) {
-    const request = continuation
-      ? "avoid " + text.replace(listPrefix, "").replace(listSuffix, "")
-      : message;
+  const request = restrictionRequest(state, text, message, saved);
+  if (request) {
     // Capture safety state even if planning subsequently times out. No model
     // or tool is needed to report an unresolved catalogue restriction.
     const problem = assess(

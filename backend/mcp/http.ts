@@ -12,7 +12,6 @@ export function mcpEndpoint(
   shop: Commerce,
   catalogue: Catalogue,
   publicOrigin?: string,
-  blocked?: (token: string) => boolean,
 ): RequestHandler {
   const limit = limiter();
   return async (req, res) => {
@@ -68,18 +67,15 @@ export function mcpEndpoint(
     }
     try {
       limit("mcp:" + req.ip, 120);
-      const identity = await shop.execute(token, { action: "preferences" });
-      if (!("preferences" in identity) || !identity.preferences)
-        throw Error("Missing preferences");
-      const { preferences, version } = identity;
+      const { preferences, version, safety } = await shop.mcpContext(token);
       const handler = createMcpHandler(
         () =>
           toolsFor(
             catalogue,
             preferences,
             version,
-            (cmd) => shop.execute(token, cmd),
-            () => !!blocked?.(token),
+            (cmd) => shop.execute(token, cmd, "mcp"),
+            safety,
           ),
         {
           legacy: "stateless",

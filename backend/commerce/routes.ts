@@ -21,11 +21,7 @@ export function limiter() {
     buckets.set(key, count + 1);
   };
 }
-export function commerceRoutes(
-  service: Commerce,
-  chat?: RequestHandler,
-  blocked?: (token: string) => boolean,
-) {
+export function commerceRoutes(service: Commerce, chat?: RequestHandler) {
   const router = express.Router();
   const limit = limiter();
   const protect: RequestHandler = (req, res, next) => {
@@ -54,12 +50,14 @@ export function commerceRoutes(
   if (chat) router.post("/chat", protect, json, chat);
   const body = z.record(z.string(), z.unknown());
   const route =
-    (action: Command["action"] | "create"): RequestHandler =>
+    (action: Command["action"] | "create" | "renew" | "mcp"): RequestHandler =>
     async (req, res) => {
       const data = body.parse(req.body ?? {});
       if ("action" in data || Object.keys(req.params).some((k) => k in data))
         throw new CommerceError(400, "Unexpected request fields.");
       if (action === "create") {
+        if (req.headers.authorization !== undefined)
+          throw new CommerceError(403, "Anonymous creation only.");
         limit("create:" + req.ip, 5);
         z.strictObject({}).parse(data);
         res.status(201).json(await service.create());
@@ -69,16 +67,11 @@ export function commerceRoutes(
         req.get("Authorization") ?? "",
       )?.[1];
       if (!token) throw new CommerceError(401, "Authentication required.");
-      if (
-        blocked?.(token) &&
-        ["add", "update", "preview", "confirm", "extra", "place"].includes(
-          action,
-        )
-      )
-        throw new CommerceError(
-          409,
-          "Resolve the pending restriction in chat before continuing.",
-        );
+      if (action === "mcp" || action === "renew") {
+        z.strictObject({}).parse(data);
+        res.json(await service.session(token, action));
+        return;
+      }
       res.json(
         await service.execute(token, { ...data, ...req.params, action }),
       );
@@ -86,11 +79,13 @@ export function commerceRoutes(
   function add(
     method: "get" | "post" | "put" | "delete",
     path: string,
-    action: Command["action"] | "create",
+    action: Command["action"] | "create" | "renew" | "mcp",
   ) {
     router[method](path, protect, json, route(action));
   }
   add("post", "/sessions", "create");
+  add("post", "/sessions/current/mcp", "mcp");
+  add("post", "/sessions/current/renew", "renew");
   add("delete", "/sessions/current", "logout");
   add("get", "/preferences", "preferences");
   add("put", "/preferences", "save");

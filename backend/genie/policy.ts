@@ -268,6 +268,8 @@ export function refine(
     // A new explicit exclusion supersedes a chat selection that it rules
     // out. A saved diet still has to agree with the resulting selection.
     const ruledOut =
+      ((previous.diet === "egg" || previous.diet === "nonveg") &&
+        (diet === "veg" || diet === "jain")) ||
       (previous.diet === "nonveg" && (food.noNonveg || food.meat)) ||
       (previous.diet === "egg" && excluded.has("egg"));
     const current = mergedDiet(
@@ -353,6 +355,12 @@ export function refine(
     questions.delete("budget");
   }
   Object.assign(f, prices);
+  for (const key of ["maxPrice", "maxTotal", "maxEta"] as const) {
+    if (f[key] !== undefined && !Number.isSafeInteger(f[key])) {
+      delete f[key];
+      questions.add(key === "maxEta" ? "eta" : "budget");
+    }
+  }
   for (const key of minimum) questions.add(key);
   if (saved.budget !== null)
     f.maxTotal = Math.min(f.maxTotal ?? Infinity, saved.budget);

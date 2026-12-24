@@ -1,6 +1,8 @@
 # Twiggy Genie
 
-India AI Open Round 2 · Milestone 06
+India AI Open Round 2 · Milestone 07B
+
+> **Database checkpoint.** Twiggy production has applied `20261224010000_durable_safety`. Sessions created before this migration cannot authenticate. Start a new session and restate prior restrictions. See [rollout and isolated verification](docs/commerce.md#durable-safety-rollout).
 
 Use Node 22.14.0 and npm 11.5.2. Run commands from the repository root.
 
@@ -25,7 +27,7 @@ Express also serves Streamable HTTP at `/mcp`. See the [MCP connection guide](do
 
 ## Demo checkout
 
-See the [commerce API and security model](docs/commerce.md) for the authenticated cart, preference, confirmation and order flow. The commerce migration is already deployed on Twiggy. Opening React creates a session. Run `npm run test:commerce` for the opt-in Neon rollback test. Keep real credentials out of examples, chat, logs and Git.
+See the [commerce API and security model](docs/commerce.md) for the authenticated cart, preference, confirmation and order flow. Opening React creates a session. Run `npm run test:commerce` for the opt-in Neon rollback test. Keep real credentials out of examples, chat, logs and Git.
 
 ## Read-only discovery
 

@@ -8,7 +8,7 @@ import { z } from "zod";
 import { parseCatalogue, readSource } from "../scripts/catalogue.js";
 import { catalogue } from "../backend/catalogue/service.js";
 import { prefs, type Preferences } from "../backend/commerce/input.js";
-import { commerce } from "../backend/commerce/service.js";
+import { commerce, mcpCredential } from "../backend/commerce/service.js";
 import type { Tx } from "../backend/commerce/store.js";
 import { createApp } from "../backend/app.js";
 import { connect } from "../backend/mcp/client.js";
@@ -351,7 +351,22 @@ describe("compound restrictions", () => {
         const result = await request(server)
           .post("/api/" + path)
           .set("Authorization", "Bearer " + a)
-          .send({ version: 0 });
+          .send(
+            path === "cart/items"
+              ? { version: 0, dishId: "D0001", quantity: 1 }
+              : path === "checkout/preview"
+                ? { version: 0 }
+                : {
+                    version: 0,
+                    total: 100,
+                    token: "t".repeat(43),
+                    ...(path.endsWith("confirm")
+                      ? { approve: true }
+                      : path.endsWith("high")
+                        ? { approveAbove2000: true }
+                        : {}),
+                  },
+          );
         expect(result.status).toBe(409);
         expect(result.body.error).toContain("pending restriction");
       }
@@ -359,7 +374,7 @@ describe("compound restrictions", () => {
       if (!address || typeof address === "string") throw Error();
       const client = await connect(
         new URL("http://127.0.0.1:" + address.port + "/mcp"),
-        a,
+        mcpCredential(a),
       );
       try {
         for (const [name, args] of [
@@ -390,10 +405,26 @@ describe("compound restrictions", () => {
 const memory = (): Memory => ({ history: [], filters: {}, picks: [] });
 const users = new Map<string, Preferences>();
 function register(token: string, profile: Preferences) {
+  profile = { ...profile };
+  users.set(
+    createHash("sha256").update(mcpCredential(token)).digest("hex"),
+    profile,
+  );
   users.set(createHash("sha256").update(token).digest("hex"), profile);
   return token;
 }
+const safetyByProfile = new Map<Preferences, unknown>();
 const tx = {
+  cart: { update: async () => {} },
+  user: {
+    update: async ({
+      where,
+      data,
+    }: {
+      where: { id: string };
+      data: { safety: unknown };
+    }) => safetyByProfile.set(users.get(where.id)!, data.safety),
+  },
   $queryRaw: async (_sql: unknown, key: string) => {
     const profile = users.get(key);
     return profile
@@ -401,6 +432,7 @@ const tx = {
           {
             ...profile,
             userId: key,
+            safety: safetyByProfile.get(profile) ?? {},
             version: 0,
             expiresAt: new Date(+now() + 600000),
           },

@@ -173,9 +173,16 @@ async function scenario(tx: Tx) {
     }
     const b = (await rest("sessions", "", {}, 201)).token;
     step = "connect";
-    const alice = await connect(url, a);
+    const alice = await connect(
+      url,
+      (await rest("sessions/current/mcp", a)).token,
+    );
     clients.push(alice);
-    const bob = await connect(url, b, "legacy");
+    const bob = await connect(
+      url,
+      (await rest("sessions/current/mcp", b)).token,
+      "legacy",
+    );
     clients.push(bob);
     const { tools } = await alice.listTools();
     assert.equal(tools.length, 12);

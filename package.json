@@ -17,11 +17,12 @@
     "test:constraints": "tsx scripts/check-constraints.ts",
     "db:seed": "tsx scripts/catalogue-cli.ts seed",
     "db:verify": "tsx scripts/catalogue-cli.ts verify",
+    "test:safety": "node --import tsx scripts/check-safety.ts",
     "test:commerce": "tsx scripts/check-commerce.ts",
     "test:mcp": "tsx scripts/check-mcp.ts",
     "test:genie": "tsx scripts/check-mcp.ts --genie",
     "test:ui": "tsx scripts/check-mcp.ts --genie --ui",
-    "eval": "vitest run tests/genie.test.ts tests/commerce.test.ts tests/mcp.test.ts"
+    "eval": "vitest run tests/genie.test.ts tests/commerce.test.ts tests/mcp.test.ts tests/safety.test.ts"
   },
   "license": "ISC",
   "type": "module",
