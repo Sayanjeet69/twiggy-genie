@@ -41,7 +41,10 @@ const page = {
   page: z.int().min(1).max(3000).optional(),
   limit: z.int().min(1).max(20).optional(),
 };
+const rating = z.number().min(0).max(5).multipleOf(0.01).optional();
 const filters = {
+  minRestaurantRating: rating,
+  minDishRating: rating,
   ...page,
   q: text.optional(),
   diet: dishDiet.optional(),
@@ -172,6 +175,7 @@ export function toolsFor(
       city: city.optional(),
       cuisine: text.optional(),
       name: text.optional(),
+      minRestaurantRating: rating,
       available: z.boolean().optional(),
     }),
     async (args) => {

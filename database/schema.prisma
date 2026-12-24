@@ -63,6 +63,7 @@ model Dish {
 
 enum OrderStatus {
   PLACED
+  ACCEPTED
   PREPARING
   OUT_FOR_DELIVERY
   DELIVERED
@@ -77,6 +78,10 @@ enum ApprovalStage {
 }
 
 model User {
+  email             String?      @unique @db.VarChar(254)
+  passwordHash      String?
+  displayName       String?      @db.VarChar(80)
+  addresses         Json         @default("[]")
   safety            Json         @default("{}")
   id                String       @id @default(uuid()) @db.Uuid
   diet              String?
@@ -134,6 +139,7 @@ model CheckoutConfirmation {
 }
 
 model Order {
+  delivery     Json?
   id           String               @id @default(uuid()) @db.Uuid
   userId       String               @db.Uuid
   version      Int

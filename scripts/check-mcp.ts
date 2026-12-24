@@ -41,6 +41,11 @@ async function scenario(tx: Tx) {
     );
     return job;
   };
+  if (process.argv.includes("--accounts")) {
+    step = "account and address rollback checks";
+    const { verifyAccounts } = await import("./check-accounts.js");
+    return verifyAccounts(tx, run);
+  }
   const live = process.argv.includes("--genie");
   const ui = process.argv.includes("--ui");
   const brain = live ? provider(parseEnv(process.env)) : undefined;

@@ -63,7 +63,11 @@ export function createApp(
     });
   }
   const genie = shop && service ? chat(shop, brain, publicOrigin) : undefined;
-  if (shop) app.use("/api", commerceRoutes(shop, genie?.handler));
+  if (shop)
+    app.use(
+      "/api",
+      commerceRoutes(shop, genie?.handler, publicOrigin, service),
+    );
   if (shop && service)
     app.all("/mcp", mcpEndpoint(shop, service, publicOrigin));
   const handleError: ErrorRequestHandler = (error, _req, res, next) => {

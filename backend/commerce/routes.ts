@@ -1,7 +1,12 @@
 import express, {
   type RequestHandler,
+  type Response,
   type ErrorRequestHandler,
 } from "express";
+import { browserTag, digest } from "./auth.js";
+import { secret } from "./input.js";
+import { searchQuery } from "../catalogue/query.js";
+import type { Catalogue } from "../catalogue/service.js";
 import { z } from "zod";
 import type { Commerce } from "./service.js";
 import { evaluatorProfile, CommerceError, type Command } from "./input.js";
@@ -21,7 +26,27 @@ export function limiter() {
     buckets.set(key, count + 1);
   };
 }
-export function commerceRoutes(service: Commerce, chat?: RequestHandler) {
+export function commerceRoutes(
+  service: Commerce,
+  chat?: RequestHandler,
+  origin?: string,
+  catalogue?: Catalogue,
+) {
+  const secure = !!origin || process.env.NODE_ENV === "production";
+  const name = secure ? "__Host-twiggy" : "twiggy";
+  const options = {
+    httpOnly: true,
+    secure,
+    sameSite: "strict" as const,
+    path: "/",
+  };
+  function setSession(
+    res: Response,
+    session: { token: string; expiresAt: Date },
+  ) {
+    res.cookie(name, session.token, { ...options, expires: session.expiresAt });
+    res.set("X-Twiggy-Context", browserTag(session.token));
+  }
   const router = express.Router();
   const limit = limiter();
   const protect: RequestHandler = (req, res, next) => {
@@ -34,6 +59,38 @@ export function commerceRoutes(service: Commerce, chat?: RequestHandler) {
       (req.get("x-forwarded-proto") && req.get("x-forwarded-proto") !== "https")
     )
       throw new CommerceError(403, "Use same-site HTTPS or local loopback.");
+    const cookie = req.headers.cookie
+      ?.split(";")
+      .map((c) => c.trim())
+      .find((c) => c.startsWith(name + "="))
+      ?.slice(name.length + 1);
+    const auth = req.headers.authorization;
+    const browser =
+      auth === undefined &&
+      (cookie !== undefined || req.get("X-Twiggy") === "browser");
+    if (browser || /^\/auth\/(register|login|guest)$/i.test(req.path)) {
+      const host = req.get("host") ?? "";
+      const expected = origin ?? (secure ? "https" : "http") + "://" + host;
+      if (
+        req.get("X-Twiggy") !== "browser" ||
+        (req.get("origin") !== undefined && req.get("origin") !== expected) ||
+        (req.get("sec-fetch-site") &&
+          req.get("sec-fetch-site") !== "same-origin") ||
+        (origin && host !== new URL(origin).host) ||
+        (!origin && !/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(host)) ||
+        (secure &&
+          !req.secure &&
+          !(local && req.get("x-forwarded-proto") === "https"))
+      )
+        throw new CommerceError(403, "Same-origin browser required.");
+      if (browser && secret.safeParse(cookie).success) {
+        res.locals.browser = cookie;
+        const tag = browserTag(cookie!);
+        if (req.get("X-Twiggy-Context") && req.get("X-Twiggy-Context") !== tag)
+          throw new CommerceError(401, "Browser session changed. Reload.");
+        res.set("X-Twiggy-Context", tag);
+      }
+    }
     if (req.method !== "GET") limit("write:" + req.ip, 120);
     else limit("read:" + req.ip, 240);
     if (
@@ -42,11 +99,59 @@ export function commerceRoutes(service: Commerce, chat?: RequestHandler) {
       !req.is("application/json")
     )
       throw new CommerceError(415, "Use application/json.");
-    if (Object.keys(req.query).length)
+    if (req.path !== "/discover" && Object.keys(req.query).length)
       throw new CommerceError(400, "Query parameters are not supported.");
     next();
   };
   const json = express.json({ limit: "8kb", inflate: false });
+  router.post("/auth/guest", protect, json, async (req, res) => {
+    if (
+      req.get("X-Twiggy") !== "browser" ||
+      req.headers.authorization !== undefined
+    )
+      throw new CommerceError(403, "Browser session required.");
+    z.strictObject({}).parse(req.body);
+    if (res.locals.browser) {
+      try {
+        await service.execute(res.locals.browser, { action: "me" });
+        res.json({ ok: true });
+        return;
+      } catch (e) {
+        if (!(e instanceof CommerceError && e.status === 401)) throw e;
+      }
+    }
+    limit("create:" + req.ip, 5);
+    setSession(res, await service.create());
+    res.status(201).json({ ok: true });
+  });
+  for (const action of ["login", "register"] as const)
+    router.post("/auth/" + action, protect, json, async (req, res) => {
+      limit(action + ":" + req.ip, action === "login" ? 12 : 6);
+      if (
+        req.get("X-Twiggy") !== "browser" ||
+        req.headers.authorization !== undefined
+      )
+        throw new CommerceError(403, "Browser session required.");
+      if (typeof req.body?.email === "string")
+        limit(
+          action + ":email:" + digest(req.body.email.trim().toLowerCase()),
+          6,
+        );
+      setSession(
+        res,
+        await service.authenticate(action, req.body, res.locals.browser),
+      );
+      res.status(action === "register" ? 201 : 200).json({ ok: true });
+    });
+  if (catalogue)
+    router.get("/discover", protect, async (req, res) => {
+      if (!res.locals.browser) throw new CommerceError(401, "Sign in first.");
+      const q = await service.discovery(
+        res.locals.browser,
+        searchQuery.parse(req.query),
+      );
+      res.json(await catalogue.dishes(q));
+    });
   if (chat) router.post("/chat", protect, json, chat);
   router.post("/eval/token", protect, json, async (req, res) => {
     if (req.headers.authorization !== undefined)
@@ -71,18 +176,31 @@ export function commerceRoutes(service: Commerce, chat?: RequestHandler) {
         res.status(201).json(await service.create());
         return;
       }
-      const token = /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(
-        req.get("Authorization") ?? "",
-      )?.[1];
+      const token: string | undefined =
+        res.locals.browser ??
+        /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(
+          req.get("Authorization") ?? "",
+        )?.[1];
       if (!token) throw new CommerceError(401, "Authentication required.");
       if (action === "mcp" || action === "renew") {
         z.strictObject({}).parse(data);
-        res.json(await service.session(token, action));
+        const next = await service.session(token, action);
+        if (action === "renew" && res.locals.browser) {
+          setSession(res, next);
+          res.json({ expiresAt: next.expiresAt });
+          return;
+        }
+        res.json(next);
         return;
       }
-      res.json(
-        await service.execute(token, { ...data, ...req.params, action }),
-      );
+      const result = await service.execute(token, {
+        ...data,
+        ...req.params,
+        action,
+      });
+      if (action === "logout" && res.locals.browser)
+        res.clearCookie(name, options);
+      res.status(action === "addAddress" ? 201 : 200).json(result);
     };
   function add(
     method: "get" | "post" | "put" | "delete",
@@ -91,6 +209,14 @@ export function commerceRoutes(service: Commerce, chat?: RequestHandler) {
   ) {
     router[method](path, protect, json, route(action));
   }
+  add("get", "/auth/me", "me");
+  add("post", "/auth/logout", "logout");
+  add("get", "/orders", "history");
+  add("get", "/addresses", "addresses");
+  add("post", "/addresses", "addAddress");
+  add("put", "/addresses/:id", "editAddress");
+  add("delete", "/addresses/:id", "deleteAddress");
+  add("post", "/addresses/:id/select", "selectAddress");
   add("post", "/sessions", "create");
   add("post", "/sessions/current/mcp", "mcp");
   add("post", "/sessions/current/renew", "renew");

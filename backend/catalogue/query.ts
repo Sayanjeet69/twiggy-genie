@@ -37,10 +37,17 @@ const page = {
   page: integer(1, 3000).default(1),
   limit: integer(1, 50).default(25),
 };
+const rating = z
+  .string()
+  .regex(/^\d(?:\.\d{1,2})?$/)
+  .transform(Number)
+  .pipe(z.number().max(5))
+  .optional();
 const location = { city: city.optional(), cuisine: text.optional() };
 export const restaurantQuery = z.strictObject({
   ...page,
   ...location,
+  minRestaurantRating: rating,
   name: text.optional(),
   available: z
     .enum(["true", "false"])
@@ -54,6 +61,8 @@ export const dishDiet = z.enum([
   "eggetarian",
 ] as const);
 const filters = {
+  minRestaurantRating: rating,
+  minDishRating: rating,
   ...page,
   q: text.optional(),
   diet: dishDiet.optional(),

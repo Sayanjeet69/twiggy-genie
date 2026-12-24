@@ -14,6 +14,7 @@ export type Cart = {
   subtotal: number;
 };
 export type Review = {
+  delivery?: Partial<Address>;
   version: number;
   restaurant: { name: string; city: string };
   items: (Line & {
@@ -34,6 +35,7 @@ export type Order = {
   id: string;
   total: number;
   status: string;
+  delivery?: Partial<Address>;
   items: Line[];
 };
 export type Preferences = {
@@ -49,11 +51,30 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    readonly loginFailure = false,
   ) {
     super(message);
   }
 }
-let session: string | undefined;
+export type Address = {
+  id: string;
+  active: boolean;
+  label: string;
+  line: string;
+  postalCode: string | null;
+  city: string;
+  lat: number | null;
+  lng: number | null;
+};
+export type Profile = {
+  email: string | null;
+  displayName: string | null;
+  preferences: Preferences;
+  addresses: Address[];
+  version: number;
+};
+// A non-authorizing context marker prevents a stale tab writing into a switched account.
+let context: string | undefined;
 async function send(
   path: string,
   body?: object,
@@ -67,7 +88,8 @@ async function send(
     cache: "no-store",
     headers: {
       ...(body && { "Content-Type": "application/json" }),
-      ...(session && { Authorization: "Bearer " + session }),
+      "X-Twiggy": "browser",
+      ...(context && { "X-Twiggy-Context": context }),
     },
     body: JSON.stringify(body),
   });
@@ -76,8 +98,12 @@ async function send(
     throw new ApiError(
       res.status,
       info.error ?? "Request failed. Please retry.",
+      path === "auth/login" &&
+        (!context || res.headers.get("X-Twiggy-Context") === context),
     );
   }
+  if (path.startsWith("auth/"))
+    context = res.headers.get("X-Twiggy-Context") ?? undefined;
   return res;
 }
 export async function api<T>(
@@ -88,8 +114,14 @@ export async function api<T>(
   return (await send(path, body, method)).json();
 }
 export async function start() {
-  if (!session) session = (await api<{ token: string }>("sessions", {})).token;
-  return api<Cart>("cart");
+  context = undefined;
+  try {
+    return await api<Profile>("auth/me");
+  } catch (e) {
+    if (!(e instanceof ApiError && e.status === 401)) throw e;
+    await api("auth/guest", {});
+    return api<Profile>("auth/me");
+  }
 }
 export async function ask(
   message: string,

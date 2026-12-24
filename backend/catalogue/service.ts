@@ -47,6 +47,7 @@ function paginate<T>(rows: T[], { page, limit }: Listing, reason: string) {
 }
 function eligible(d: Item, q: Search) {
   return (
+    d.rating >= (q.minDishRating ?? 0) &&
     dietMatches(d, q.diet) &&
     !q.excludeAllergens.some((a) => d.allergens.includes(a)) &&
     (!q.q || d.name.toLowerCase().includes(q.q)) &&
@@ -79,7 +80,11 @@ export function catalogue(load: Load, now = () => new Date(), speed = 15) {
     const rows = await load({ city: q.city }, false);
     const time = now();
     const restaurants = rows
-      .filter((r) => matches(r, q.cuisine, q.name))
+      .filter(
+        (r) =>
+          r.rating >= (q.minRestaurantRating ?? 0) &&
+          matches(r, q.cuisine, q.name),
+      )
       .map((r) => summary(r, time))
       .filter((r) => q.available === undefined || r.available === q.available)
       .sort(
@@ -106,6 +111,7 @@ export function catalogue(load: Load, now = () => new Date(), speed = 15) {
       .flatMap((r) => {
         const venue = summary(r, time);
         if (
+          r.rating < (q.minRestaurantRating ?? 0) ||
           missingLocation ||
           (!id && !venue.available) ||
           !matches(r, q.cuisine, q.restaurant)

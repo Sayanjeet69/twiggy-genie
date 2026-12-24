@@ -1,5 +1,11 @@
 import type { Prisma, PrismaClient } from "../../database/generated/client.js";
-import { CommerceError, prefs, type Preferences } from "./input.js";
+import {
+  CommerceError,
+  prefs,
+  addressBook,
+  type Address,
+  type Preferences,
+} from "./input.js";
 import { safetySchema, type Safety } from "./safety.js";
 import type { Line } from "./rules.js";
 export type Tx = Prisma.TransactionClient;
@@ -13,6 +19,9 @@ export function transactions(db: PrismaClient): Run {
     });
 }
 export type Owner = {
+  email: string | null;
+  displayName: string | null;
+  addresses: Address[];
   safety: Safety;
   userId: string;
   version: number;
@@ -30,22 +39,37 @@ export async function lockOwner(
   const [session] = await tx.$queryRaw<
     (Preferences & {
       safety: unknown;
+      email: string | null;
+      displayName: string | null;
+      addresses: unknown;
       userId: string;
       version: number;
       expiresAt: Date;
     })[]
   >`
- SELECT u.safety,c."userId",c.version,s."expiresAt",u.diet,u.city,u.lat,u.lng,u.budget,
+ SELECT u.email,u."displayName",u.addresses,u.safety,c."userId",c.version,s."expiresAt",u.diet,u.city,u.lat,u.lng,u.budget,
  CASE WHEN u."allergiesDeclared" THEN u.exclusions::text[] ELSE NULL END AS exclusions
  FROM "AuthSession" s JOIN "Cart" c ON c."userId"=s."userId" JOIN "User" u ON u.id=c."userId"
  WHERE ((s."tokenHash"=${hash} AND NOT ${mcp}) OR (s."mcpTokenHash"=${hash} AND ${mcp})) AND s."mcpTokenHash" IS NOT NULL AND s."revokedAt" IS NULL FOR UPDATE OF c,s,u`;
   if (!session || session.expiresAt <= now())
     throw new CommerceError(401, "Invalid or expired session.");
-  const { userId, version, expiresAt, safety, ...rest } = session;
+  const {
+    userId,
+    version,
+    expiresAt,
+    safety,
+    email,
+    displayName,
+    addresses,
+    ...rest
+  } = session;
   return {
     userId,
     version,
     expiresAt,
+    email,
+    displayName,
+    addresses: addressBook.parse(addresses),
     safety: safetySchema.parse(safety),
     preferences: prefs.parse(rest),
   };

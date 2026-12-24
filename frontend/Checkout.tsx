@@ -188,6 +188,10 @@ export function Checkout({
           ))}
           {current && (
             <div className="review">
+              <p>
+                Deliver to {current.delivery?.line} {current.delivery?.city}{" "}
+                {current.delivery?.postalCode}
+              </p>
               <strong>
                 Simulated ETA ·{" "}
                 {current.eta.minutes === null

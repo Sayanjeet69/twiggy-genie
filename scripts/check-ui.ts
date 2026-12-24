@@ -1,16 +1,19 @@
 import assert from "node:assert/strict";
 import { setTimeout as wait } from "node:timers/promises";
-import { Window } from "happy-dom";
+import { Window, type HTMLInputElement } from "happy-dom";
 
-// Exercise React handlers and HTTP, with no mock commerce or model.
-export async function verifyUI(origin: string) {
+// Exercise React and HTTP with real commerce. The isolated safety suite supplies a stub planner.
+import { randomBytes } from "node:crypto";
+export async function verifyUI(origin: string, accounts = false) {
   const window = new Window({ url: origin });
   const document = window.document;
   document.body.innerHTML = '<div id="root"></div>';
   const original = globalThis.fetch;
   const visited: string[] = [];
+  let cookie = "";
   Object.assign(globalThis, {
     window,
+    FormData: window.FormData,
     document,
     HTMLElement: window.HTMLElement,
     HTMLInputElement: window.HTMLInputElement,
@@ -19,13 +22,23 @@ export async function verifyUI(origin: string) {
   globalThis.fetch = async (input, init) => {
     if (typeof input === "string" && input.startsWith("/api/")) {
       visited.push(input);
-      return original(new URL(input, origin), init);
+      const res = await original(new URL(input, origin), {
+        ...init,
+        headers: {
+          ...init?.headers,
+          Origin: origin,
+          ...(cookie && { Cookie: cookie }),
+        },
+      });
+      const set = res.headers.get("set-cookie");
+      if (set) cookie = set.split(";")[0];
+      return res;
     }
     return original(input, init);
   };
   const content = () => document.body.textContent ?? "";
   async function until(test: () => boolean) {
-    for (let i = 0; i < 600; i++) {
+    for (let i = 0; i < (accounts ? 60 : 600); i++) {
       if (document.querySelector('[role="alert"]')) throw Error("UI error");
       if (test()) return;
       await wait(100);
@@ -44,9 +57,61 @@ export async function verifyUI(origin: string) {
   }
   try {
     await import("../frontend/main.js");
+    if (accounts) {
+      await click("Sign in / Profile");
+      await until(() => !!button("Register this guest"));
+      const email = document.querySelector<HTMLInputElement>(
+        'input[name="email"]',
+      )!;
+      const password = document.querySelector<HTMLInputElement>(
+        'input[name="password"]',
+      )!;
+      email.value = "browser@example.test";
+      password.value = randomBytes(18).toString("hex");
+      await click("Register this guest");
+      await until(
+        () =>
+          content().includes("browser@example.test") && !!button("My account"),
+      );
+      assert(!window.localStorage.length && !window.sessionStorage.length);
+      await click("My account");
+      const field = (name: string) =>
+        document.querySelector<HTMLInputElement>('input[name="' + name + '"]')!;
+      field("displayName").value = "Demo";
+      field("budget").value = "3000";
+      await click("Save profile");
+      await until(() => !!button("Demo"));
+      field("label").value = "Home";
+      field("line").value = "12 Example Road";
+      const city = field("line").form!.querySelector("select")!;
+      city.value = "Bengaluru";
+      await click("Save address");
+      await click("Select");
+      await until(() => content().includes("Home (selected)"));
+      field("q").value = "dosa";
+      // Happy DOM uses floating-point remainder for step validation.
+      field("minDishRating").value = "0.01";
+      await click("Search dishes");
+      await until(() => !!button("Add to cart"));
+      await click("Close");
+    }
     await click("Veg dosa in Bengaluru");
     await click("+ Add");
     await until(() => !!button("Review checkout"));
+    if (accounts) {
+      const before = document.querySelector("aside");
+      const restored = Object.assign(new window.Event("pageshow"), {
+        persisted: true,
+      });
+      window.dispatchEvent(restored);
+      await until(
+        () =>
+          document.querySelector("aside") !== before &&
+          !!button("Demo") &&
+          !!button("Review checkout"),
+      );
+      assert(content().includes("Home (selected)"));
+    }
     const bag = document.querySelector("aside")!;
     const dish = bag
       .querySelector(".line small")!
@@ -101,6 +166,16 @@ export async function verifyUI(origin: string) {
     assert(content().includes(id) && content().includes("PLACED"));
     await click("Cancel order");
     await until(() => content().includes("CANCELLED"));
+    if (accounts) {
+      await click("Demo");
+      await click("Log out");
+      await until(() => !!button("Sign in / Profile"));
+      assert(
+        !content().includes("browser@example.test") &&
+          !content().includes(id) &&
+          !document.querySelector(".messages"),
+      );
+    }
     assert.equal(visited.filter((p) => p === "/api/orders").length, 1);
     console.log(
       "React verified",

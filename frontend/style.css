@@ -413,3 +413,33 @@ dialog select {
     font-size: 28px;
   }
 }
+
+.account {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.account details {
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+}
+.account summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.account input[type="checkbox"] {
+  width: auto;
+  margin-right: 8px;
+}
+.account button {
+  margin: 6px 8px 6px 0;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.account article {
+  padding: 8px 0;
+}
+dialog {
+  max-height: 90dvh;
+  overflow: auto;
+}

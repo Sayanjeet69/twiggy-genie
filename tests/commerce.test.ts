@@ -136,15 +136,73 @@ it("uses slowest preparation time and checks the selected city and ETA", () => {
 it("advances on precise boundaries without reversing terminal states", () => {
   for (const [seconds, state] of [
     [0, "PLACED"],
-    [119, "PLACED"],
+    [59, "PLACED"],
+    [60, "ACCEPTED"],
+    [119, "ACCEPTED"],
     [120, "PREPARING"],
     [899, "PREPARING"],
     [900, "OUT_FOR_DELIVERY"],
     [1800, "DELIVERED"],
   ] as const)
     expect(statusAt("PLACED", at, new Date(+at + seconds * 1000))).toBe(state);
+  expect(statusAt("ACCEPTED", at, at)).toBe("ACCEPTED");
   expect(statusAt("CANCELLED", at, new Date(+at + 7200000))).toBe("CANCELLED");
   expect(statusAt("DELIVERED", at, at)).toBe("DELIVERED");
+});
+it.each([false, true])(
+  "sets protected browser cookies (HTTPS %s) and enforces CSRF",
+  async (secure) => {
+    const mock = commerce((fn) =>
+      fn({ user: { create: async () => ({ id: "guest" }) } } as unknown as Tx),
+    );
+    const origin = secure
+      ? "https://shop.example.test"
+      : "http://localhost:5173";
+    const browser = createApp(
+      async () => 1,
+      undefined,
+      mock,
+      secure ? origin : undefined,
+    );
+    const post = () =>
+      request(browser)
+        .post("/api/auth/guest")
+        .set("Host", new URL(origin).host)
+        .set("X-Twiggy", "browser");
+    const valid = post().set("Origin", origin);
+    if (secure) valid.set("X-Forwarded-Proto", "https");
+    const response = await valid.send({}).expect(201);
+    expect(response.body).toEqual({ ok: true });
+    const cookie = response.headers["set-cookie"][0];
+    for (const attr of ["HttpOnly", "SameSite=Strict", "Path=/", "Expires="])
+      expect(cookie.includes(attr)).toBe(true);
+    expect(cookie.includes("Secure")).toBe(secure);
+    expect(cookie.startsWith("__Host-")).toBe(secure);
+    await post()
+      .set("Origin", "https://foreign.example.test")
+      .set("X-Forwarded-Proto", "https")
+      .send({})
+      .expect(403);
+    await request(browser)
+      .post("/api/auth/logout")
+      .set("Cookie", cookie.split(";")[0])
+      .send({})
+      .expect(403);
+  },
+);
+it("rejects invalid registration before database work", async () => {
+  for (const input of [
+    { email: "bad", password: "x".repeat(16) },
+    { email: "a@example.test", password: "short" },
+    { email: "a@example.test", password: "x".repeat(129) },
+    { email: "a@example.test", password: "x".repeat(16), admin: true },
+  ]) {
+    await request(api())
+      .post("/api/auth/register")
+      .set("X-Twiggy", "browser")
+      .send(input)
+      .expect(400);
+  }
 });
 const fake = "k".repeat(43);
 async function approvedFixture() {

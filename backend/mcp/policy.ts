@@ -26,7 +26,7 @@ export function canTightenDiet(
   next: Preferences["diet"],
 ) {
   if (!saved || saved === next) return true;
-  if (!next) return false;
+  if (!next || next === "nonveg") return false;
   return mergedDiet(preferenceFilter(saved) ?? null, next) === next;
 }
 export function deliveryCity(saved: Preferences, city?: Search["city"]) {

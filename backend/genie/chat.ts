@@ -59,9 +59,9 @@ export function chat(shop: Commerce, brain?: Brain, origin?: string) {
   const limit = limiter();
   let active = 0;
   const handler: RequestHandler = async (req, res) => {
-    const token = /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(
-      req.get("authorization") ?? "",
-    )?.[1];
+    const token: string | undefined =
+      res.locals.browser ??
+      /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(req.get("authorization") ?? "")?.[1];
     if (!token) throw new CommerceError(401, "Authentication required.");
     const { message } = body.parse(req.body);
     const key = digest(token);

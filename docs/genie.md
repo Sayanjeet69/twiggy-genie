@@ -32,7 +32,7 @@ The second model call receives only tool names, counts, a result flag and the di
 
 Use “Veg dosa for two in Bengaluru under ₹300 each”, “₹500 total”, “no dairy or peanuts”, “other options”, “why”, “add the first one”, “set D2118 to 3” or “remove D2118” with an actual displayed ID. Choose a restaurant by replying with its R-number. Set both coordinates under Location before requesting an ETA. The estimate is simulated. A budget without “each” applies to the total. Saved limits take priority. Chat filters are temporary and do not overwrite persistent preferences.
 
-The API permits 12 turns per session per minute, one active turn per session and eight process-wide. One turn permits two model calls (150 and 40 output tokens, zero retries), two tool calls and a 45-second abort signal. MCP HTTP requests have a 12-second timeout. Session-digest keyed memory holds two 180-character messages, filters, up to three picks and the last tracked order. At most 500 threads are retained. Idle entries expire after 30 minutes on subsequent requests. A cold start loses conversation context and displayed choices. User restrictions and pending clarifications reload from PostgreSQL before planning, even after session rotation. React retains ten turns in memory. Reloading loses the current bearer and creates a different demo identity.
+The API permits 12 turns per session per minute, one active turn per session and eight process-wide. One turn permits two model calls (150 and 40 output tokens, zero retries), two tool calls and a 45-second abort signal. MCP HTTP requests have a 12-second timeout. Session-digest keyed memory holds two 180-character messages, filters, up to three picks and the last tracked order. At most 500 threads are retained. Idle entries expire after 30 minutes on subsequent requests. A cold start loses conversation context and displayed choices. User restrictions and pending clarifications reload from PostgreSQL before planning, even after session rotation. React retains ten turns in memory. Reloading restores the cookie session and cart while clearing visible chat turns.
 
 ## Unverified exclusions
 
@@ -45,6 +45,10 @@ For a mistaken entry only, use a standalone correction such as `Correction: I am
 React calls the existing REST preview, confirmation, extra confirmation above ₹2,000 and placement endpoints. It compares the server's itemized review with current chat limits before enabling approval. PostgreSQL transactions enforce saved policy, ownership, expiry, exact snapshot, total and version. Each approval rotates the proof. Placement has its own button and a lost response can be retried with the same proof. A stale checkout requires a fresh review. The UI displays the returned order ID and supports tracking and cancellation while PLACED.
 
 External MCP checkout accepts a scoped confirmation ID. Genie forces `readOnly: true` on previews and rejects `place_order` in its tool adapter. Its planner has no placement action. The model receives neither authorization evidence nor raw tool output. Credentials cannot prove human presence. Broader load tests, public HTTPS verification and hosted-model evaluation remain pending.
+
+## 07B.3 development log
+
+Codex reused the existing owner lock and session rotation for guest registration and login. A bounded address book keeps selection atomic with cart version changes. The existing checkout digest now binds delivery snapshots. Rating filters run before pagination. Isolated tests use simulated planning and an injectable lifecycle clock.
 
 ## 07B.2 development log
 

@@ -1,7 +1,8 @@
-import { randomBytes, createHash, createHmac } from "node:crypto";
+import { randomUUID } from "node:crypto";
+import { identities, digest, issue } from "./auth.js";
+export { mcpCredential } from "./auth.js";
 import {
   command,
-  type EvaluatorProfile,
   CommerceError,
   secret,
   type Command,
@@ -18,19 +19,10 @@ import {
   type Tx,
 } from "./store.js";
 
-import { canTightenDiet } from "../mcp/policy.js";
-import { held, safetySchema, type Safety } from "./safety.js";
+import type { Search } from "../catalogue/query.js";
+import { canTightenDiet, mergeSearch } from "../mcp/policy.js";
+import { restrictSearch, held, safetySchema, type Safety } from "./safety.js";
 
-// A one-way audience-specific bearer lets Genie call MCP without forwarding REST authority.
-export const mcpCredential = (trusted: string) =>
-  createHmac("sha256", trusted).update("twiggy/mcp/v1").digest("base64url");
-const hashes = (token: string) => ({
-  tokenHash: digest(token),
-  mcpTokenHash: digest(mcpCredential(token)),
-});
-const issue = () => randomBytes(32).toString("base64url");
-const digest = (input: string) =>
-  createHash("sha256").update(input).digest("hex");
 // Different digest domains prevent a READY grant from crossing checkout audiences.
 const confirmationHash = (token: string, mcp: boolean) =>
   digest(mcp ? "twiggy/mcp/checkout/v1:" + token : token);
@@ -155,8 +147,20 @@ async function checkout(
     owner.safety.filters,
   );
   const { total } = preview;
+  const delivery = owner.addresses.find((a) => a.active) ?? {
+    city: preferences.city ?? preview.restaurant.city,
+    lat: preferences.lat,
+    lng: preferences.lng,
+  };
   const snapshotHash = digest(
-    JSON.stringify({ userId, version, lines, preview, safety: owner.safety }),
+    JSON.stringify({
+      userId,
+      version,
+      lines,
+      preview,
+      delivery,
+      safety: owner.safety,
+    }),
   );
   const reference = "quote_" + digest("display:" + snapshotHash);
   // Keep saved preferences and coordinates off the MCP wire.
@@ -223,6 +227,7 @@ async function checkout(
         restaurantId: preview.restaurant.id,
         etaMinutes: preview.eta.minutes,
         placedAt: at,
+        delivery,
         items: {
           createMany: {
             data: lines.map(({ dishId, name, quantity, unitPrice }) => ({
@@ -267,46 +272,70 @@ async function checkout(
   else await tx.checkoutConfirmation.update({ where, data });
   if (c.action === "mcpPreview")
     return { ...publicQuote(), confirmation_id: token, expiresAt };
-  return { ...preview, version, stage, expiresAt, token };
+  return { ...preview, delivery, version, stage, expiresAt, token };
+}
+async function changeAddress(
+  tx: Tx,
+  owner: Owner,
+  c: Extract<
+    Command,
+    { action: "addAddress" | "editAddress" | "deleteAddress" | "selectAddress" }
+  >,
+) {
+  const { addresses, userId, preferences } = owner;
+  if ("address" in c) location({ ...preferences, ...c.address });
+  const old = addresses.find((a) => a.active);
+  if (c.action === "addAddress") {
+    if (addresses.length >= 10)
+      throw new CommerceError(422, "Save at most ten addresses.");
+    addresses.push({ ...c.address, id: randomUUID(), active: false });
+  } else {
+    const i = addresses.findIndex((a) => a.id === c.id);
+    if (i < 0) throw new CommerceError(404, "Address not found.");
+    if (c.action === "deleteAddress") addresses.splice(i, 1);
+    else if (c.action === "editAddress")
+      addresses[i] = { ...addresses[i], ...c.address };
+    else for (const a of addresses) a.active = a.id === c.id;
+  }
+  const active = addresses.find((a) => a.active);
+  if (active && active !== old) {
+    if (owner.safety.filters.city && owner.safety.filters.city !== active.city)
+      throw new CommerceError(409, "City conflicts with chat restrictions.");
+    if (
+      preferences.city &&
+      preferences.city !== active.city &&
+      !(c.action === "selectAddress" && c.confirmCityChange)
+    )
+      throw new CommerceError(
+        409,
+        "Confirm the change of delivery city when selecting an address.",
+      );
+  }
+  const point = active
+    ? { city: active.city, lat: active.lat, lng: active.lng }
+    : old
+      ? { lat: null, lng: null }
+      : {};
+  await tx.user.update({
+    where: { id: userId },
+    data: { addresses, ...point },
+    select: { id: true },
+  });
+  return { addresses, version: await bump(tx, owner) };
 }
 export function commerce(run: Run, now = () => new Date(), speed = 15) {
-  async function create(profile?: EvaluatorProfile) {
-    const token = issue();
-    const expiresAt = new Date(now().getTime() + 24 * 3600000);
-    await run((tx) =>
-      tx.user.create({
-        data: {
-          ...(profile && {
-            diet: profile.diet,
-            city: profile.city,
-            budget: profile.budget,
-            exclusions: profile.allergens ?? [],
-            allergiesDeclared: profile.allergens != null,
-          }),
-          cart: { create: {} },
-          session: { create: { ...hashes(token), expiresAt } },
-        },
-        select: { id: true },
-      }),
-    );
-    return {
-      token: profile ? mcpCredential(token) : token,
-      expiresAt,
-      version: 0,
-    };
-  }
-  async function session(bearer: string, action: "mcp" | "renew") {
+  async function discovery(bearer: string, query: Search) {
     return run(async (tx) => {
       const owner = await lockOwner(tx, digest(bearer), now);
-      if (action === "mcp")
-        return { token: mcpCredential(bearer), expiresAt: owner.expiresAt };
-      const token = issue(),
-        expiresAt = new Date(now().getTime() + 86400000);
-      await tx.authSession.update({
-        where: { userId: owner.userId },
-        data: { ...hashes(token), expiresAt },
-      });
-      return { token, expiresAt, version: await bump(tx, owner) };
+      if (held(owner.safety))
+        throw new CommerceError(
+          409,
+          "Resolve the pending restriction in chat first.",
+        );
+      return restrictSearch(
+        mergeSearch(owner.preferences, query),
+        owner.safety,
+      );
     });
   }
   async function mcpContext(bearer: string) {
@@ -390,6 +419,32 @@ export function commerce(run: Run, now = () => new Date(), speed = 15) {
           "Resolve the pending restriction in chat before continuing.",
         );
       const { userId, version, preferences } = owner;
+      if (c.action === "me")
+        return {
+          email: owner.email,
+          displayName: owner.displayName,
+          preferences,
+          addresses: owner.addresses,
+          version,
+          expiresAt: owner.expiresAt,
+        };
+      if (c.action === "addresses")
+        return { addresses: owner.addresses, version };
+      if (c.action === "history") {
+        const orders = await tx.order.findMany({
+          where: { userId },
+          select: { ...orderFields, delivery: true },
+          orderBy: [{ placedAt: "desc" }, { id: "desc" }],
+          take: 50,
+        });
+        const at = now();
+        return {
+          orders: orders.map((o) => ({
+            ...o,
+            status: statusAt(o.status, o.placedAt, at),
+          })),
+        };
+      }
       if (c.action === "logout") {
         await tx.authSession.update({
           where: { tokenHash: hash, userId },
@@ -414,9 +469,50 @@ export function commerce(run: Run, now = () => new Date(), speed = 15) {
         return checkout(tx, owner, c, now, speed);
       if (c.version !== version)
         throw new CommerceError(409, "Stale cart version. Refresh the cart.");
+      if (
+        c.action === "addAddress" ||
+        c.action === "editAddress" ||
+        c.action === "selectAddress" ||
+        c.action === "deleteAddress"
+      )
+        return changeAddress(tx, owner, c);
       if (c.action === "save") {
         const p = c.preferences;
         location(p);
+        if (
+          !mcp &&
+          !c.confirmRemoval &&
+          (!canTightenDiet(preferences.diet, p.diet) ||
+            (preferences.budget !== null &&
+              (p.budget === null || p.budget > preferences.budget)))
+        )
+          throw new CommerceError(
+            403,
+            "Confirm removal of saved dietary or budget limits.",
+          );
+        if (mcp && c.displayName !== undefined)
+          throw new CommerceError(403, "Trusted session required.");
+        const active = owner.addresses.find((a) => a.active);
+        if (
+          active &&
+          (active.city !== p.city ||
+            active.lat !== p.lat ||
+            active.lng !== p.lng)
+        )
+          throw new CommerceError(
+            409,
+            "Edit or remove the selected address first.",
+          );
+        if (
+          p.city &&
+          owner.safety.filters.city &&
+          p.city !== owner.safety.filters.city &&
+          p.city !== preferences.city
+        )
+          throw new CommerceError(
+            409,
+            "City conflicts with chat restrictions.",
+          );
         if (
           mcp &&
           ((preferences.budget !== null &&
@@ -442,6 +538,7 @@ export function commerce(run: Run, now = () => new Date(), speed = 15) {
           where: { id: userId },
           data: {
             ...p,
+            displayName: c.displayName,
             allergiesDeclared: p.exclusions !== null,
             exclusions: p.exclusions ?? [],
           },
@@ -489,6 +586,6 @@ export function commerce(run: Run, now = () => new Date(), speed = 15) {
       return cartView(await bump(tx, owner), lines);
     });
   }
-  return { create, execute, session, mcpContext, beginTurn };
+  return { ...identities(run, now), discovery, execute, mcpContext, beginTurn };
 }
 export type Commerce = ReturnType<typeof commerce>;

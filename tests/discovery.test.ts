@@ -76,6 +76,34 @@ const load =
 const app = createApp(async () => 1, catalogue(load([closed, first]), now));
 const search = "/api/dishes/search";
 const menu = "/api/restaurants/R001/menu";
+it("filters both ratings before paging without weakening diet or allergens", async () => {
+  const venue = {
+    ...first,
+    dishes: first.dishes.map((d) => ({
+      ...d,
+      rating: d.id === "D0002" ? 3 : 4.5,
+    })),
+  };
+  const filtered = createApp(async () => 1, catalogue(load([venue]), now));
+  const url =
+    search +
+    "?minRestaurantRating=4&minDishRating=4.5&diet=veg&excludeAllergens=shellfish&limit=1";
+  const page = await request(filtered).get(url).expect(200);
+  expect(page.body.total).toBe(2);
+  expect((await request(filtered).get(url)).body).toEqual(page.body);
+  expect(
+    (await request(filtered).get(url + "&page=2")).body.items[0].id,
+  ).not.toBe(page.body.items[0].id);
+  for (const path of [menu, search, "/api/restaurants"])
+    expect(
+      (await request(filtered).get(path + "?minRestaurantRating=4.1")).body
+        .total,
+    ).toBe(0);
+  for (const value of ["-1", "5.1", "NaN", "4.999", ""])
+    await request(filtered)
+      .get(search + "?minDishRating=" + value)
+      .expect(400);
+});
 it("excludes restaurants outside local hours even if flagged open", async () => {
   const after = catalogue(
     load([first]),

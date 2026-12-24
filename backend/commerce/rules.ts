@@ -167,5 +167,6 @@ export function statusAt(
   if (minutes >= 30) return "DELIVERED";
   if (minutes >= 15 || status === "OUT_FOR_DELIVERY") return "OUT_FOR_DELIVERY";
   if (minutes >= 2 || status === "PREPARING") return "PREPARING";
+  if (minutes >= 1 || status === "ACCEPTED") return "ACCEPTED";
   return "PLACED";
 }

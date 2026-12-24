@@ -155,6 +155,42 @@ it.each(["auto", "legacy"] as const)(
     }
   },
 );
+it("applies both MCP rating floors before pagination with saved restrictions", async () => {
+  const client = await connect(url, a);
+  try {
+    const result = await client.callTool({
+      name: "search_dishes",
+      arguments: { minDishRating: 4, minRestaurantRating: 4, limit: 5 },
+    });
+    const rows = (
+      result.structuredContent as {
+        items: {
+          rating: number;
+          restaurant: { rating: number };
+          veg_type: string;
+          allergens: string[];
+        }[];
+      }
+    ).items;
+    expect(rows.length).toBeGreaterThan(0);
+    for (const d of rows) {
+      expect(d.rating).toBeGreaterThanOrEqual(4);
+      expect(d.restaurant.rating).toBeGreaterThanOrEqual(4);
+      expect(d.veg_type).toBe("veg");
+      expect(d.allergens).not.toContain("peanut");
+    }
+    expect(
+      (
+        await client.callTool({
+          name: "search_restaurants",
+          arguments: { minRestaurantRating: 6 },
+        })
+      ).isError,
+    ).toBe(true);
+  } finally {
+    await client.close();
+  }
+});
 it("rejects unauthenticated HTTP", async () => {
   await request(app).post("/mcp").send({}).expect(401);
 });

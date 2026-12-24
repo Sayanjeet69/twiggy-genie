@@ -7,10 +7,11 @@ import {
   start,
   type Cart,
   type Order,
-  type Preferences,
+  type Profile,
 } from "./api.js";
 import { credentialLike, type PickCard, type Limits } from "../shared/genie.js";
 import { Checkout } from "./Checkout.js";
+import { Account } from "./Account.js";
 import { Bowl } from "./Art.js";
 
 type Turn = {
@@ -35,7 +36,7 @@ function App() {
   const [busy, setBusy] = useState(true);
   const [stream, setStream] = useState<AbortController>();
   const [limits, setLimits] = useState<Limits>({});
-  const [city, setCity] = useState("");
+  const [profile, setProfile] = useState<Profile>();
   const dialog = useRef<HTMLDialogElement>(null);
   const bottom = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -43,19 +44,31 @@ function App() {
     setBusy(true);
     setError("");
     work()
-      .catch((e) =>
+      .catch((e) => {
+        if (
+          e instanceof ApiError &&
+          e.status === 401 &&
+          !e.loginFailure &&
+          cart
+        ) {
+          switchUser(false);
+          return;
+        }
         setError(
           e instanceof ApiError
             ? e.message
             : e instanceof Error && e.name === "AbortError"
               ? "Stopped. Check the cart before retrying."
               : "Connection interrupted. Refresh the cart before retrying.",
-        ),
-      )
+        );
+      })
       .finally(() => setBusy(false));
   }
   function init() {
-    run(async () => setCart(await start()));
+    run(async () => {
+      setProfile(await start());
+      await refresh();
+    });
   }
   useEffect(init, []);
   useEffect(() => {
@@ -139,7 +152,12 @@ function App() {
           <button
             className="location"
             disabled={busy || !cart}
-            onClick={() => dialog.current?.showModal()}
+            onClick={() =>
+              run(async () => {
+                setProfile(await api<Profile>("auth/me"));
+                dialog.current?.showModal();
+              })
+            }
           >
             <svg
               aria-hidden="true"
@@ -152,7 +170,9 @@ function App() {
               <path d="M20 10q0 5-8 12-8-7-8-12a8 8 0 0 1 16 0" />
               <circle cx="12" cy="10" r="3" />
             </svg>
-            {city || "Location"} ⌄
+            {profile?.displayName ||
+              (profile?.email ? "My account" : "Sign in / Profile")}{" "}
+            {profile?.preferences.city} ⌄
           </button>
           <a className="mobile" href="#cart">
             Cart ({count})
@@ -165,8 +185,8 @@ function App() {
             <div className="intro">
               <Bowl />
               <small>
-                New demo identity. Restate allergies and restrictions after
-                reloading.
+                {profile?.email ??
+                  "Guest session. Register to keep your profile."}
               </small>
               <h1>
                 What are you <em>craving?</em>
@@ -267,7 +287,7 @@ function App() {
           <small className="note">
             {!cart && busy
               ? "Starting a private session…"
-              : "Reloading starts a new session. Verify allergens with the restaurant."}
+              : "Verify allergens with the restaurant."}
           </small>
         </section>
         {cart ? (
@@ -297,89 +317,44 @@ function App() {
           </button>
         </div>
       )}
-      <dialog ref={dialog} aria-label="Delivery location">
-        <h2>Delivery location</h2>
-        <p>
-          Optional coordinates let Genie estimate delivery time. Use a point
-          within your city.
-        </p>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            const fields = new FormData(e.currentTarget);
-            dialog.current?.close();
-            run(async () => {
-              const { preferences, version } = await api<{
-                preferences: Preferences;
-                version: number;
-              }>("preferences");
-              const selected = String(fields.get("city"));
-              const location = {
-                city: selected || null,
-                lat: fields.get("lat") ? Number(fields.get("lat")) : null,
-                lng: fields.get("lng") ? Number(fields.get("lng")) : null,
-              };
-              await api(
-                "preferences",
-                { version, preferences: { ...preferences, ...location } },
-                "PUT",
-              );
-              setCity(selected);
+      <dialog ref={dialog} aria-label="Account and delivery">
+        <button className="link" onClick={() => dialog.current?.close()}>
+          Close
+        </button>
+        {error && <p role="alert">{error}</p>}
+        {profile && cart && (
+          <Account
+            key={profile.version}
+            profile={profile}
+            busy={busy}
+            run={run}
+            switched={() => switchUser(true)}
+            updated={async () => {
+              setProfile(await api<Profile>("auth/me"));
+              setLimits({});
               await refresh();
-            });
-          }}
-        >
-          <label>
-            City
-            <select name="city" required defaultValue="">
-              <option value="" disabled>
-                Select a city
-              </option>
-              {[
-                "Bengaluru",
-                "Chennai",
-                "Delhi",
-                "Hyderabad",
-                "Mumbai",
-                "Pune",
-              ].map((c) => (
-                <option key={c}>{c}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Latitude
-            <input
-              name="lat"
-              type="number"
-              step="any"
-              min="-90"
-              max="90"
-              placeholder="12.971"
-            />
-          </label>
-          <label>
-            Longitude
-            <input
-              name="lng"
-              type="number"
-              step="any"
-              min="-180"
-              max="180"
-              placeholder="77.588"
-            />
-          </label>
-          <button className="primary">Save location</button>
-          <button
-            type="button"
-            className="back link"
-            onClick={() => dialog.current?.close()}
-          >
-            Close
-          </button>
-        </form>
+            }}
+            showOrder={(o) => {
+              setOrder(o);
+              dialog.current?.close();
+            }}
+          />
+        )}
       </dialog>
     </>
   );
 }
-createRoot(document.getElementById("root")!).render(<App />);
+const root = createRoot(document.getElementById("root")!);
+let revision = 0;
+const channel = window.BroadcastChannel
+  ? new window.BroadcastChannel("twiggy-identity")
+  : undefined;
+function switchUser(notify: boolean) {
+  if (notify) channel?.postMessage("changed");
+  root.render(<App key={++revision} />);
+}
+if (channel) channel.onmessage = () => switchUser(false);
+window.addEventListener("pageshow", (e) => {
+  if (e.persisted) switchUser(false);
+});
+root.render(<App key={revision} />);

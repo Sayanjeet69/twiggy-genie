@@ -44,13 +44,51 @@ export const evaluatorProfile = z.strictObject({
 });
 export type EvaluatorProfile = z.infer<typeof evaluatorProfile>;
 export type Preferences = z.infer<typeof prefs>;
+const label = z.string().trim().min(1).max(40);
+export const address = z
+  .strictObject({
+    label,
+    line: z.string().trim().min(3).max(200),
+    city,
+    postalCode: z
+      .string()
+      .regex(/^[1-9][0-9]{5}$/)
+      .nullable()
+      .default(null),
+    lat: prefs.shape.lat.default(null),
+    lng: prefs.shape.lng.default(null),
+  })
+  .refine((a) => (a.lat === null) === (a.lng === null));
+export const addressBook = z
+  .array(address.safeExtend({ id: z.uuid(), active: z.boolean() }))
+  .max(10)
+  .default([]);
+export type Address = z.infer<typeof addressBook>[number];
 export const command = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("me") }),
+  z.strictObject({ action: z.literal("history") }),
+  z.strictObject({ action: z.literal("addresses") }),
+  z.strictObject({ action: z.literal("addAddress"), version, address }),
+  z.strictObject({
+    action: z.literal("editAddress"),
+    version,
+    id: z.uuid(),
+    address,
+  }),
+  z.strictObject({ action: z.literal("deleteAddress"), version, id: z.uuid() }),
+  z.strictObject({
+    action: z.literal("selectAddress"),
+    version,
+    id: z.uuid(),
+    confirmCityChange: z.literal(true).optional(),
+  }),
   z.strictObject({ action: z.literal("logout") }),
   z.strictObject({ action: z.literal("preferences") }),
   z.strictObject({
     action: z.literal("save"),
     version,
     preferences: prefs,
+    displayName: z.string().trim().min(1).max(80).nullable().optional(),
     confirmRemoval: z.literal(true).optional(),
   }),
   z.strictObject({ action: z.literal("cart") }),

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { verifyAccounts } from "./check-accounts.js";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { fork, type ChildProcess } from "node:child_process";
 import { EventEmitter, once } from "node:events";
@@ -145,7 +146,12 @@ if (process.send) {
     await migrate("20261224010000_durable_safety");
 
     assert.deepEqual(
-      (await db.user.findUniqueOrThrow({ where: { id } })).safety,
+      (
+        await db.user.findUniqueOrThrow({
+          where: { id },
+          select: { safety: true },
+        })
+      ).safety,
       {},
     );
     const source = parseCatalogue(readSource());
@@ -165,8 +171,13 @@ if (process.send) {
         ].includes(d.id),
       ),
     });
-    await db.user.update({ where: { id }, data: { diet: "veg" } });
+    await db.user.update({
+      where: { id },
+      data: { diet: "veg" },
+      select: { id: true },
+    });
     await migrate("20261224050000_eggetarian_preference");
+    await migrate("20261224060000_accounts_delivery");
     assert.equal(
       (await db.user.findUniqueOrThrow({ where: { id } })).diet,
       "veg",
@@ -574,6 +585,7 @@ if (process.send) {
       );
     }
 
+    await verifyAccounts(db, transactions(db), true);
     // Only synthetic rows in the disposable cluster are repriced or closed.
     const restaurant = source.restaurants.find((r) => r.id === "R001")!;
     const dish = source.dishes.find((d) => d.id === "D0001")!;

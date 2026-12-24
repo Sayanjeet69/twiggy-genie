@@ -1,8 +1,8 @@
 # Twiggy Genie
 
-India AI Open Round 2 · Milestone 07B.2
+India AI Open Round 2 · Milestone 07B.3
 
-> The Twiggy production database has all four migrations through `20261224050000_eggetarian_preference`. Public hosting and hosted-model evaluations remain pending.
+> Twiggy production has all five migrations through `20261224060000_accounts_delivery`. Public hosting and hosted-model evaluations remain pending.
 
 Use Node 22.14.0 and npm 11.5.2. Run commands from the repository root.
 
@@ -17,9 +17,13 @@ Run `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test` and 
 
 See [architecture](docs/architecture.md) and [development rules](docs/development.md).
 
+## Test accounts
+
+Point both database URLs at the same isolated development database with all five migrations and the catalogue. Open Sign in / Profile and register the current guest with a unique synthetic email such as tester-<suffix>@example.test and a privately generated password of 16 or more characters. Keep credentials out of Git and chat. Open My account to edit preferences, save and select an address, filter dishes by rating and load orders. Log out and sign in again to check persistence. No shared test password is supplied. See [browser contracts](docs/commerce.md).
+
 ## Ask Genie
 
-Try “Veg dosa in Bengaluru”, “make it two, no peanuts” and “add the first one”. Orders are simulated. In Genie, only the cart controls can approve or place one. Reloading the page starts a new demo identity. See the [agent guide](docs/genie.md) for the evaluation commands and session limits.
+Try “Veg dosa in Bengaluru”, “make it two, no peanuts” and “add the first one”. Orders are simulated. In Genie, only the cart controls can approve or place one. Reloading restores the current browser session for up to 24 hours. See the [agent guide](docs/genie.md) for the evaluation commands and session limits.
 
 ## Authenticated MCP
 
@@ -49,7 +53,7 @@ The ID expires within five minutes and can create one order. A new authorizing p
 
 ## Demo checkout
 
-See the [commerce API and security model](docs/commerce.md) for the authenticated cart, preference, confirmation and order flow. Opening React creates a session. Run `npm run test:commerce` for the opt-in Neon rollback test. Keep real credentials out of examples, chat, logs and Git.
+See the [commerce API and security model](docs/commerce.md) for the authenticated cart, preference, confirmation and order flow. React resumes a session or creates a guest. Run `npm run test:commerce` for the opt-in Neon rollback test. Keep real credentials out of examples, chat, logs and Git.
 
 ## Read-only discovery
 
@@ -70,7 +74,7 @@ All routes accept page (1–3000, default 1) and limit (1–50, default 25). Res
 
 ## Catalogue operations
 
-The initial migration is already deployed to Twiggy. Startup never seeds or migrates. For another authorized empty Twiggy environment, confirm both URLs point to its intended project, branch and database. Inspect public objects, migration history and the checked-in SQL. Stop on unexpected objects, destructive SQL or drift. For an initial installation, `npx prisma migrate diff --from-config-datasource --to-empty --exit-code` must report no differences. Use the direct connection through Prisma config.
+All five migrations are deployed to Twiggy. Startup never seeds or migrates. For another authorized empty Twiggy environment, confirm both URLs point to its intended project, branch and database. Inspect public objects, migration history and the checked-in SQL. Stop on unexpected objects, destructive SQL or drift. For an initial installation, `npx prisma migrate diff --from-config-datasource --to-empty --exit-code` must report no differences. Use the direct connection through Prisma config.
 
 1. Run `npx prisma validate` and `npm run validate:data`.
 2. Run `npm run test:constraints` for a live, rollback-only check of the initial migration using temporary objects. This requires a direct connection and is separate from offline tests.
