@@ -314,7 +314,7 @@ export function Checkout({
           {!current &&
             cart.warnings?.map((w) => (
               <p key={w} className="hint">
-                {w} Checkout will ask for one extra approval.
+                {w}
               </p>
             ))}
           {!current && (

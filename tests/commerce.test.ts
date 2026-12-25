@@ -117,7 +117,8 @@ it("requires available single restaurant and nonempty cart", () => {
     quote([item, { ...item, restaurantId: "R002" }], profile, at, 15, null),
   ).toThrow(/restaurant/);
   expect(() => preview({ is_open: false })).toThrow(/unavailable/);
-  expect(() => preview({ open_hours: "18:00-02:00" })).toThrow(/unavailable/);
+  // Listed hours are informational. Only is_open blocks an order.
+  expect(preview({ open_hours: "18:00-02:00" }).total).toBe(2000);
 });
 it("uses slowest preparation time and checks the selected city and ETA", () => {
   expect(() => preview({}, { city: "Mumbai" })).toThrow();

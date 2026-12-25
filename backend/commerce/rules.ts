@@ -4,10 +4,10 @@ import type {
   OrderStatus,
 } from "../../database/generated/enums.js";
 import {
-  availability,
   customer,
   distanceKm,
   estimate,
+  hoursNotice,
 } from "../catalogue/delivery.js";
 import { preferenceFilter, dietMatches } from "../../shared/diet.js";
 import { CommerceError, type Preferences } from "./input.js";
@@ -65,8 +65,25 @@ export function budgetWarning(total: number, budget: number | null) {
         (total - budget) +
         " over your saved budget of ₹" +
         budget +
-        "."
+        ". Checkout needs one extra approval."
     : undefined;
+}
+export function cartWarnings(
+  lines: Pick<Line, "is_open" | "open_hours" | "restaurantName">[],
+  total: number,
+  budget: number | null,
+  at: Date,
+) {
+  const r = lines[0];
+  const hours = r && hoursNotice(r.is_open, r.open_hours, at);
+  return [
+    budgetWarning(total, budget),
+    hours &&
+      r.restaurantName +
+        " is taking orders but is outside its listed hours (" +
+        r.open_hours +
+        " IST).",
+  ].filter((w) => w !== undefined);
 }
 export function quote(
   lines: Line[],
@@ -80,8 +97,7 @@ export function quote(
   if (!r) throw new CommerceError(409, "Cart is empty.");
   if (lines.some((l) => l.restaurantId !== r.restaurantId))
     throw new CommerceError(409, "Clear the cart before changing restaurants.");
-  if (availability(r.is_open, r.open_hours, at) !== "open")
-    throw new CommerceError(422, "Restaurant is unavailable.");
+  if (!r.is_open) throw new CommerceError(422, "Restaurant is unavailable.");
   const point = location(p);
   if ((p.city && p.city !== r.city) || (point && point.city !== r.city))
     throw new CommerceError(422, "Restaurant and delivery city differ.");
@@ -114,7 +130,7 @@ export function quote(
       422,
       "Subtotal exceeds the ₹" + f.maxTotal + " limit set in chat.",
     );
-  const overBudget = budgetWarning(total, p.budget);
+  const overBudget = !!budgetWarning(total, p.budget);
   const km = point ? distanceKm(r.lat, r.lng, point.lat, point.lng) : null;
   const eta = estimate(
     km,
@@ -130,10 +146,10 @@ export function quote(
         : "Estimated time exceeds the limit.",
     );
   const warnings = [
+    ...cartWarnings(lines, total, p.budget, at),
     "Allergens reflect catalogue labels only. Cross-contact is unknown.",
     "Total is the item subtotal only. No taxes or fees are simulated.",
   ];
-  if (overBudget) warnings.unshift(overBudget);
   if (!p.diet) warnings.push("No dietary preference specified.");
   if (p.exclusions === null) warnings.push("Allergy information not provided.");
   if (!point) warnings.push("No coordinates provided. ETA unknown.");
@@ -171,8 +187,8 @@ export function quote(
     preferences: p,
     warnings,
     confirmationRequired: true,
-    overBudget: !!overBudget,
-    extraRequired: total > 2000 || !!overBudget,
+    overBudget,
+    extraRequired: total > 2000 || overBudget,
   };
 }
 export function statusAt(

@@ -256,7 +256,7 @@ export function toolsFor(
   }
   tool(
     "search_restaurants",
-    "Browse restaurants by city, cuisine, partial name and availability. Defaults to open venues.",
+    "Browse restaurants by city, cuisine, partial name and availability. Defaults to venues taking orders. available decides ordering. open_hours and an outside_hours availability are information to pass on.",
     z.strictObject({
       ...page,
       city: city.optional(),

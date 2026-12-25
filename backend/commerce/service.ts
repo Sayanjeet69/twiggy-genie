@@ -10,7 +10,7 @@ import {
   type Preferences,
 } from "./input.js";
 import {
-  budgetWarning,
+  cartWarnings,
   location,
   quote,
   statusAt,
@@ -44,11 +44,15 @@ const confirmationHash = (token: string, domain: keyof typeof domains) =>
 const extraStage = (total: number) => (total > 2000 ? "EXTRA" : "REVIEW");
 const stale = () =>
   new CommerceError(409, "Checkout changed or expired. Request a new preview.");
-function cartView(version: number, lines: Line[], budget: number | null) {
+function cartView(
+  version: number,
+  lines: Line[],
+  budget: number | null,
+  at: Date,
+) {
   const total = subtotal(lines);
-  const warning = budgetWarning(total, budget);
   return {
-    warnings: warning ? [warning] : [],
+    warnings: cartWarnings(lines, total, budget, at),
     version,
     restaurantId: lines[0]?.restaurantId ?? null,
     items: lines.map(({ dishId, name, unitPrice, quantity, spice_level }) => ({
@@ -566,6 +570,7 @@ export function commerce(run: Run, now = () => new Date(), speed = 15) {
           version,
           await linesFor(tx, userId),
           preferences.budget,
+          now(),
         );
       if (c.action === "track" || c.action === "cancel")
         return order(tx, userId, c.orderId, c.action === "cancel", now);
@@ -692,7 +697,12 @@ export function commerce(run: Run, now = () => new Date(), speed = 15) {
         )
           throw stale();
         quote(after, preferences, now(), speed, null, owner.safety.filters);
-        return cartView(await bump(tx, owner), after, preferences.budget);
+        return cartView(
+          await bump(tx, owner),
+          after,
+          preferences.budget,
+          now(),
+        );
       }
       if (c.action === "clear")
         await tx.cartItem.deleteMany({ where: { userId } });
@@ -732,7 +742,7 @@ export function commerce(run: Run, now = () => new Date(), speed = 15) {
       const lines = await linesFor(tx, userId);
       if (c.action === "add" || c.action === "update")
         quote(lines, preferences, now(), speed, null, owner.safety.filters);
-      return cartView(await bump(tx, owner), lines, preferences.budget);
+      return cartView(await bump(tx, owner), lines, preferences.budget, now());
     });
     if (result instanceof CommerceError) throw result;
     return result;

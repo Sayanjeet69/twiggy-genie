@@ -10,6 +10,7 @@ import {
   customer,
   distanceKm,
   estimate,
+  hoursNotice,
   LocationError,
 } from "./delivery.js";
 import type { Listing, Search } from "./query.js";
@@ -27,7 +28,7 @@ function summary(r: Venue, now: Date) {
     price_band: r.price_band,
     open_hours: r.open_hours,
     sourceOpen: r.is_open,
-    available: state === "open",
+    available: r.is_open,
     availability: state,
   };
 }
@@ -104,6 +105,8 @@ export function catalogue(
       .sort(
         (a, b) =>
           Number(b.available) - Number(a.available) ||
+          Number(b.availability === "open") -
+            Number(a.availability === "open") ||
           b.rating - a.rating ||
           a.id.localeCompare(b.id),
       );
@@ -162,6 +165,8 @@ export function catalogue(
             explanation.push(
               "₹" + (total - q.budget!) + " over your saved budget",
             );
+          const hours = hoursNotice(r.is_open, r.open_hours, time);
+          if (hours) explanation.push(hours);
           if (!venue.available) explanation.push("Unavailable for orders");
           const reasons =
             personalize && city ? contextReasons(d.name, hour, conditions) : [];
@@ -203,6 +208,8 @@ export function catalogue(
         (a, b) =>
           Number(a.total > (q.budget ?? Infinity)) -
             Number(b.total > (q.budget ?? Infinity)) ||
+          Number(b.restaurant.availability === "open") -
+            Number(a.restaurant.availability === "open") ||
           b.preference - a.preference ||
           b.context - a.context ||
           b.score - a.score ||

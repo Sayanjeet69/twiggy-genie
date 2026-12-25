@@ -69,11 +69,11 @@ type Filters = typeof initial;
 function availability(v: Venue) {
   return (
     <small className={v.available ? "open" : "closed"}>
-      {v.available
-        ? "Open now"
-        : v.availability === "source_closed"
-          ? "Not taking orders"
-          : "Outside opening hours"}{" "}
+      {!v.available
+        ? "Not taking orders"
+        : v.availability === "open"
+          ? "Open now"
+          : "Taking orders outside listed hours"}{" "}
       · {v.open_hours} IST
     </small>
   );
@@ -264,8 +264,8 @@ export function Discover({
                 Availability
                 <select {...field("available")}>
                   <option value="">All restaurants</option>
-                  <option value="true">Open now</option>
-                  <option value="false">Closed</option>
+                  <option value="true">Taking orders</option>
+                  <option value="false">Not taking orders</option>
                 </select>
               </label>
             )}
@@ -422,7 +422,8 @@ export function Discover({
                 (t) =>
                   t.startsWith("Often ordered") ||
                   t.endsWith(" suggestion") ||
-                  t.endsWith(" over your saved budget"),
+                  t.endsWith(" over your saved budget") ||
+                  t.startsWith("Outside listed hours"),
               );
               return (
                 <article key={row.id}>

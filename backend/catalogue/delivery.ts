@@ -5,6 +5,13 @@ const clock = new Intl.DateTimeFormat("en-GB", {
   hour: "2-digit",
   minute: "2-digit",
 });
+// The dataset makes is_open the ordering rule. Listed hours are information only,
+// so "outside_hours" is reported to the user but does not block an order.
+export function hoursNotice(flag: boolean, hours: string, now: Date) {
+  return availability(flag, hours, now) === "outside_hours"
+    ? "Outside listed hours (" + hours + " IST)"
+    : undefined;
+}
 export function availability(flag: boolean, hours: string, now: Date) {
   if (!flag) return "source_closed";
   const [start, end] = hours.split("-");

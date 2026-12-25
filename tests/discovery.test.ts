@@ -183,13 +183,16 @@ it("filters both ratings before paging without weakening diet or allergens", asy
       .get(search + "?minDishRating=" + value)
       .expect(400);
 });
-it("excludes restaurants outside local hours even if flagged open", async () => {
+it("keeps flagged-open restaurants outside local hours and says so", async () => {
   const after = catalogue(
     load([first]),
     () => new Date("2026-12-23T23:00:00+05:30"),
   );
   const q = searchQuery.parse({});
-  expect((await after.dishes(q))?.total).toBe(0);
+  const found = await after.dishes(q);
+  expect(found?.total).toBeGreaterThan(0);
+  for (const d of found!.items)
+    expect(d.explanation.join()).toMatch(/Outside listed hours/);
   expect((await after.dishes(q, "R001"))?.restaurant?.availability).toBe(
     "outside_hours",
   );

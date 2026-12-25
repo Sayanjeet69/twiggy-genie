@@ -21,7 +21,7 @@ $env:GENIE_LOCAL_URL = "http://127.0.0.1:38821/v1"
 npm run dev:api
 ```
 
-Start `npm run dev:web` separately. Use the same environment setting for live tests. Normal searches respect current IST hours. The integration harness uses a fixed lunch hour for reproducibility.
+Start `npm run dev:web` separately. Use the same environment setting for live tests. Searches cover every venue taking orders and label those outside their listed IST hours. The integration harness uses a fixed lunch hour for reproducibility.
 
 ## Conversation
 

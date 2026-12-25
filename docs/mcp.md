@@ -46,7 +46,7 @@ All input objects reject extra keys. Results use structuredContent with an equiv
 
 | Tool               | Inputs                                                | Result                                                            |
 | ------------------ | ----------------------------------------------------- | ----------------------------------------------------------------- |
-| search_restaurants | Optional city, cuisine, name, available, page, limit  | Restaurant summaries, open by default                             |
+| search_restaurants | Optional city, cuisine, name, available, page, limit  | Restaurant summaries, taking orders by default                    |
 | get_menu           | Required restaurantId, optional dish filters          | Restaurant and menu page, including availability even when closed |
 | search_dishes      | Optional city, cuisine, restaurant and dish filters   | Eligible available dishes ranked by the catalogue service         |
 | get_preferences    | Empty object                                          | Version, diet, exclusions, city, hasCoordinates and budget        |

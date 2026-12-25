@@ -911,6 +911,20 @@ if (process.send) {
       where: { id: "R999" },
       data: { is_open: true },
     });
+    // Listed hours alone never block an order, but the review must say so.
+    await db.restaurant.update({
+      where: { id: "R999" },
+      data: { open_hours: "02:00-03:00" },
+    });
+    const late = await execute({ action: "mcpPreview", version: 2 });
+    assert(
+      "warnings" in late &&
+        late.warnings.some((w) => w.includes("outside its listed hours")),
+    );
+    await db.restaurant.update({
+      where: { id: "R999" },
+      data: { open_hours: restaurant.open_hours },
+    });
     const pending = await grantFor(2);
     await shop.beginTurn(trusted, (s, p) => nextSafety(s, "avoid sesame", p));
     await assert.rejects(execute(pending), { status: 409 });
