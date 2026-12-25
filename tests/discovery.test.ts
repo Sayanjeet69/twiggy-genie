@@ -338,8 +338,7 @@ it("enforces ETA only with a consistent location", async () => {
   expect(await find({ ...point, maxEta: 9 })).toEqual([]);
   const unknown = await request(app).get(search + "?city=Bengaluru");
   expect(unknown.body.items[0].eta).toMatchObject({
-    kind: "unknown",
-    minutes: null,
+    kind: "approximate",
   });
   const empty = await request(app).get(search + "?maxEta=20");
   expect(empty.body.items).toEqual([]);

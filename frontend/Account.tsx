@@ -254,7 +254,7 @@ export function Account({
         <summary>Delivery addresses ({addresses.length})</summary>
         <small>
           Save an address and select it for checkout. Enter both coordinates for
-          a simulated ETA.
+          a closer ETA than the city centre gives.
         </small>
         {!addresses.length && <p>No saved addresses.</p>}
         {addresses.map((a) => (

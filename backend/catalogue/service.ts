@@ -12,6 +12,7 @@ import {
   estimate,
   hoursNotice,
   LocationError,
+  origin,
 } from "./delivery.js";
 import type { Listing, Search } from "./query.js";
 import { dietMatches } from "../../shared/diet.js";
@@ -114,7 +115,8 @@ export function catalogue(
   }
   async function dishes(q: Search, id?: string, memory?: Favorites) {
     const point = customer(q);
-    const missingLocation = q.maxEta !== undefined && !point;
+    const from = origin(q);
+    const missingLocation = q.maxEta !== undefined && !from;
     const rows = await load(
       id ? { id } : { city: q.city ?? point?.city },
       !missingLocation,
@@ -141,12 +143,10 @@ export function catalogue(
           !matches(r, q.cuisine, q.restaurant)
         )
           return [];
-        const km = point
-          ? distanceKm(point.lat, point.lng, r.lat, r.lng)
-          : null;
+        const km = from ? distanceKm(from.lat, from.lng, r.lat, r.lng) : null;
         return r.dishes.flatMap((d) => {
           if (!eligible(d, q)) return [];
-          const eta = estimate(km, d.prep_minutes, speed);
+          const eta = estimate(km, d.prep_minutes, speed, from?.approximate);
           if (
             q.maxEta !== undefined &&
             (eta.minutes === null || eta.minutes > q.maxEta)
@@ -160,7 +160,14 @@ export function catalogue(
             "Dish rating " + d.rating + "/5",
           ];
           if (eta.minutes !== null)
-            explanation.push("Simulated ETA " + eta.minutes + " min");
+            explanation.push(
+              from?.approximate
+                ? "Approximate ETA " +
+                    eta.minutes +
+                    " min from the centre of " +
+                    from.city
+                : "Simulated ETA " + eta.minutes + " min",
+            );
           if (total > (q.budget ?? Infinity))
             explanation.push(
               "₹" + (total - q.budget!) + " over your saved budget",
@@ -216,7 +223,7 @@ export function catalogue(
           a.id.localeCompare(b.id),
       );
     const reason = missingLocation
-      ? "Supply lat and lng to check the maximum ETA."
+      ? "Supply a city, or both lat and lng, to check the maximum ETA."
       : restaurant
         ? "No menu items match all filters."
         : "No dishes at available restaurants meet all constraints.";

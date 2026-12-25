@@ -30,7 +30,7 @@ export type Review = {
   warnings: string[];
   extraRequired: boolean;
   overBudget?: boolean;
-  eta: { minutes: number | null };
+  eta: { minutes: number | null; kind?: string };
   maxEta: number | null;
 };
 export type Order = {

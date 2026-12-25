@@ -2,6 +2,7 @@ import { useEffect, useState, useRef } from "react";
 import { api, ApiError, type Cart, type Profile } from "./api.js";
 import { cities } from "./Account.js";
 import { Icon } from "./Art.js";
+import { about } from "./Checkout.js";
 
 type Venue = {
   id: string;
@@ -23,7 +24,7 @@ type Dish = {
   spice_level: number;
   allergens: string[];
   restaurant: Venue;
-  eta: { minutes: number | null };
+  eta: { minutes: number | null; kind?: string };
   explanation: string[];
 };
 type Page<T> = {
@@ -308,7 +309,6 @@ export function Discover({
                     type="number"
                     min="1"
                     max="1440"
-                    disabled={profile.preferences.lat === null}
                     {...field("maxEta")}
                   />
                 </label>
@@ -355,8 +355,8 @@ export function Discover({
       )}
       {dishes && profile.preferences.lat === null && (
         <small>
-          ETA unknown. Add both coordinates in your profile for a simulated
-          estimate.
+          Approximate ETAs assume the centre of {city}. Add your coordinates in
+          Profile for a closer estimate.
         </small>
       )}
       {dishes && (
@@ -444,7 +444,7 @@ export function Discover({
                     Spice {row.spice_level}/5 ·{" "}
                     {row.eta.minutes === null
                       ? "ETA unknown"
-                      : row.eta.minutes + " min simulated ETA"}
+                      : row.eta.minutes + " min simulated ETA" + about(row.eta)}
                   </small>
                   <small>
                     Allergens ·{" "}

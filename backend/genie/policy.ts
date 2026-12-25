@@ -585,14 +585,6 @@ export function refine(
       "Which city should I search? Bengaluru, Mumbai, Delhi, Hyderabad, Pune or Chennai?";
   if (
     !problem &&
-    (f.maxEta !== undefined ||
-      /\b(eta|near me|delivery time|how long)\b/.test(text)) &&
-    saved.lat === null
-  )
-    problem =
-      "Add delivery coordinates in Location, then try again. City alone cannot establish a simulated ETA.";
-  if (
-    !problem &&
     /^(?:something nice|whatever|make it \d+|that one|add it)[.! ]*$/.test(
       text,
     ) &&

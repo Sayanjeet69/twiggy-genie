@@ -565,7 +565,12 @@ async function discover(
   const context = [
     city,
     filters.diet,
-    filters.maxEta != null ? "estimated within " + filters.maxEta + " min" : "",
+    filters.maxEta != null
+      ? "estimated within " +
+        filters.maxEta +
+        " min" +
+        (saved.lat === null ? " of the city centre, not your address" : "")
+      : "",
     filters.minRestaurantRating != null
       ? "restaurant ≥ " + filters.minRestaurantRating
       : "",

@@ -367,11 +367,19 @@ it("keeps concurrent preferences separate and excludes injected descriptions", a
         expect(d.allergens).not.toContain("soy");
       }
     }
-    const noLocation = await first.callTool({
+    // Only a city is saved, so the limit uses the labelled city-centre estimate.
+    const cityOnly = await first.callTool({
       name: "search_dishes",
       arguments: { maxEta: 30 },
     });
-    expect(noLocation.structuredContent).toMatchObject({ total: 0, items: [] });
+    const near = cityOnly.structuredContent as {
+      items: { eta: { kind: string; minutes: number } }[];
+    };
+    expect(near.items.length).toBeGreaterThan(0);
+    for (const { eta } of near.items) {
+      expect(eta.kind).toBe("approximate");
+      expect(eta.minutes).toBeLessThanOrEqual(30);
+    }
     const conflict = await first.callTool({
       name: "search_dishes",
       arguments: { diet: "egg" },

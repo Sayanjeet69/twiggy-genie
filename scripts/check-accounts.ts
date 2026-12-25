@@ -164,7 +164,8 @@ export async function verifyAccounts(db: Tx, run: Run, includeUI = false) {
     const path = "addresses/" + added.addresses[0].id;
     await req(path + "/select", { version: 4 }, 409);
     const old = await req("checkout/preview", { version: 5 });
-    assert.equal(old.eta.minutes, null);
+    assert.equal(old.eta.kind, "approximate");
+    assert.equal(old.delivery.lat, null);
     await req(path + "/select", { version: 5 });
     await req("checkout/confirm", { ...proof(old), approve: true }, 409);
     await req("preferences", { version: 6, preferences: prefs }, 409, "PUT");

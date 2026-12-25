@@ -45,7 +45,21 @@ export function customer(query: Pick<Search, "lat" | "lng" | "city">) {
   if (!city || (query.city && query.city !== city)) throw new LocationError();
   return { lat, lng, city };
 }
-export function estimate(km: number | null, prep: number, speed: number) {
+// Where an estimate starts. A known city without coordinates uses its fixed centre.
+// This point is only for estimates and is never saved or shown as an address.
+export function origin(query: Pick<Search, "lat" | "lng" | "city">) {
+  const exact = customer(query);
+  if (exact) return { ...exact, approximate: false };
+  if (!query.city) return null;
+  const [lat, lng] = centres[query.city];
+  return { lat, lng, city: query.city, approximate: true };
+}
+export function estimate(
+  km: number | null,
+  prep: number,
+  speed: number,
+  approximate = false,
+) {
   if (km === null)
     return {
       kind: "unknown",
@@ -55,7 +69,7 @@ export function estimate(km: number | null, prep: number, speed: number) {
     };
   const travelMinutes = Math.ceil((km * 60) / speed);
   return {
-    kind: "simulated",
+    kind: approximate ? "approximate" : "simulated",
     minutes: travelMinutes + prep,
     distanceKm: Number(km.toFixed(2)),
     travelMinutes,

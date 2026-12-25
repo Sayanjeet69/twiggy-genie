@@ -19,6 +19,12 @@ export function conflicts(review: Review, limits: Limits) {
     )
   );
 }
+// Assumed city-centre estimates must not look like real delivery times.
+export function about(eta: { kind?: string }) {
+  return eta.kind === "approximate"
+    ? " (approximate, from the city centre)"
+    : "";
+}
 function extraReason(r: Review) {
   if (!r.overBudget) return "Above ₹2,000";
   return r.total > 2000
@@ -47,7 +53,9 @@ export function reviewText(r: Review) {
     "Total ₹" +
       r.total +
       ". Estimated ETA " +
-      (r.eta.minutes === null ? "unknown" : r.eta.minutes + " min") +
+      (r.eta.minutes === null
+        ? "unknown"
+        : r.eta.minutes + " min" + about(r.eta)) +
       ".",
     ...r.warnings,
     r.extraRequired ? "Two separate confirmations required." : "",
@@ -288,7 +296,7 @@ export function Checkout({
                 Simulated ETA ·{" "}
                 {current.eta.minutes === null
                   ? "Unknown"
-                  : current.eta.minutes + " min"}
+                  : current.eta.minutes + " min" + about(current.eta)}
               </strong>
               <ul>
                 {current.warnings.map((w) => (

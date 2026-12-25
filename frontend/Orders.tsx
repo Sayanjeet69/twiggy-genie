@@ -70,7 +70,11 @@ export function Receipt({
         ETA at checkout ·{" "}
         {order.etaMinutes == null
           ? "Unknown"
-          : order.etaMinutes + " min (simulated)"}
+          : order.etaMinutes +
+            " min (simulated" +
+            (order.delivery && order.delivery.lat == null
+              ? ", from the city centre)"
+              : ")")}
       </small>
       {!terminal(order) && (
         <>

@@ -8,6 +8,7 @@ import {
   distanceKm,
   estimate,
   hoursNotice,
+  origin,
 } from "../catalogue/delivery.js";
 import { preferenceFilter, dietMatches } from "../../shared/diet.js";
 import { CommerceError, type Preferences } from "./input.js";
@@ -131,18 +132,22 @@ export function quote(
       "Subtotal exceeds the ₹" + f.maxTotal + " limit set in chat.",
     );
   const overBudget = !!budgetWarning(total, p.budget);
-  const km = point ? distanceKm(r.lat, r.lng, point.lat, point.lng) : null;
+  const from = point
+    ? { ...point, approximate: false }
+    : origin({ city: p.city ?? f.city });
+  const km = from ? distanceKm(r.lat, r.lng, from.lat, from.lng) : null;
   const eta = estimate(
     km,
     Math.max(...lines.map((d) => d.prep_minutes)),
     speed,
+    from?.approximate,
   );
   if (f.maxEta !== undefined) maxEta = Math.min(maxEta ?? Infinity, f.maxEta);
   if (maxEta !== null && (eta.minutes === null || eta.minutes > maxEta))
     throw new CommerceError(
       422,
       eta.minutes === null
-        ? "Set delivery coordinates before requesting an ETA limit."
+        ? "Set a delivery city or coordinates before requesting an ETA limit."
         : "Estimated time exceeds the limit.",
     );
   const warnings = [
@@ -152,7 +157,13 @@ export function quote(
   ];
   if (!p.diet) warnings.push("No dietary preference specified.");
   if (p.exclusions === null) warnings.push("Allergy information not provided.");
-  if (!point) warnings.push("No coordinates provided. ETA unknown.");
+  if (!from) warnings.push("No city or coordinates provided. ETA unknown.");
+  else if (from.approximate)
+    warnings.push(
+      "Approximate ETA. It assumes the centre of " +
+        from.city +
+        ", not your address.",
+    );
   else
     warnings.push(
       "Simulated travel and parallel preparation. No live traffic.",

@@ -332,3 +332,29 @@ it.each([
     expect(ui.sent("orders")).toHaveLength(0);
   },
 );
+it("labels a city-centre estimate as approximate at checkout", async () => {
+  const w = world();
+  Object.assign(w.review, { eta: { minutes: 24, kind: "approximate" } });
+  const ui = await open(w);
+  await ui.click("Review checkout");
+  await ui.see(() =>
+    ui.text().includes("24 min (approximate, from the city centre)"),
+  );
+  w.on["GET discover?city=Bengaluru&page=1&limit=10"] = () => ({
+    items: [],
+    page: 1,
+    limit: 10,
+    total: 0,
+    message: "None",
+  });
+  w.on["GET restaurants?city=Bengaluru&page=1&limit=10"] =
+    w.on["GET discover?city=Bengaluru&page=1&limit=10"];
+  await ui.click("Discover");
+  await ui.click("Dishes");
+  await ui.see(() => ui.document.querySelector('input[name="maxEta"]'));
+  expect(
+    ui.document.querySelector<HTMLInputElement>('input[name="maxEta"]')!
+      .disabled,
+  ).toBe(false);
+  expect(ui.text()).toContain("assume the centre of Bengaluru");
+});

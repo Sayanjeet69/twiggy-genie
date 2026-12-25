@@ -615,6 +615,51 @@ async function scenario(tx: Tx) {
       assert.deepEqual(saved.preferences.exclusions, profile.allergens);
     }
     console.log("All 40 supplied evaluator profiles passed.");
+    // Intent 1 end to end with only a city: no address or coordinates anywhere.
+    const { token: hungry } = await rest("eval/token", "", intents[0].profile);
+    const eater = await connect(url, hungry);
+    clients.push(eater);
+    const found = await call(eater, "search_dishes", {
+      diet: "veg",
+      excludeAllergens: ["peanut"],
+      minSpice: 4,
+      maxTotal: 300,
+      maxEta: 30,
+    });
+    const [best] = found.items as {
+      id: string;
+      eta: { kind: string; minutes: number };
+    }[];
+    assert(best.eta.kind === "approximate" && best.eta.minutes <= 30);
+    await call(eater, "add_to_cart", {
+      version: 0,
+      dishId: best.id,
+      quantity: 1,
+    });
+    const estimate = await call(eater, "preview_order", { maxEta: 30 });
+    assert(JSON.stringify(estimate.warnings).includes("not your address"));
+    const eaten = await call(eater, "place_order", {
+      confirmation_id: estimate.confirmation_id,
+    });
+    const stored = await tx.order.findUniqueOrThrow({
+      where: { id: String(eaten.id) },
+      select: {
+        delivery: true,
+        userId: true,
+      },
+    });
+    assert.deepEqual(stored.delivery, {
+      city: intents[0].profile.city,
+      lat: null,
+      lng: null,
+    });
+    const owner = await tx.user.findUniqueOrThrow({
+      where: { id: stored.userId },
+      select: { lat: true, lng: true, addresses: true },
+    });
+    assert(owner.lat === null && owner.lng === null);
+    assert(!Array.isArray(owner.addresses) || !owner.addresses.length);
+    console.log("Sample intent 1 placed through MCP with only a city.");
     step = "revocation";
     await request(http)
       .delete("/api/sessions/current")

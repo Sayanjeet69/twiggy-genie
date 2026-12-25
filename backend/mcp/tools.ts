@@ -114,7 +114,7 @@ const menuOutput = z.strictObject({
       preference: z.int(),
       explanation: z.array(z.string()),
       eta: z.strictObject({
-        kind: z.enum(["unknown", "simulated"]),
+        kind: z.enum(["unknown", "simulated", "approximate"]),
         minutes: z.int().nullable(),
         distanceKm: z.number().nullable(),
         travelMinutes: z.int().nullable(),
@@ -311,7 +311,7 @@ export function toolsFor(
   );
   tool(
     "search_dishes",
-    "Rank available dishes. Saved diet and allergen restrictions always apply. Dishes over the saved budget rank last and are labelled. Use maxTotal for a limit the user states. Prices in INR, maxEta in minutes requires coordinates. Supply both lat and lng or neither.",
+    "Rank available dishes. Saved diet and allergen restrictions always apply. Dishes over the saved budget rank last and are labelled. Use maxTotal for a limit the user states. Prices in INR, maxEta in minutes. An approximate ETA assumes the city centre because no coordinates are saved. Supply both lat and lng or neither.",
     z.strictObject({
       ...filters,
       city: city.optional(),
@@ -397,7 +397,7 @@ export function toolsFor(
   );
   tool(
     "preview_order",
-    "Review cart and issue a single-use confirmation_id for place_order. If extraRequired is true, the total is over the saved budget or above INR 2000 and place_order will ask for one extra approval. readOnly returns only a quote.",
+    "Review cart and issue a single-use confirmation_id for place_order. If extraRequired is true, the total is over the saved budget or above INR 2000 and place_order will ask for one extra approval. An approximate ETA assumes the city centre, not a real address. No address is needed. readOnly returns only a quote.",
     z.strictObject({
       version: version.optional(),
       maxEta,
@@ -428,7 +428,7 @@ export function toolsFor(
       subtotal: z.int(),
       total: z.int(),
       eta: z.strictObject({
-        kind: z.enum(["unknown", "simulated"]),
+        kind: z.enum(["unknown", "simulated", "approximate"]),
         minutes: z.int().nullable(),
         distanceKm: z.number().nullable(),
         travelMinutes: z.int().nullable(),

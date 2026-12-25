@@ -923,14 +923,13 @@ it.each(intents)(
       ),
     ).toBe(false);
     if (expected.asks_clarifying_question) expect(answer?.text).toContain("?");
-    else if (id === 1) expect(answer?.text).toMatch(/coordinates/);
     else if (/prawn|egg fried/.test(text))
       expect(answer?.text).toMatch(/conflicts with your exclusions/);
     else {
       expect(events.some((e) => e.type === "tool")).toBe(true);
       if (!answer?.picks?.length)
         expect(answer?.text).toMatch(/No open|Which restaurant/);
-      if (/without dairy/.test(text))
+      if (id === 1 || /without dairy/.test(text))
         expect(answer?.picks?.length).toBeGreaterThan(0);
       for (const p of answer?.picks ?? []) {
         const original = source.dishes.find((d) => d.id === p.id)!;
@@ -942,6 +941,11 @@ it.each(intents)(
         if (expected.no_allergen)
           expect(original.allergens).not.toContain(expected.no_allergen);
         if (text.includes("for two")) expect(p.quantity).toBe(2);
+        if (id === 1) {
+          expect(original.spice_level).toBeGreaterThanOrEqual(4);
+          expect(p.explanation.join()).toMatch(/Approximate ETA \d+ min/);
+          expect(answer?.text).toContain("not your address");
+        }
         if (id === 5) expect(p.quantity).toBe(10);
       }
     }
@@ -1010,7 +1014,7 @@ it("separates total from per-item price and preserves ETA across turns", () => {
     minSpice: 4,
     maxEta: 30,
   });
-  expect(p.problem).toMatch(/coordinates/);
+  expect(p.problem).toBe("");
   const next = refine(p.filters, "₹400 total, mild", plan, {
     ...empty,
     lat: 18.521,
