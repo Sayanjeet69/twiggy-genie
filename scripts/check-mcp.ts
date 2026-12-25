@@ -660,6 +660,61 @@ async function scenario(tx: Tx) {
     assert(owner.lat === null && owner.lng === null);
     assert(!Array.isArray(owner.addresses) || !owner.addresses.length);
     console.log("Sample intent 1 placed through MCP with only a city.");
+    // A simple client: snake_case names, no versions, no quantity.
+    for (const [quantity, flag] of [
+      [1, "approveAbove2000"],
+      [1, "approveExtra"],
+      [10, "approveAbove2000"],
+      [10, "approveExtra"],
+    ] as const) {
+      const { token } = await rest("eval/token", "", {
+        diet: "veg",
+        allergens: [],
+        city: "Bengaluru",
+        budget: 100,
+      });
+      const simple = await connect(url, token);
+      clients.push(simple);
+      const dish = { dish_id: "D0001" };
+      await call(simple, "get_menu", { restaurant_id: "R001" });
+      await call(simple, "add_to_cart", dish);
+      await call(simple, "remove_from_cart", dish);
+      await call(simple, "add_to_cart", { ...dish, dishId: "D0002" }, true);
+      const cart = await call(simple, "add_to_cart", dish);
+      await call(simple, "update_cart", { ...dish, quantity });
+      await call(
+        simple,
+        "update_cart",
+        { ...dish, quantity: 9, version: cart.version },
+        true,
+      );
+      const quote = await call(simple, "preview_order");
+      assert.equal(quote.total, 343 * quantity);
+      assert.equal(quote.extraRequired, true);
+      const confirm = { confirmationId: quote.confirmation_id };
+      const orders = await tx.order.count();
+      // Refused first, even when the flag is already set, then placed once.
+      await call(simple, "place_order", { ...confirm, [flag]: true }, true);
+      await call(simple, "place_order", confirm, true);
+      await call(
+        simple,
+        "place_order",
+        { ...confirm, approveExtra: true, approveAbove2000: false },
+        true,
+      );
+      assert.equal(await tx.order.count(), orders);
+      const { id } = await call(simple, "place_order", {
+        ...confirm,
+        [flag]: true,
+      });
+      await call(simple, "place_order", { ...confirm, [flag]: true }, true);
+      assert.equal(await tx.order.count(), orders + 1);
+      await call(simple, "track_order", { order_id: id });
+      await call(simple, "cancel_order", { order_id: id });
+    }
+    console.log(
+      "Alias-based clients and both approval names passed for small and high totals.",
+    );
     step = "revocation";
     await request(http)
       .delete("/api/sessions/current")

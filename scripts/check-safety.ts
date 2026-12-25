@@ -954,6 +954,43 @@ if (process.send) {
     ]);
     assert.equal(attempts.filter((a) => a.status === "fulfilled").length, 1);
     assert.equal(await db.order.count(), before + 1);
+    // Omitted versions resolve under the owner lock, so concurrent adds all count.
+    const more = { action: "add", dishId: "D9999", quantity: 1 };
+    await Promise.all([execute(more), execute(more)]);
+    const filled = await execute({ action: "cart" });
+    assert("items" in filled && "version" in filled);
+    assert.equal(filled.items[0].quantity, 2);
+    // A supplied version still lets only one of two concurrent changes through.
+    const duel = await Promise.allSettled(
+      [1, 1].map((quantity) =>
+        execute({
+          action: "update",
+          dishId: "D9999",
+          quantity,
+          version: filled.version,
+        }),
+      ),
+    );
+    assert.equal(duel.filter((r) => r.status === "fulfilled").length, 1);
+    const lost = duel.find((r) => r.status === "rejected");
+    assert.match(String(lost?.reason), /Stale cart version/);
+    // A change with an omitted version racing a placement never alters the order.
+    const basket = await execute({ action: "mcpPreview" });
+    assert("confirmation_id" in basket && "total" in basket);
+    const [placing] = await Promise.allSettled([
+      execute({ action: "mcpPlace", confirmation_id: basket.confirmation_id }),
+      execute(more),
+    ]);
+    assert.equal(
+      await db.order.count(),
+      before + (placing.status === "fulfilled" ? 2 : 1),
+    );
+    if (placing.status === "fulfilled")
+      assert("total" in placing.value && placing.value.total === basket.total);
+    else assert.equal(placing.reason.status, 409);
+    console.log(
+      "Concurrent carts with omitted and supplied versions passed on separate connections.",
+    );
     console.log(
       "MCP expiry, rotation, quantity, price, closure, safety and concurrent duplicate rejection passed.",
     );

@@ -13,13 +13,14 @@ export class CommerceError extends Error {
 export const secret = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 export const version = z.int().min(0).max(2147483646);
 export const dishId = z.string().regex(/^D\d{4}$/);
-export const replacement = z
-  .strictObject({
-    dishId,
-    reason: z.enum(["cheaper", "milder"]),
-    price: z.int().positive(),
-  })
-  .optional();
+export const swap = z.strictObject({
+  dishId,
+  reason: z.enum(["cheaper", "milder"]),
+  price: z.int().positive(),
+});
+const replacement = swap.optional();
+// Only MCP may omit it. The service then uses the version it holds under lock.
+const mcpVersion = version.optional();
 export const quantity = z.int().min(1).max(100);
 export const orderId = z.uuid();
 export const maxEta = z.int().min(1).max(1440).optional();
@@ -100,15 +101,20 @@ export const command = z.discriminatedUnion("action", [
     confirmRemoval: z.literal(true).optional(),
   }),
   z.strictObject({ action: z.literal("cart") }),
-  z.strictObject({ action: z.literal("add"), dishId, quantity, version }),
+  z.strictObject({
+    action: z.literal("add"),
+    dishId,
+    quantity,
+    version: mcpVersion,
+  }),
   z.strictObject({
     action: z.literal("update"),
     dishId,
     quantity,
-    version,
+    version: mcpVersion,
     replacement,
   }),
-  z.strictObject({ action: z.literal("remove"), dishId, version }),
+  z.strictObject({ action: z.literal("remove"), dishId, version: mcpVersion }),
   z.strictObject({ action: z.literal("clear"), version }),
   z.strictObject({
     action: z.literal("preview"),
@@ -119,14 +125,25 @@ export const command = z.discriminatedUnion("action", [
       .regex(/^quote_[a-f0-9]{64}$/)
       .optional(),
   }),
-  z.strictObject({ action: z.literal("mcpPreview"), version, maxEta }),
   z.strictObject({
-    action: z.literal("mcpPlace"),
-    confirmation_id: secret,
-    approveExtra: z.boolean().optional(),
-    approveAbove2000: z.boolean().optional(),
+    action: z.literal("mcpPreview"),
+    version: mcpVersion,
+    maxEta,
   }),
-  z.strictObject({ action: z.literal("inspect"), version, maxEta }),
+  z
+    .strictObject({
+      action: z.literal("mcpPlace"),
+      confirmation_id: secret,
+      approveExtra: z.boolean().optional(),
+      approveAbove2000: z.boolean().optional(),
+    })
+    .refine(
+      (c) =>
+        c.approveExtra === undefined ||
+        c.approveAbove2000 === undefined ||
+        c.approveExtra === c.approveAbove2000,
+    ),
+  z.strictObject({ action: z.literal("inspect"), version: mcpVersion, maxEta }),
   z.strictObject({
     action: z.literal("confirm"),
     ...approval,

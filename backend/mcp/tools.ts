@@ -17,7 +17,7 @@ import {
   dishId,
   orderId,
   quantity,
-  replacement,
+  swap,
   version,
   maxEta,
   type Command,
@@ -171,6 +171,35 @@ function query(args: object) {
 function failure(message: string) {
   return { isError: true, content: [{ type: "text" as const, text: message }] };
 }
+// Names other clients send for the canonical inputs.
+const aliases = {
+  restaurantId: "restaurant_id",
+  dishId: "dish_id",
+  orderId: "order_id",
+  confirmation_id: "confirmationId",
+  approveExtra: "approveAbove2000",
+};
+// Clients still see the canonical schema, with its required and closed fields.
+function accept<S extends z.ZodRawShape>(schema: z.ZodObject<S>) {
+  const known = Object.entries(aliases).filter(
+    ([name]) => name in schema.shape,
+  );
+  return z.preprocess((input, ctx) => {
+    if (!input || typeof input !== "object") return input;
+    const args: Record<string, unknown> = { ...input };
+    for (const [name, alias] of known) {
+      if (args[alias] === undefined) continue;
+      if (args[name] !== undefined && args[name] !== args[alias])
+        ctx.addIssue({
+          code: "custom",
+          message: `Conflicting values for ${name} and ${alias}. Send only ${name}.`,
+        });
+      args[name] = args[alias];
+      delete args[alias];
+    }
+    return args;
+  }, schema);
+}
 export function toolsFor(
   catalogue: Catalogue,
   saved: Preferences,
@@ -199,7 +228,7 @@ export function toolsFor(
       name,
       {
         description,
-        inputSchema,
+        inputSchema: accept(inputSchema),
         outputSchema,
         annotations: {
           readOnlyHint: !writes,
@@ -362,11 +391,16 @@ export function toolsFor(
     true,
     profileOutput,
   );
-  const line = z.strictObject({ version, dishId, quantity });
+  const seen = version
+    .optional()
+    .describe(
+      "Cart version you last read. If sent, a cart changed since then is rejected. If omitted, the current cart is used.",
+    );
+  const line = z.strictObject({ version: seen, dishId, quantity });
   tool(
     "add_to_cart",
-    "Add quantity to an original dish ID at the current cart version. Tell the user about returned warnings, such as going over their saved budget.",
-    line,
+    "Add an original dish ID to the cart. Quantity defaults to 1. Tell the user about returned warnings, such as going over their saved budget.",
+    line.extend({ quantity: quantity.default(1) }),
     (args) => execute({ ...args, action: "add" }),
     true,
     cartOutput,
@@ -382,15 +416,15 @@ export function toolsFor(
   tool(
     "update_cart",
     "Set quantity or atomically swap for a cheaper or milder dish from the same restaurant, preserving quantity.",
-    line.extend({ replacement }),
+    line.extend({ replacement: accept(swap).optional() }),
     (args) => execute({ ...args, action: "update" }),
     true,
     cartOutput,
   );
   tool(
     "remove_from_cart",
-    "Remove one dish at the current cart version.",
-    z.strictObject({ version, dishId }),
+    "Remove one dish from the cart.",
+    z.strictObject({ version: seen, dishId }),
     (args) => execute({ ...args, action: "remove" }),
     true,
     cartOutput,
@@ -399,11 +433,11 @@ export function toolsFor(
     "preview_order",
     "Review cart and issue a single-use confirmation_id for place_order. If extraRequired is true, the total is over the saved budget or above INR 2000 and place_order will ask for one extra approval. An approximate ETA assumes the city centre, not a real address. No address is needed. readOnly returns only a quote.",
     z.strictObject({
-      version: version.optional(),
+      version: seen,
       maxEta,
       readOnly: z.boolean().optional(),
     }),
-    ({ version = current, maxEta, readOnly }) =>
+    ({ version, maxEta, readOnly }) =>
       execute({ action: readOnly ? "inspect" : "mcpPreview", version, maxEta }),
     true,
     z.strictObject({
@@ -454,7 +488,7 @@ export function toolsFor(
       approveAbove2000: z
         .boolean()
         .optional()
-        .describe("Older name. Accepted only for totals above INR 2000."),
+        .describe("Older name for approveExtra. Send only one of them."),
     }),
     (args) => execute({ action: "mcpPlace", ...args }),
     true,

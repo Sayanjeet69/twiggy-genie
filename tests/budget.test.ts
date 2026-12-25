@@ -185,6 +185,65 @@ it("adds an over-budget dish with a warning and still enforces safety", async ()
     );
   }
 });
+describe("omitted cart versions", () => {
+  const add = { action: "add", dishId: "D0001", quantity: 1 };
+  it("uses the locked version for MCP and still rejects a stale one", async () => {
+    const s = store();
+    s.owner.version = 5;
+    const after = await s.mcp(add);
+    expect(after).toMatchObject({ version: 6 });
+    await s.mcp({ action: "update", dishId: "D0001", quantity: 2 });
+    await s.mcp({ action: "remove", dishId: "D0001" });
+    expect(s.owner.version).toBe(8);
+    for (const action of ["add", "update", "remove"])
+      for (const version of [7, 9])
+        await reject(
+          s.mcp({
+            action,
+            dishId: "D0001",
+            version,
+            ...(action === "remove" ? {} : { quantity: 1 }),
+          }),
+          409,
+          /Stale cart version/,
+        );
+    await reject(s.mcp({ action: "mcpPreview", version: 7 }), 409);
+    expect(await s.mcp({ action: "mcpPreview" })).toMatchObject({ version: 8 });
+    expect(await s.mcp({ action: "inspect" })).toMatchObject({ version: 8 });
+  });
+  it("stays required for the browser API", async () => {
+    const s = store();
+    for (const cmd of [
+      add,
+      { ...add, action: "update" },
+      { action: "remove", dishId: "D0001" },
+      { action: "inspect" },
+      { action: "preview" },
+      { action: "clear" },
+    ])
+      await expect(s.rest(cmd), cmd.action).rejects.toThrow();
+    expect(s.owner.version).toBe(1);
+    expect(s.cart[0].quantity).toBe(1);
+  });
+  it("voids an open confirmation like any other cart change", async () => {
+    const s = store();
+    const p = await s.mcp({ action: "mcpPreview" });
+    await reject(
+      s.mcp({ action: "mcpPlace", confirmation_id: p.confirmation_id }),
+      403,
+    );
+    await s.mcp(add);
+    await reject(
+      s.mcp({
+        action: "mcpPlace",
+        confirmation_id: p.confirmation_id,
+        approveExtra: true,
+      }),
+      409,
+    );
+    expect(s.orders).toHaveLength(0);
+  });
+});
 describe("browser checkout over the saved budget", () => {
   it("binds the extra approval to its own single-use stage", async () => {
     const s = store();
@@ -209,11 +268,6 @@ describe("browser checkout over the saved budget", () => {
       409,
     );
     await reject(s.rest({ action: "place", ...s.proof(extra) }), 409);
-    await reject(
-      s.rest({ action: "extra", ...s.proof(extra), approveAbove2000: true }),
-      403,
-      /budget/,
-    );
     const ready = await s.rest({
       action: "extra",
       ...s.proof(extra),
@@ -281,6 +335,7 @@ describe("MCP checkout with only preview_order and place_order", () => {
   });
   it.each([
     [1, { approveExtra: true }],
+    [1, { approveAbove2000: true }],
     [4, { approveExtra: true }],
     [4, { approveAbove2000: true }],
   ])("asks once, then places quantity %s with %j", async (quantity, flags) => {
@@ -299,14 +354,19 @@ describe("MCP checkout with only preview_order and place_order", () => {
     expect(s.orders).toHaveLength(1);
     await reject(s.mcp(place(p.confirmation_id, flags)), 409);
   });
-  it("does not accept approveAbove2000 for a smaller over-budget total", async () => {
+  it("places nothing when the two approval names disagree", async () => {
     const s = store();
     const p = await s.mcp({ action: "mcpPreview", version: 1 });
-    for (let i = 0; i < 2; i++)
-      await reject(
-        s.mcp(place(p.confirmation_id, { approveAbove2000: true })),
-        403,
-      );
+    await reject(s.mcp(place(p.confirmation_id)), 403);
+    for (const approveExtra of [true, false])
+      await expect(
+        s.mcp(
+          place(p.confirmation_id, {
+            approveExtra,
+            approveAbove2000: !approveExtra,
+          }),
+        ),
+      ).rejects.toThrow();
     expect(s.orders).toHaveLength(0);
   });
   it.each(["quantity", "price", "budget", "limit"])(

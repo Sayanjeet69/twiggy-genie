@@ -226,21 +226,15 @@ async function checkout(
     (previous.snapshotHash !== snapshotHash || previous.expiresAt <= at)
   )
     throw stale();
-  // One decision covers both reasons. The older flag only names the ₹2,000 rule.
+  // One decision covers both reasons. approveAbove2000 is an older name for it.
   const approved =
-    (c.action === "extra" || c.action === "mcpPlace") &&
-    (c.approveExtra || (c.approveAbove2000 && total > 2000));
+    c.action === "mcpPlace" && (c.approveExtra || c.approveAbove2000);
   const reasons = [
     preview.overBudget && "over the saved budget of ₹" + preferences.budget,
     total > 2000 && "above ₹2,000",
   ]
     .filter(Boolean)
     .join(" and ");
-  if (c.action === "extra" && !approved)
-    throw new CommerceError(
-      403,
-      "This order is " + reasons + ". Approve it with approveExtra.",
-    );
   if (c.action === "mcpPlace" && preview.extraRequired) {
     const asked = previous!.stage === "READY";
     if (!asked) {
@@ -486,11 +480,21 @@ export function commerce(run: Run, now = () => new Date(), speed = 15) {
   ) {
     if (!secret.safeParse(bearer).success)
       throw new CommerceError(401, "Authentication required.");
-    const c = command.parse(input);
+    const parsed = command.parse(input);
+    const mcp = audience === "mcp";
+    const omitted =
+      (parsed.action === "add" ||
+        parsed.action === "update" ||
+        parsed.action === "remove" ||
+        parsed.action === "inspect" ||
+        parsed.action === "mcpPreview") &&
+      parsed.version === undefined;
+    if (omitted && !mcp) throw new CommerceError(400, "Cart version required.");
     const hash = digest(bearer);
     const result = await run(async (tx) => {
       const owner = await lockOwner(tx, hash, now, audience);
-      const mcp = audience === "mcp";
+      // Resolved under the owner lock, so it cannot race another cart change.
+      const c = omitted ? { ...parsed, version: owner.version } : parsed;
       if (!mcp && (c.action === "mcpPreview" || c.action === "mcpPlace"))
         throw new CommerceError(403, "MCP session required.");
       if (
