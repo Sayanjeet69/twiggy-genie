@@ -25,6 +25,9 @@
     "eval": "vitest run tests/genie.test.ts tests/commerce.test.ts tests/mcp.test.ts tests/safety.test.ts"
   },
   "license": "ISC",
+  "engines": {
+    "node": "22.x"
+  },
   "type": "module",
   "dependencies": {
     "@ai-sdk/openai": "4.0.143",

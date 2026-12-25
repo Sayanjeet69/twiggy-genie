@@ -21,6 +21,8 @@ export function parseEnv(input: NodeJS.ProcessEnv) {
         .url({ protocol: /^https$/ })
         .refine((s) => URL.parse(s)?.origin === s)
         .optional(),
+      // The hosting proxy whose client-address header is trusted.
+      TRUSTED_PROXY: z.enum(["railway"]).optional(),
       DELIVERY_SPEED_KMH: z.coerce.number().min(1).max(60).default(15),
       GENIE_PROVIDER: z.enum(["groq", "openai", "local"]).optional(),
       GROQ_API_KEY: z.string().optional(),
@@ -35,6 +37,9 @@ export function parseEnv(input: NodeJS.ProcessEnv) {
         .pipe(z.url())
         .optional(),
     })
+    .refine((e) => !e.TRUSTED_PROXY || e.MCP_PUBLIC_ORIGIN, {
+      path: ["TRUSTED_PROXY"],
+    })
     .safeParse(input);
   if (!result.success)
     throw new Error(
@@ -43,3 +48,6 @@ export function parseEnv(input: NodeJS.ProcessEnv) {
     );
   return result.data;
 }
+// Reachable from other machines only when a public origin is configured.
+export const bindHost = (env: { MCP_PUBLIC_ORIGIN?: string }) =>
+  env.MCP_PUBLIC_ORIGIN ? "0.0.0.0" : "127.0.0.1";

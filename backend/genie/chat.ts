@@ -5,6 +5,7 @@ import { z } from "zod";
 import { CommerceError } from "../commerce/input.js";
 import { limiter } from "../commerce/routes.js";
 import { mcpCredential, type Commerce } from "../commerce/service.js";
+import { behindProxy } from "../network.js";
 import { connect } from "../mcp/client.js";
 import {
   credentialLike,
@@ -133,7 +134,10 @@ export function chat(shop: Commerce, brain?: Brain, origin?: string) {
         signal.throwIfAborted();
         client ??= await connect(
           new URL(
-            (origin ?? "http://127.0.0.1:" + req.socket.localPort) + "/mcp",
+            // On the host, stay inside this process instead of leaving through the edge.
+            (origin && !behindProxy(req)
+              ? origin
+              : "http://127.0.0.1:" + req.socket.localPort) + "/mcp",
           ),
           mcpCredential(token),
           "auto",

@@ -4,6 +4,7 @@ import { toNodeHandler } from "@modelcontextprotocol/node";
 import type { Catalogue } from "../catalogue/service.js";
 import type { Commerce } from "../commerce/service.js";
 import { CommerceError } from "../commerce/input.js";
+import { behindProxy, peer } from "../network.js";
 import { limiter } from "../commerce/routes.js";
 import { toolsFor } from "./tools.js";
 
@@ -21,17 +22,14 @@ export function mcpEndpoint(
       Vary: "Authorization, Origin",
     });
     const host = req.get("host")?.toLowerCase() ?? "";
-    const loopback = ["::1", "127.0.0.1", "::ffff:127.0.0.1"].includes(
-      req.socket.remoteAddress ?? "",
-    );
+    const { local: loopback, secure, ip } = peer(req);
+    // Behind the hosting proxy, loopback is Genie calling its own process.
     const local =
-      !publicOrigin &&
       loopback &&
+      (!publicOrigin ||
+        (behindProxy(req) && req.get("x-forwarded-proto") === undefined)) &&
       /^(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$/.test(host);
     const origin = local ? "http://" + host : publicOrigin;
-    // Express listens on loopback. Only a local TLS proxy may assert forwarded HTTPS.
-    const secure =
-      req.secure || (loopback && req.get("x-forwarded-proto") === "https");
     if (
       !origin ||
       (!local && (!secure || origin !== "https://" + host)) ||
@@ -66,7 +64,7 @@ export function mcpEndpoint(
       return;
     }
     try {
-      limit("mcp:" + req.ip, 720);
+      limit("mcp:" + ip, 720);
       const { preferences, version, safety, history } =
         await shop.mcpContext(token);
       const handler = createMcpHandler(

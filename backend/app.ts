@@ -13,6 +13,8 @@ import type { Status } from "../shared/status.js";
 import type { Commerce } from "./commerce/service.js";
 import { commerceRoutes } from "./commerce/routes.js";
 import { mcpEndpoint } from "./mcp/http.js";
+import { frontend } from "./frontend.js";
+import type { TrustedProxy } from "./network.js";
 import { chat } from "./genie/chat.js";
 import type { Brain } from "./genie/provider.js";
 export function createApp(
@@ -22,10 +24,12 @@ export function createApp(
   publicOrigin?: string,
   brain?: Brain,
   shutdown?: AbortSignal,
+  site: { proxy?: TrustedProxy; web?: string } = {},
 ) {
   const app = express();
   app.disable("x-powered-by");
   app.set("json escape", true);
+  app.set("trusted proxy", site.proxy);
   app.set("query parser", (input: string) =>
     parse(input, "&", "=", { maxKeys: 0 }),
   );
@@ -71,6 +75,7 @@ export function createApp(
     );
   if (shop && service)
     app.all("/mcp", mcpEndpoint(shop, service, publicOrigin));
+  if (site.web) app.use(frontend(site.web));
   const handleError: ErrorRequestHandler = (error, _req, res, next) => {
     if (res.headersSent) return next(error);
     if (error instanceof LocationError)

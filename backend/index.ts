@@ -6,7 +6,8 @@ import { transactions } from "./commerce/store.js";
 import { catalogue } from "./catalogue/service.js";
 import { catalogueReader } from "./catalogue/data.js";
 import { loadLocal } from "./local.js";
-import { parseEnv } from "./env.js";
+import { resolve } from "node:path";
+import { bindHost, parseEnv } from "./env.js";
 import { createDatabase } from "../database/client.js";
 loadLocal();
 const env = parseEnv(process.env);
@@ -24,10 +25,15 @@ const app = createApp(
   env.MCP_PUBLIC_ORIGIN,
   provider(env),
   shutdown.signal,
+  { proxy: env.TRUSTED_PROXY, web: resolve("dist/web") },
 );
-const server = app.listen(env.PORT, "127.0.0.1", () =>
+const server = app.listen(env.PORT, bindHost(env), () =>
   console.log("API listening on port", env.PORT),
 );
+if (env.MCP_PUBLIC_ORIGIN && !env.TRUSTED_PROXY)
+  console.warn(
+    "TRUSTED_PROXY is not set. Only a proxy on this machine can forward HTTPS.",
+  );
 for (const signal of ["SIGINT", "SIGTERM"])
   process.once(signal, () => {
     shutdown.abort();

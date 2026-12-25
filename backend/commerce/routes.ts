@@ -4,6 +4,7 @@ import express, {
   type Response,
   type ErrorRequestHandler,
 } from "express";
+import { peer } from "../network.js";
 import { browserTag, digest } from "./auth.js";
 import { secret } from "./input.js";
 import { searchQuery, restaurantId } from "../catalogue/query.js";
@@ -52,11 +53,9 @@ export function commerceRoutes(
   const router = express.Router();
   const limit = limiter();
   const protect: RequestHandler = (req, res, next) => {
-    const local = ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(
-      req.socket.remoteAddress ?? "",
-    );
+    const client = peer(req);
     if (
-      (!req.secure && !local) ||
+      (!client.secure && !client.local) ||
       req.get("sec-fetch-site") === "cross-site" ||
       (req.get("x-forwarded-proto") && req.get("x-forwarded-proto") !== "https")
     )
@@ -80,9 +79,7 @@ export function commerceRoutes(
           req.get("sec-fetch-site") !== "same-origin") ||
         (origin && host !== new URL(origin).host) ||
         (!origin && !/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(host)) ||
-        (secure &&
-          !req.secure &&
-          !(local && req.get("x-forwarded-proto") === "https"))
+        (secure && !client.secure)
       )
         throw new CommerceError(403, "Same-origin browser required.");
       if (browser && secret.safeParse(cookie).success) {
@@ -93,8 +90,8 @@ export function commerceRoutes(
         res.set("X-Twiggy-Context", tag);
       }
     }
-    if (req.method !== "GET") limit("write:" + req.ip, 120);
-    else limit("read:" + req.ip, 240);
+    if (req.method !== "GET") limit("write:" + client.ip, 120);
+    else limit("read:" + client.ip, 240);
     if (
       (req.headers["transfer-encoding"] ||
         Number(req.headers["content-length"]) > 0) &&
@@ -122,13 +119,13 @@ export function commerceRoutes(
         if (!(e instanceof CommerceError && e.status === 401)) throw e;
       }
     }
-    limit("create:" + req.ip, 5);
+    limit("create:" + peer(req).ip, 5);
     setSession(res, await service.create());
     res.status(201).json({ ok: true });
   });
   for (const action of ["login", "register"] as const)
     router.post("/auth/" + action, protect, json, async (req, res) => {
-      limit(action + ":" + req.ip, action === "login" ? 12 : 6);
+      limit(action + ":" + peer(req).ip, action === "login" ? 12 : 6);
       if (
         req.get("X-Twiggy") !== "browser" ||
         req.headers.authorization !== undefined
@@ -165,7 +162,7 @@ export function commerceRoutes(
   router.post("/eval/token", protect, json, async (req, res) => {
     if (req.headers.authorization !== undefined)
       throw new CommerceError(403, "Anonymous creation only.");
-    limit("eval:" + req.ip, 60);
+    limit("eval:" + peer(req).ip, 60);
     const profile = evaluatorProfile.parse(req.body);
     const { token } = await service.create(profile);
     res.json({ token });
@@ -180,7 +177,7 @@ export function commerceRoutes(
       if (action === "create") {
         if (req.headers.authorization !== undefined)
           throw new CommerceError(403, "Anonymous creation only.");
-        limit("create:" + req.ip, 5);
+        limit("create:" + peer(req).ip, 5);
         z.strictObject({}).parse(data);
         res.status(201).json(await service.create());
         return;

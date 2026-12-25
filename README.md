@@ -17,7 +17,7 @@ Use Node 22.14.0 and npm 11.5.2. Run commands from the repository root.
 
 Run `npm run validate:data` for a read-only report. Errors produce a nonzero exit. Warnings preserve known source anomalies.
 
-Run `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test` and `npm run build`. Then `npm start` runs the compiled API. Serve `dist/web` separately with a same-origin proxy for `/api`.
+Run `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test` and `npm run build`. Then `npm start` serves the built website, the API and `/mcp` from one process. See [Hosting](docs/hosting.md) for public deployment.
 
 See [architecture](docs/architecture.md) and [development rules](docs/development.md).
 
