@@ -5,6 +5,7 @@ import { z } from "zod";
 import { CommerceError } from "../commerce/input.js";
 import { limiter } from "../commerce/routes.js";
 import { mcpCredential, type Commerce } from "../commerce/service.js";
+import type { Vocabulary } from "../catalogue/names.js";
 import { behindProxy } from "../network.js";
 import { connect } from "../mcp/client.js";
 import {
@@ -14,7 +15,7 @@ import {
   type ChatEvent,
   type Planner,
 } from "../../shared/genie.js";
-import { namedDish } from "./phrases.js";
+import { namedDish, spotDishes } from "./phrases.js";
 import { nextSafety, turn, type Call, type Memory } from "./turn.js";
 import type { Brain, Metric } from "./provider.js";
 
@@ -64,7 +65,12 @@ async function question(
     }
   }
 }
-export function chat(shop: Commerce, brain?: Brain, origin?: string) {
+export function chat(
+  shop: Commerce,
+  brain?: Brain,
+  origin?: string,
+  names?: () => Promise<Vocabulary>,
+) {
   const threads = new Map<string, Thread>();
   const digest = (token: string) =>
     createHash("sha256").update(token).digest("hex");
@@ -185,6 +191,9 @@ export function chat(shop: Commerce, brain?: Brain, origin?: string) {
         limitQuestions,
       });
       const prompt = message.replace(/\b[a-f0-9-]{36}\b/gi, "[order ID]");
+      // Without the names a search still works, only less precisely.
+      const vocabulary = await names?.().catch(() => undefined);
+      signal.throwIfAborted();
       const response = await turn(
         memory,
         message,
@@ -220,6 +229,7 @@ export function chat(shop: Commerce, brain?: Brain, origin?: string) {
         identity.version,
         call,
         identity.priorVersion,
+        vocabulary && spotDishes(message, vocabulary),
       );
       emit(response);
       memory.history = [...memory.history, prompt.slice(0, 180)].slice(-2);

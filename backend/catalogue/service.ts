@@ -14,6 +14,7 @@ import {
   LocationError,
   origin,
 } from "./delivery.js";
+import { vocabulary, type Vocabulary } from "./names.js";
 import type { Listing, Search } from "./query.js";
 import { dietMatches } from "../../shared/diet.js";
 export { dietMatches };
@@ -233,6 +234,21 @@ export function catalogue(
       ...(restaurant ? { restaurant } : {}),
     };
   }
-  return { list, dishes };
+  let known: { names: Promise<Vocabulary>; until: number } | undefined;
+  /** Every catalogue name, read at most once in ten minutes. */
+  function names() {
+    if (!known || known.until <= Date.now()) {
+      const current = {
+        names: load({}, true).then(vocabulary),
+        until: Date.now() + 600000,
+      };
+      known = current;
+      current.names.catch(() => {
+        if (known === current) known = undefined;
+      });
+    }
+    return known.names;
+  }
+  return { list, dishes, names };
 }
 export type Catalogue = ReturnType<typeof catalogue>;

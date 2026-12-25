@@ -1,3 +1,5 @@
+import { words, type Vocabulary } from "../catalogue/names.js";
+
 // Everyday negatives such as "no thanks" are not exclusions. Only these complete
 // phrases are ignored, and only before a clear boundary. Anything else that follows
 // "no", "not" or "without" still reaches the exclusion parser.
@@ -126,4 +128,72 @@ export function namedDish(message: string) {
     (best, name) => (name.length > best.length ? name : best),
     "",
   );
+}
+
+const singular = (word: string) =>
+  /[^s]s$/.test(word) && word.length > 3 ? word.slice(0, -1) : word;
+const spaced = (name: string) =>
+  " " + words(name).map(singular).join(" ") + " ";
+/**
+ * Catalogue dish names, or parts of them, that the message asks for. Longest first
+ * at each position. A single word counts only if it ends a dish name, like "biryani".
+ */
+export function spotDishes(message: string, { dishes, venues }: Vocabulary) {
+  const text = withoutSmallTalk(message.toLowerCase().replace(/[’‘]/g, "'"))
+    // As above, nothing after an exclusion is a request.
+    .split(excluding)[0]
+    .replace(
+      new RegExp("\\b(?:" + (venues.join("|") || "(?!)") + ")\\b", "g"),
+      ",",
+    )
+    .replace(/\b(?:from|at|menu of)\s[^,;.?!]+/g, ",")
+    // Heat is a separate filter and may stand between the words of a name.
+    .replace(/\b(?:less |extra |very )?(?:spicy|mild|hot|teekha)\b/g, " ");
+  const names = dishes.map((name) => ({
+    raw: name.split(" "),
+    key: spaced(name),
+  }));
+  const found = new Set<string>();
+  for (const part of text.split(/[,;.?!&/]|\b(?:and|or|with)\b|\d+/)) {
+    const said = words(part).map(singular);
+    // Names side by side are one dish, such as a "chicken fried rice" that nobody
+    // sells. It must not turn into some other fried rice.
+    let joined: string[] = [];
+    const finish = () => {
+      if (joined.length) found.add(joined.join(" "));
+      joined = [];
+    };
+    let i = 0;
+    while (i < said.length) {
+      let size = said.length - i;
+      for (; size > 0; size--) {
+        const run = " " + said.slice(i, i + size).join(" ") + " ";
+        const name = names.find(({ key }) =>
+          size > 1 ? key.includes(run) : key.endsWith(run),
+        );
+        if (!name) continue;
+        const before = name.key.slice(0, name.key.indexOf(run)).split(" ");
+        const from = size > 1 ? before.length - 1 : name.raw.length - 1;
+        joined.push(...name.raw.slice(from, from + size));
+        break;
+      }
+      if (!size) finish();
+      i += Math.max(1, size);
+    }
+    finish();
+  }
+  return [...found];
+}
+/** Restores the words a planned dish lost. Never guesses between several dishes. */
+export function fullerDish(planned: string, named: readonly string[]) {
+  if (!planned)
+    return named.reduce(
+      (best, name) => (words(name).length > words(best).length ? name : best),
+      "",
+    );
+  const key = spaced(planned);
+  const same = named.find((name) => spaced(name) === key);
+  if (same) return same;
+  const fuller = named.filter((name) => spaced(name).includes(key));
+  return fuller.length === 1 ? fuller[0] : planned;
 }

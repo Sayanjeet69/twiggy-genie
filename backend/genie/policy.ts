@@ -2,7 +2,7 @@ import { preferenceFilter } from "../../shared/diet.js";
 import { centres, type Search } from "../catalogue/query.js";
 import { CommerceError, type Preferences } from "../commerce/input.js";
 import { deliveryCity, mergedDiet } from "../mcp/policy.js";
-import { withoutSmallTalk } from "./phrases.js";
+import { fullerDish, withoutSmallTalk } from "./phrases.js";
 import type { Plan } from "./provider.js";
 
 export type Filters = Partial<Omit<Search, "page" | "limit" | "lat" | "lng">>;
@@ -373,6 +373,7 @@ export function refine(
   pending?: DietQuestion,
   unresolved: readonly string[] = [],
   limits: readonly LimitQuestion[] = [],
+  named: readonly string[] = [],
 ) {
   const corrected = correction(numeric(message));
   const f = { ...previous };
@@ -550,13 +551,15 @@ export function refine(
     f.cuisine = cuisine;
     delete f.q;
   }
+  const plain = (name: string) =>
+    name.replace(
+      /^(?:spicy|veg|non[- ]?veg(?:etarian)?|vegetarian|mild|jain|light) /,
+      "",
+    );
   let dish = literal(plan.dish, text);
   if (dish)
-    dish = dish
-      .replace(
-        /^(?:spicy|veg|non[- ]?veg(?:etarian)?|vegetarian|mild|jain|light) /,
-        "",
-      )
+    dish = plain(dish)
+      .replace(/ (?:for|please|under|within)\b.*$/, "")
       .replace(/(dosa|pizza|burger|biryani)s$/, "$1");
   if (
     dish &&
@@ -564,14 +567,16 @@ export function refine(
       /\b(?:no|avoid|except|without|nothing)\b/.test(dish))
   )
     dish = undefined;
-  if (
-    dish &&
-    !/^(?:food|meal|lunch|dinner|breakfast|something|nice|spicy|light|veg|vegetarian|jain|desserts?|dish|options|anything|more|mild|egg|chinese|r\d{3}|\d+)$/.test(
-      dish,
-    ) &&
-    !cuisines.includes(dish) &&
-    !Object.keys(centres).some((c) => dish!.includes(c.toLowerCase()))
-  ) {
+  const vague = (name: string) =>
+    /^(?:food|meal|lunch|dinner|breakfast|something|nice|spicy|light|veg|vegetarian|jain|desserts?|dish|options|anything|more|mild|egg|chinese|r\d{3}|\d+)$/.test(
+      name,
+    ) ||
+    cuisines.includes(name) ||
+    Object.keys(centres).some((c) => name.includes(c.toLowerCase()));
+  // The model may shorten or drop a dish that the user named in full.
+  const asked = fullerDish(dish && !vague(dish) ? dish : "", named.map(plain));
+  if (asked) {
+    dish = asked;
     if (previous.q !== dish && !cuisines.includes(cuisine ?? ""))
       delete f.cuisine;
     f.q = dish;

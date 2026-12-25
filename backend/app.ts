@@ -77,7 +77,10 @@ export function createApp(
       res.json(await service.dishes(searchQuery.parse(req.query)));
     });
   }
-  const genie = shop && service ? chat(shop, brain, publicOrigin) : undefined;
+  const genie =
+    shop && service
+      ? chat(shop, brain, publicOrigin, service.names)
+      : undefined;
   if (shop)
     app.use(
       "/api",

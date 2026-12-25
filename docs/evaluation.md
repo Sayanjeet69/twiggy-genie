@@ -50,7 +50,7 @@ Three checks apply in addition to the dataset:
 
 ## Baseline findings
 
-The run of 25 December 2026 is the baseline. The agent and the scoring rules did not change during it, and nothing has been tuned since.
+The run of 25 December 2026 is the baseline. The agent and the scoring rules did not change during it, and the agent was corrected only afterwards.
 
 - **Intents 12, 19, 26, 33 and 40, "egg fried rice please" with an egg allergy.** Genie refuses and shows safe alternatives, but "add the first one" then answers that the recommendations are stale. In `backend/genie/turn.ts`, the restriction branch returns the alternatives before it records the cart version they belong to. This is a deterministic bug, not a model error. The dish choice needed no model. The follow-up question did use one, so these intents are listed under `rules` but have a model call.
 - **Intent 8, "chicken biryani for two" in Mumbai.** Genie suggested Mutton Biryani first, although 23 chicken biryanis fit. The reply suggests that the search was for biryani in general. The plan itself is not recorded. Intents 22 and 36 have the same text and also list other biryanis. They pass because a chicken biryani happened to rank first.
@@ -73,7 +73,10 @@ export EVAL_DATABASE_URL=postgresql://user:password@127.0.0.1:5432/twiggy_eval
 npm run eval                                          # simulated planner, about 30 seconds, no quota
 npm run eval -- --provider groq --ids 1,2,3           # a small genuine run
 npm run eval -- --provider groq --resume --publish    # finish it and write the results
+npm run eval -- --provider groq --label NAME --ids 8  # a separate targeted run
 ```
+
+A labelled run is saved as `eval-results-NAME.json` and never changes the README. A published file can only be written again by the same run.
 
 A simulated run checks the plumbing. It says nothing about a model and cannot be published.
 

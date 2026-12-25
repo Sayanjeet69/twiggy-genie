@@ -54,6 +54,8 @@ const usage = `EVAL_DATABASE_URL=postgresql://user:password@127.0.0.1:5432/twigg
   --resume                   continue the saved run
   --fresh                    set the saved run aside and start again
   --publish                  write docs/eval-results.json and the README table (groq only)
+  --label NAME               a separate targeted run, published as eval-results-NAME.json
+                             without touching the README or the baseline
   --rescore                  score the published transcripts again without running anything
   --outage-after N           simulated only: the planner fails after N calls`;
 const { values: flags } = parseArgs({
@@ -68,6 +70,7 @@ const { values: flags } = parseArgs({
     fresh: { type: "boolean" },
     publish: { type: "boolean" },
     rescore: { type: "boolean" },
+    label: { type: "string" },
     "outage-after": { type: "string" },
     help: { type: "boolean" },
   },
@@ -82,6 +85,10 @@ const options = z
     "max-requests": whole(1, 1000),
     retries: whole(0, 3),
     "outage-after": whole(0, 1000).optional(),
+    label: z
+      .string()
+      .regex(/^[a-z0-9-]{1,30}$/)
+      .optional(),
     ids: z
       .string()
       .regex(/^\d+(,\d+)*$/)
@@ -90,7 +97,8 @@ const options = z
   })
   .parse(flags);
 const genuine = options.provider === "groq";
-const published = "docs/eval-results.json";
+const suffix = options.label ? "-" + options.label : "";
+const published = "docs/eval-results" + suffix + ".json";
 const intentText = readFileSync("data/intents.json", "utf8");
 const intents = z.array(intent).length(40).parse(JSON.parse(intentText));
 const source = parseCatalogue(readSource());
@@ -133,12 +141,22 @@ function agentDigest() {
   );
 }
 function publish(result: Report, about: Record<string, unknown>) {
+  // A published run is a record. Only the same run may be written again.
+  if (
+    existsSync(published) &&
+    JSON.parse(readFileSync(published, "utf8")).startedAt !== about.startedAt
+  )
+    throw Error(published + " holds another run. Use --label for a new one.");
   writeJson(published, { ...about, ...result });
   execFileSync(process.execPath, [
     "node_modules/prettier/bin/prettier.cjs",
     "--write",
     published,
   ]);
+  if (options.label) {
+    console.log("Wrote " + published + ".");
+    return;
+  }
   const readme = readFileSync("README.md", "utf8");
   const [start, end] = ["<!-- eval:start -->", "<!-- eval:end -->"];
   if (readme.split(start).length !== 2 || readme.split(end).length !== 2)
@@ -211,7 +229,7 @@ if (flags.publish && !genuine)
   throw Error("Simulated results are never published.");
 
 mkdirSync(".eval", { recursive: true });
-const file = ".eval/" + options.provider + ".json";
+const file = ".eval/" + options.provider + suffix + ".json";
 if (existsSync(file) && flags.fresh)
   renameSync(file, file.replace(".json", "-" + Date.now() + ".json"));
 if (existsSync(file) && !flags.resume)
@@ -525,7 +543,7 @@ const about = {
   requests: state.requests,
   discarded: state.discarded,
 };
-writeJson(".eval/" + options.provider + "-results.json", {
+writeJson(".eval/" + options.provider + suffix + "-results.json", {
   ...about,
   ...result,
 });
@@ -537,6 +555,7 @@ if (state.finished.length < 40)
       " of 40 finished. Continue with:\n" +
       "npm run eval -- --provider " +
       options.provider +
+      (options.label ? " --label " + options.label : "") +
       " --resume" +
       (flags.publish ? " --publish" : ""),
   );

@@ -22,6 +22,8 @@ export type Memory = {
   history: string[];
   order?: string;
   menu?: string;
+  /** Dishes named in the latest message, in catalogue spelling. */
+  named?: string[];
   pickVersion?: number;
   question?: DietQuestion;
   unresolved?: string[];
@@ -184,6 +186,7 @@ function assess(
       state.question,
       state.unresolved,
       state.limitQuestions,
+      state.named,
     );
   if (
     filters.restaurant !== state.filters.restaurant ||
@@ -213,7 +216,9 @@ export async function turn(
   version: number,
   call: Call,
   priorVersion = version,
+  named: string[] = [],
 ): Promise<Answer> {
+  state.named = named;
   const text = numeric(message)
     .trim()
     .replace(/[.!]$/, "")
@@ -347,10 +352,11 @@ export async function turn(
     // Capture safety state even if planning subsequently times out. No model
     // or tool is needed to report an unresolved catalogue restriction.
     const { problem, conflict } = assess(state, request, blank, saved);
+    // Alternatives shown below belong to the cart version of this turn.
+    state.pickVersion = version;
     if (conflict)
       return alternatives(state, problem, saved, call, reply, 3, true);
     if (problem) return reply(problem);
-    state.pickVersion = version;
     const plan = typeof proposal === "function" ? await proposal() : proposal;
     return discover(
       state,
@@ -569,7 +575,12 @@ async function discover(
   if (!state.picks.length)
     return alternatives(
       state,
-      "No open restaurant matches all filters" +
+      "No open restaurant " +
+        // Say which dish is missing. It is always the user's own wording.
+        (/^[a-z][a-z '-]{0,60}$/.test(filters.q ?? "")
+          ? "has “" + filters.q + "” that "
+          : "") +
+        "matches all filters" +
         (filters.maxEta
           ? " including the " + filters.maxEta + " minute ETA limit"
           : "") +
