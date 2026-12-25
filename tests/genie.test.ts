@@ -1319,3 +1319,52 @@ describe("dietary safety", () => {
     expect(lower.picks).toBeUndefined();
   });
 });
+it.each([
+  "Dosa in Bengaluru, moongfali nahi",
+  "Dosa in Bangalore, peanut aur dairy nahi",
+  "Mumbai aur peanut nahi",
+  "Delhi, peanut se allergy hai",
+])("does not lose an exclusion listed after a city: %s", (message) => {
+  const state = nextSafety(
+    { filters: {}, unresolved: [], limitQuestions: [] },
+    normalizeRequest(message),
+    empty,
+  );
+  expect(state.filters.excludeAllergens).toContain("peanut");
+  expect(state.filters.city).toBeDefined();
+});
+describe("unsupported script", () => {
+  it.each([
+    "मूंगफली नहीं",
+    "मुझे मूंगफली से एलर्जी है, order dosa",
+    "Add D0001, no peanuts धन्यवाद",
+    "हाँ",
+    "ꣲ dosa",
+  ])("rejects %s before any safety, search or cart change", async (message) => {
+    const begin = vi.spyOn(shop, "beginTurn");
+    const execute = vi.spyOn(shop, "execute");
+    const context = vi.spyOn(shop, "mcpContext");
+    const asked = prompts.length;
+    const token = register("v".repeat(43), empty);
+    try {
+      const r = await post(token, message).expect(422);
+      expect(r.body.error).toMatch(/English or Romanized Hindi/);
+      expect(r.body.error).toMatch(/nothing was searched or changed/i);
+      for (const spy of [begin, execute, context])
+        expect(spy).not.toHaveBeenCalled();
+      expect(prompts).toHaveLength(asked);
+    } finally {
+      for (const spy of [begin, execute, context]) spy.mockRestore();
+    }
+  });
+  it.each(["Moongfali nahi", "Dosa in Bengaluru, no peanuts"])(
+    "still applies %s",
+    async (message) => {
+      const token = register("w".repeat(43), empty);
+      const answer = (await chat(token, message)).find(
+        (e) => e.type === "answer",
+      );
+      expect(answer?.limits.excludeAllergens).toEqual(["peanut"]);
+    },
+  );
+});

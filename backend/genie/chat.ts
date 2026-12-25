@@ -6,7 +6,12 @@ import { CommerceError } from "../commerce/input.js";
 import { limiter } from "../commerce/routes.js";
 import { mcpCredential, type Commerce } from "../commerce/service.js";
 import { connect } from "../mcp/client.js";
-import { credentialLike, type ChatEvent } from "../../shared/genie.js";
+import {
+  credentialLike,
+  scriptNotice,
+  unsupportedScript,
+  type ChatEvent,
+} from "../../shared/genie.js";
 import { nextSafety, turn, type Call, type Memory } from "./turn.js";
 import type { Brain, Metric } from "./provider.js";
 
@@ -68,7 +73,9 @@ export function chat(shop: Commerce, brain?: Brain, origin?: string) {
       res.locals.browser ??
       /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(req.get("authorization") ?? "")?.[1];
     if (!token) throw new CommerceError(401, "Authentication required.");
-    const message = normalizeRequest(body.parse(req.body).message);
+    const raw = body.parse(req.body).message;
+    if (unsupportedScript.test(raw)) throw new CommerceError(422, scriptNotice);
+    const message = normalizeRequest(raw);
     const key = digest(token);
     limit(key, 12);
     for (const [id, t] of threads)

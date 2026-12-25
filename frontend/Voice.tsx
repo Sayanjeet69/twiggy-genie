@@ -31,7 +31,6 @@ export function useVoice(draft: (text: string) => void) {
   const speech = useRef<SpeechSynthesisUtterance | undefined>(undefined);
   const [recording, setRecording] = useState(false);
   const [speaking, setSpeaking] = useState(false);
-  const [lang, setLang] = useState("en-IN");
   const [notice, setNotice] = useState("");
   const [interim, setInterim] = useState("");
   function silence() {
@@ -67,7 +66,8 @@ export function useVoice(draft: (text: string) => void) {
     try {
       const active = new Recognition();
       mic.current = active;
-      active.lang = lang;
+      // Dictated restrictions must arrive in a script the policy can read.
+      active.lang = "en-IN";
       active.interimResults = true;
       active.continuous = false;
       let received = false;
@@ -99,7 +99,7 @@ export function useVoice(draft: (text: string) => void) {
         setNotice(
           e.error === "not-allowed"
             ? "Microphone access denied. Allow access or type instead."
-            : "Could not recognize speech. Try another language or type instead.",
+            : "Could not recognize speech. Try again or type instead.",
         );
       };
       active.onend = () => {
@@ -125,7 +125,6 @@ export function useVoice(draft: (text: string) => void) {
     interrupt();
     try {
       const utterance = new window.SpeechSynthesisUtterance(answer);
-      // The verified response is English even when dictation is in Hindi.
       utterance.lang = "en-IN";
       const local = synth
         .getVoices()
@@ -133,7 +132,7 @@ export function useVoice(draft: (text: string) => void) {
       if (local) utterance.voice = local;
       speech.current = utterance;
       setSpeaking(true);
-      utterance.onend = utterance.onerror = (e:SpeechSynthesisEvent) => {
+      utterance.onend = utterance.onerror = (e: SpeechSynthesisEvent) => {
         if (speech.current !== utterance) return;
         speech.current = undefined;
         setSpeaking(false);
@@ -162,8 +161,6 @@ export function useVoice(draft: (text: string) => void) {
         interrupt();
       }
     },
-    lang,
-    setLang,
     supported: !!Recognition,
   };
 }
@@ -191,15 +188,6 @@ export function VoiceBar({
               <Icon name="mic" />
               {voice.recording ? "Stop recording" : "Dictate"}
             </button>
-            <select
-              aria-label="Voice input language"
-              disabled={busy || voice.recording}
-              value={voice.lang}
-              onChange={(e) => voice.setLang(e.target.value)}
-            >
-              <option value="en-IN">English (India)</option>
-              <option value="hi-IN">हिन्दी (India)</option>
-            </select>
             {voice.recording && (
               <button type="button" className="link" onClick={voice.interrupt}>
                 Discard
@@ -222,7 +210,7 @@ export function VoiceBar({
             ? "Listening… " + voice.interim
             : hasDraft
               ? "Clear the message to dictate again."
-              : "Your browser may process voice online. Avoid private details."}
+              : "English dictation. Your browser may process voice online. Avoid private details."}
         </small>
       )}
       {voice.notice && <small role="status">{voice.notice}</small>}

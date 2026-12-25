@@ -11,13 +11,18 @@ import {
   type Profile,
   type ActiveLimits,
 } from "./api.js";
-import { credentialLike, type PickCard, type Limits } from "../shared/genie.js";
+import {
+  credentialLike,
+  scriptNotice,
+  unsupportedScript,
+  type PickCard,
+} from "../shared/genie.js";
 import { Checkout, useCheckout, affirmative } from "./Checkout.js";
 import { Account } from "./Account.js";
 import { Discover } from "./Discover.js";
 import { Receipt, Orders, terminal } from "./Orders.js";
 import { Restrictions } from "./Limits.js";
-import { useVoice,VoiceBar } from "./Voice.js";
+import { useVoice, VoiceBar } from "./Voice.js";
 import { Bowl, Icon } from "./Art.js";
 
 type Turn = {
@@ -249,7 +254,9 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
     setNotice("");
     if (next === "Orders" && cart) run(() => loadOrders());
     if (next === "Cart") {
-      window.requestAnimationFrame(() => document.getElementById("cart")?.focus());
+      window.requestAnimationFrame(() =>
+        document.getElementById("cart")?.focus(),
+      );
     }
   }
   function account() {
@@ -290,6 +297,12 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
       /\b(?:password|api[_ -]?key|access[_ -]?token)\s*[:=]/i.test(message)
     ) {
       setError("Remove credentials or long identifiers before sending.");
+      return;
+    }
+    if (unsupportedScript.test(message)) {
+      // The text may hold a new restriction, so an open review is no longer valid.
+      if (!checkout.retry) checkout.clear();
+      setError(scriptNotice);
       return;
     }
     const item: Turn = { message, answer: "", tools: [], question: "" };

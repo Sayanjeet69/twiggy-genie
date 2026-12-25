@@ -25,7 +25,8 @@ export async function verifyUI(
   });
   globalThis.fetch = async (input, init) => {
     if (typeof input === "string" && input.startsWith("/api/")) {
-      if(input!=="/api/orders" || init?.method==="POST")visited.push(input);
+      if (input !== "/api/orders" || init?.method === "POST")
+        visited.push(input);
       const res = await original(new URL(input, origin), {
         ...init,
         headers: {
@@ -99,19 +100,21 @@ export async function verifyUI(
       await until(() => content().includes("Home (selected)"));
       await click("Close");
       await click("Discover");
-      await until(()=>!!button("View menu"));
+      await until(() => !!button("View menu"));
       await click("View menu");
-      await until(()=>!!document.querySelector(".catalogue .addLine"));
+      await until(() => !!document.querySelector(".catalogue .addLine"));
       await click("← All restaurants");
       await click("Dishes");
-      const q=field("term");
-      q.value="dosa";
-      q.dispatchEvent(new window.Event("input",{bubbles:true}));
-      field("minDishRating").value="0.01";
-      field("minDishRating").dispatchEvent(new window.Event("input",{bubbles:true}));
+      const q = field("term");
+      q.value = "dosa";
+      q.dispatchEvent(new window.Event("input", { bubbles: true }));
+      field("minDishRating").value = "0.01";
+      field("minDishRating").dispatchEvent(
+        new window.Event("input", { bubbles: true }),
+      );
       await click("Search");
-      await until(()=>!!document.querySelector(".catalogue .addLine"));
-      assert(visited.some(p=>p.includes("menuId=")));
+      await until(() => !!document.querySelector(".catalogue .addLine"));
+      assert(visited.some((p) => p.includes("menuId=")));
       await click("Genie");
     }
     await click("Veg dosa in Bengaluru");

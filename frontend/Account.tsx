@@ -190,7 +190,7 @@ export function Account({
             <select name="diet" defaultValue={p.diet ?? ""}>
               <option value="">Unspecified</option>
               {["veg", "jain", "eggetarian", "nonveg"].map((d) => (
-                <option key={d}>
+                <option key={d} value={d}>
                   {d === "nonveg"
                     ? "All diets (non-veg allowed)"
                     : d === "veg"

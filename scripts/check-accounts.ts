@@ -111,16 +111,16 @@ export async function verifyAccounts(db: Tx, run: Run, includeUI = false) {
     const me = await req("auth/me");
     assert.equal(me.email, "alice@example.test");
     assert.deepEqual(me.preferences, prefs);
-    assert(me.limits.excludeAllergens.includes("peanut")&&!me.limits.blocked);
-    const menu=await req("discover?menuId=R001");
-    assert.equal(menu.restaurant.id,"R001");
-    assert(menu.items.length>0);
-    for(const d of menu.items){
-      assert.equal(d.restaurant.id,"R001");
-      assert.equal(d.veg_type,"veg");
-      assert(!d.allergens.includes("peanut")&&!d.allergens.includes("soy"));
+    assert(me.limits.excludeAllergens.includes("peanut") && !me.limits.blocked);
+    const menu = await req("discover?menuId=R001");
+    assert.equal(menu.restaurant.id, "R001");
+    assert(menu.items.length > 0);
+    for (const d of menu.items) {
+      assert.equal(d.restaurant.id, "R001");
+      assert.equal(d.veg_type, "veg");
+      assert(!d.allergens.includes("peanut") && !d.allergens.includes("soy"));
     }
-    await req("discover?menuId=bad",undefined,400);
+    await req("discover?menuId=bad", undefined, 400);
     assert.equal(me.version, 4);
     assert.equal((await req("cart")).subtotal, 343);
     const proof = (q: { version: number; total: number; token: string }) => ({

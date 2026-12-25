@@ -1,6 +1,11 @@
 import type { RequestedDiet } from "./diet.js";
 export const credentialLike =
   /[A-Za-z0-9_-]{43}|bearer\s|sk-|postgres(ql)?:\/\//i;
+// Restrictions are only parsed in English and Romanized Hindi. Devanagari could
+// carry an allergy that would be silently missed, so it is refused outright.
+export const unsupportedScript = /\p{Script_Extensions=Devanagari}/u;
+export const scriptNotice =
+  "Devanagari text is not supported yet, so nothing was searched or changed. Please use English or Romanized Hindi, for example “moongfali nahi”.";
 export type Limits = {
   blocked?: boolean;
   diet?: RequestedDiet;

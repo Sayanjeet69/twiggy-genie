@@ -28,6 +28,15 @@ const numbers = [
   "nine",
   "ten",
 ];
+const places = Object.keys(centres).join("|") + "|bangalore";
+// A leading city is a location, not the first excluded item. Absorbing it here
+// would drop the whole exclusion when the place name is removed later.
+const romanizedList = new RegExp(
+  "\\b((?!(?:nahi|mat|chahiye|chahie|hai|do|karo|andar|veg|jain|" +
+    places +
+    ")\\b)[a-z]+(?:(?: (?:aur|and) |,\\s*)[a-z]+)+) (nahi(?: hona)?(?: chahiye)?|se allergy(?: hai)?)\\b",
+  "gi",
+);
 // Normalize only recognized user phrases. Approval stays in the browser.
 export function normalizeRequest(raw: string) {
   const text = raw.toLowerCase().trim().replace(/[.!]$/, "");
@@ -98,7 +107,7 @@ function normalizeConstraints(text: string) {
     .replace(/\bdoodh\b/g, "dairy")
     .replace(/\b(?:teekha|tikha)\b/g, "spicy")
     .replace(
-      /\b((?!(?:nahi|mat|chahiye|chahie|hai|do|karo|andar|veg|jain)\b)[a-z]+(?:(?: (?:aur|and) |,\s*)[a-z]+)+) (nahi(?: hona)?(?: chahiye)?|se allergy(?: hai)?)\b/g,
+      romanizedList,
       (_, list: string, suffix: string) =>
         (suffix.startsWith("se") ? "allergic to " : "no ") +
         list.replace(/ aur |,\s*/g, " and "),
@@ -185,10 +194,7 @@ const labelPatterns = allergenNames.map((name) => ({
   name,
   pattern: new RegExp(allergens[name].source, "g"),
 }));
-const placePattern = new RegExp(
-  "\\b(?:in |near )?(?:" + Object.keys(centres).join("|") + "|bangalore)\\b",
-  "gi",
-);
+const placePattern = new RegExp("\\b(?:in |near )?(?:" + places + ")\\b", "gi");
 
 // Only a standalone, term-specific correction can retract an unknown exclusion.
 // Known exclusions (including saved allergies) are never removed here.
