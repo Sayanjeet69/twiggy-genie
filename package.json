@@ -22,7 +22,8 @@
     "test:mcp": "tsx scripts/check-mcp.ts",
     "test:genie": "tsx scripts/check-mcp.ts --genie",
     "test:ui": "tsx scripts/check-mcp.ts --genie --ui",
-    "eval": "vitest run tests/genie.test.ts tests/commerce.test.ts tests/mcp.test.ts tests/safety.test.ts"
+    "eval": "tsx scripts/eval.ts",
+    "test:agent": "vitest run tests/genie.test.ts tests/commerce.test.ts tests/mcp.test.ts tests/safety.test.ts"
   },
   "license": "ISC",
   "engines": {

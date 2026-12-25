@@ -39,7 +39,15 @@ export interface Brain {
     record?: RecordCall,
   ): AsyncIterable<string>;
 }
-export function provider(env: ReturnType<typeof parseEnv>): Brain | undefined {
+type Settings = Pick<
+  ReturnType<typeof parseEnv>,
+  | "GENIE_PROVIDER"
+  | "GENIE_MODEL"
+  | "GENIE_LOCAL_URL"
+  | "GROQ_API_KEY"
+  | "OPENAI_API_KEY"
+>;
+export function provider(env: Settings): Brain | undefined {
   const name = env.GENIE_LOCAL_URL ? "local" : env.GENIE_PROVIDER;
   if (!name || (name === "local" && !env.GENIE_LOCAL_URL)) return;
   const groq = name === "groq";

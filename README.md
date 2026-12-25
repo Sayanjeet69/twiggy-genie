@@ -4,7 +4,7 @@ India AI Open Round 2 · Mission 08B
 
 Backend features are frozen. Changes are limited to verified defects, inference integration, frontend or evaluation requirements, and deployment compatibility. Time-of-day suggestions remain enabled. Weather stays disabled pending provider eligibility. Voice is planned for the functional frontend. [Group ordering](docs/08A.1.md) is deferred until mandatory functionality, genuine evaluations and submission readiness are secured.
 
-See the [requirements audit and backend contracts](docs/08A.md) for verification status, preference memory, live tracking, Hinglish and optional weather. [Live Groq smoke checks](docs/08B.md) passed locally. The official end-to-end evaluation is pending.
+See the [requirements audit and backend contracts](docs/08A.md) for verification status, preference memory, live tracking, Hinglish and optional weather. [Live Groq smoke checks](docs/08B.md) passed locally. See the [evaluation results](#evaluation-results).
 
 > Twiggy production has all five migrations through `20261224060000_accounts_delivery`. Public hosting remains pending.
 
@@ -28,6 +28,16 @@ Point both database URLs at the same isolated development database with all five
 ## Ask Genie
 
 Try “Veg dosa in Bengaluru”, “make it two, no peanuts” and “add the first one”. Orders are simulated. Try “make it two”, “add one more”, “remove one” or “swap it for something cheaper”. Say “Order this” to review the cart, then “Yes” to approve and place it. Above ₹2,000, or over your usual budget, confirm again in a separate message. The browser handles approvals. Manual checkout remains available. Reloading restores the current browser session for up to 24 hours. See the [agent guide](docs/genie.md) for the evaluation commands and session limits.
+
+## Evaluation results
+
+All 40 supplied intents run end to end through real chat, MCP and checkout on a local PostgreSQL database. An intent succeeds only if every expectation holds, no constraint is violated and any order it starts is completed. Latency is local, not production. See the [scoring rules and limits](docs/evaluation.md).
+
+<!-- eval:start -->
+
+The genuine run has not been published yet.
+
+<!-- eval:end -->
 
 ## Authenticated MCP
 

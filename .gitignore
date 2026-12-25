@@ -12,3 +12,4 @@ coverage/
 
 data/
 database/generated/
+.eval/

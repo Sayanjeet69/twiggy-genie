@@ -67,7 +67,7 @@ export const dish = z.strictObject({
   rating,
 });
 const flag = z.boolean().optional();
-const intent = z.strictObject({
+export const intent = z.strictObject({
   id: positive.max(40),
   profile: z.strictObject({
     diet: z.enum(["veg", "jain", "nonveg"]),

@@ -93,7 +93,8 @@ Codex reviewed durable restrictions and scoped authentication, corrected MCP res
 
 ## Evaluation
 
-- `npm run eval` runs all 40 supplied intent rows (13 distinct phrasings across profiles) with a mock planner, real HTTP MCP and the original catalogue in memory, plus focused policy, commerce and transport checks. This measures invariants and orchestration, not provider accuracy or official points. Intent 5 expects a second approval above ₹2,000, but its city has no paneer biryani in the catalogue, so that path is exercised separately.
+- `npm run eval` plays all 40 supplied intents end to end against a local database, with a simulated planner or the real Groq model. See [Evaluation](evaluation.md) for the scoring rules.
+- `npm run test:agent` runs the 40 intent rows with a mock planner, real HTTP MCP and the catalogue in memory, plus focused policy, commerce and transport checks. It measures invariants, not the model.
 - `npm run test:mcp` exercises all 13 tools in a rollback-only transaction.
 - `npm run test:genie` requires a real provider and verifies discovery, a filtered follow-up, a cart addition, a read-only quote and removal. It also verifies four blocked requests without inference or tool calls, then a live search after an explicit correction.
 - `npm run test:ui` mounts the React application in Happy DOM and uses the configured model and real HTTP endpoints for discovery, a quantity edit, both approvals, a single placement, tracking and cancellation. It does not test browser layout.
