@@ -507,8 +507,6 @@ export function refine(
     }
   }
   for (const key of minimum) questions.add(key);
-  if (saved.budget !== null)
-    f.maxTotal = Math.min(f.maxTotal ?? Infinity, saved.budget);
   const amount =
     text.match(
       /\b(?:for|make it|quantity|order|get me|i want|show me|find|need|bring me)\s+(\d+)\b(?!\s*min)/,

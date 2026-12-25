@@ -12,6 +12,7 @@ export type Cart = {
   restaurantId: string | null;
   items: Line[];
   subtotal: number;
+  warnings?: string[];
 };
 export type Review = {
   delivery?: Partial<Address>;
@@ -28,6 +29,7 @@ export type Review = {
   expiresAt: string;
   warnings: string[];
   extraRequired: boolean;
+  overBudget?: boolean;
   eta: { minutes: number | null };
   maxEta: number | null;
 };

@@ -507,14 +507,16 @@ if (process.send) {
       await allergy.call("add_to_cart", { ...line, dishId: "D0056" }, true);
       await eggs.call("add_to_cart", { ...line, dishId: "D0052" }, true);
       await eggs.call("add_to_cart", { ...line, dishId: "D0056" });
-      await eggs.call(
-        "update_cart",
-        { ...line, dishId: "D0056", version: 1, quantity: 2 },
-        true,
-      );
+      const pair = await eggs.call("update_cart", {
+        ...line,
+        dishId: "D0056",
+        version: 1,
+        quantity: 2,
+      });
+      assert(JSON.stringify(pair.warnings).includes("over your saved budget"));
       const eggGrant = await eggs.call("preview_order");
       await eggs.call("update_preferences", {
-        version: 1,
+        version: 2,
         addExclusions: ["egg"],
       });
       await eggs.call(
@@ -525,7 +527,7 @@ if (process.send) {
       await eggs.call("preview_order", {}, true);
       await eggs.call(
         "update_cart",
-        { ...line, dishId: "D0056", version: 2 },
+        { ...line, dishId: "D0056", version: 3 },
         true,
       );
       const { call } = buyer;
@@ -574,6 +576,61 @@ if (process.send) {
         await stranger.call(name, target, true);
       assert.equal((await call("track_order", target)).status, "PLACED");
       assert.equal((await call("cancel_order", target)).status, "CANCELLED");
+      // Over budget: only preview_order and place_order, with one extra approval.
+      const cartNow = await call("view_cart");
+      const big = await call("add_to_cart", {
+        ...line,
+        version: cartNow.version,
+        quantity: 2,
+      });
+      assert(JSON.stringify(big.warnings).includes("₹186 over"));
+      const overGrant = await call("preview_order");
+      assert(overGrant.overBudget && overGrant.extraRequired);
+      const overProof = {
+        confirmation_id: overGrant.confirmation_id,
+        approveExtra: true,
+      };
+      const placedBefore = await db.order.count();
+      await call("place_order", overProof, true);
+      assert.equal(await db.order.count(), placedBefore);
+      assert.equal((await call("place_order", overProof)).total, 686);
+      await call("place_order", overProof, true);
+      assert.equal(await db.order.count(), placedBefore + 1);
+      // The browser route must also satisfy the table's stage constraint.
+      const saver = (await shop.create()).token;
+      await api(
+        "preferences",
+        saver,
+        {
+          version: 0,
+          preferences: {
+            diet: null,
+            exclusions: null,
+            city: null,
+            lat: null,
+            lng: null,
+            budget: 500,
+          },
+        },
+        200,
+        "PUT",
+      );
+      await api("cart/items", saver, { ...add, version: 1, quantity: 2 });
+      const reviewed = await api("checkout/preview", saver, { version: 2 });
+      const second = await api("checkout/confirm", saver, {
+        ...proof(reviewed),
+        approve: true,
+      });
+      assert.equal(second.stage, "EXTRA");
+      await api("orders", saver, proof(second), 409);
+      const agreed = await api("checkout/confirm-high", saver, {
+        ...proof(second),
+        approveExtra: true,
+      });
+      assert.equal((await api("orders", saver, proof(agreed))).total, 686);
+      console.log(
+        "Over-budget approval through MCP and the browser API passed.",
+      );
       console.log(
         "Evaluator HTTP issuance, menu compatibility, cart isolation, checkout, tracking and cancellation passed.",
       );
@@ -663,8 +720,15 @@ if (process.send) {
     assert.equal((await view()).subtotal, 343);
     await speak(shopper, "Make it two, no peanuts.");
     assert.equal((await view()).subtotal, 686);
-    await speak(shopper, "Add two more, keep everything vegetarian.");
-    assert.equal((await view()).subtotal, 686); // four portions exceed the saved cap
+    // Four portions exceed the saved ₹800 budget, which warns but does not block.
+    const over = await speak(
+      shopper,
+      "Add two more, keep everything vegetarian.",
+    );
+    assert(over.text.includes("₹572 over your saved budget"));
+    assert.equal((await view()).subtotal, 1372);
+    await speak(shopper, "Remove two");
+    assert.equal((await view()).subtotal, 686);
     await speak(shopper, "Remove one");
     await speak(shopper, "Add one more");
     assert.equal((await view()).subtotal, 686);
@@ -751,7 +815,9 @@ if (process.send) {
     );
     const expiredStage = await prepare("EXTRA");
     await db.checkoutConfirmation.updateMany({
-      where: { tokenHash: hash(expiredStage.proof.token) },
+      where: {
+        tokenHash: hash("twiggy/checkout/extra/v1:" + expiredStage.proof.token),
+      },
       data: { expiresAt: now() },
     });
     await api(
@@ -776,6 +842,8 @@ if (process.send) {
     await db.dish.create({
       data: { ...dish, id: "D9999", restaurant_id: "R999" },
     });
+    // A fresh process also gives this section its own write allowance.
+    await restart();
     const trusted = (await shop.create()).token;
     const scopedToken = await issue(trusted);
     const execute = (input: object) => shop.execute(scopedToken, input, "mcp");

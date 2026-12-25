@@ -203,7 +203,7 @@ export function Account({
             </select>
           </label>
           <label>
-            Budget (INR)
+            Usual budget (INR). Going over it needs an extra approval.
             <input
               name="budget"
               type="number"

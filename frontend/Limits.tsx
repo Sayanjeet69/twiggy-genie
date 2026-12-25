@@ -21,7 +21,7 @@ export function saved(profile: Profile) {
     p.city,
     p.diet === "nonveg" ? "Non-veg allowed" : p.diet && diet[p.diet],
     excluded(p.exclusions) ?? (p.exclusions ? "No known allergies" : undefined),
-    p.budget ? "₹" + p.budget + " budget" : undefined,
+    p.budget ? "₹" + p.budget + " usual budget" : undefined,
   ]);
 }
 export function active(f: ActiveLimits) {

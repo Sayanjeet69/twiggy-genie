@@ -91,5 +91,6 @@ export const searchQuery = menuQuery.safeExtend({
   ...location,
   restaurant: text.optional(),
 });
-export type Search = z.infer<typeof searchQuery>;
+// A saved budget ranks and labels results. It is never accepted from a caller.
+export type Search = z.infer<typeof searchQuery> & { budget?: number };
 export type Listing = z.infer<typeof restaurantQuery>;

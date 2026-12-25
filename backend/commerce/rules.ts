@@ -57,6 +57,17 @@ export function subtotal(items: Pick<Line, "unitPrice" | "quantity">[]) {
   }
   return total;
 }
+// The saved budget is a default preference. Going over it needs a warning and one
+// extra approval. Limits stated in chat are hard and are checked separately.
+export function budgetWarning(total: number, budget: number | null) {
+  return budget !== null && total > budget
+    ? "Total is ₹" +
+        (total - budget) +
+        " over your saved budget of ₹" +
+        budget +
+        "."
+    : undefined;
+}
 export function quote(
   lines: Line[],
   p: Preferences,
@@ -98,11 +109,12 @@ export function quote(
       );
   }
   const total = subtotal(lines);
-  if (
-    total > (f.maxTotal ?? Infinity) ||
-    (p.budget !== null && total > p.budget)
-  )
-    throw new CommerceError(422, "Subtotal exceeds your budget.");
+  if (total > (f.maxTotal ?? Infinity))
+    throw new CommerceError(
+      422,
+      "Subtotal exceeds the ₹" + f.maxTotal + " limit set in chat.",
+    );
+  const overBudget = budgetWarning(total, p.budget);
   const km = point ? distanceKm(r.lat, r.lng, point.lat, point.lng) : null;
   const eta = estimate(
     km,
@@ -121,6 +133,7 @@ export function quote(
     "Allergens reflect catalogue labels only. Cross-contact is unknown.",
     "Total is the item subtotal only. No taxes or fees are simulated.",
   ];
+  if (overBudget) warnings.unshift(overBudget);
   if (!p.diet) warnings.push("No dietary preference specified.");
   if (p.exclusions === null) warnings.push("Allergy information not provided.");
   if (!point) warnings.push("No coordinates provided. ETA unknown.");
@@ -158,7 +171,8 @@ export function quote(
     preferences: p,
     warnings,
     confirmationRequired: true,
-    extraRequired: total > 2000,
+    overBudget: !!overBudget,
+    extraRequired: total > 2000 || !!overBudget,
   };
 }
 export function statusAt(

@@ -19,6 +19,12 @@ export function conflicts(review: Review, limits: Limits) {
     )
   );
 }
+function extraReason(r: Review) {
+  if (!r.overBudget) return "Above ₹2,000";
+  return r.total > 2000
+    ? "Above ₹2,000 and over your saved budget"
+    : "Over your saved budget";
+}
 export function affirmative(message: string) {
   return /^(?:yes(?:,? (?:place the order|i confirm))?|confirm the order|go ahead|place it|haan,? order confirm karo)[.!]?$/i.test(
     message.trim().replace(/[ \t]+/g, " "),
@@ -105,7 +111,7 @@ export function useCheckout(
               })
             : await api<Review>("checkout/confirm-high", {
                 ...proof(active),
-                approveAbove2000: true,
+                approveExtra: true,
               });
         if (!sameSession()) return "";
         setReview(active);
@@ -113,7 +119,9 @@ export function useCheckout(
           return (
             "Your order totals ₹" +
             active.total +
-            ". It exceeds ₹2,000. Please confirm again in a separate message."
+            ". " +
+            extraReason(active) +
+            ". Please confirm again in a separate message."
           );
         if (!conversation) return "";
       }
@@ -288,13 +296,13 @@ export function Checkout({
                 ))}
               </ul>
               {current.extraRequired && (
-                <p>Above ₹2,000 · Two confirmations required</p>
+                <p>{extraReason(current)} · Two confirmations required</p>
               )}
               <strong role="status">
                 {step === "REVIEW"
                   ? "Check items and prices"
                   : step === "EXTRA"
-                    ? "Confirm the high total separately"
+                    ? "Confirm the total separately"
                     : "Approved · Ready to place"}
               </strong>
               <small>
@@ -303,6 +311,12 @@ export function Checkout({
               </small>
             </div>
           )}
+          {!current &&
+            cart.warnings?.map((w) => (
+              <p key={w} className="hint">
+                {w} Checkout will ask for one extra approval.
+              </p>
+            ))}
           {!current && (
             <button
               className="link"
@@ -355,7 +369,9 @@ export function Checkout({
               : step === "REVIEW"
                 ? "Confirm items · ₹" + total
                 : step === "EXTRA"
-                  ? "Confirm above ₹2,000 · ₹" + total
+                  ? (total > 2000
+                      ? "Confirm above ₹2,000 · ₹"
+                      : "Confirm over budget · ₹") + total
                   : retry
                     ? "Retry same placement"
                     : "Place order · ₹" + total}

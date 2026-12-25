@@ -28,6 +28,7 @@ export const cart = z.object({
   version: z.number(),
   restaurantId: z.string().nullish(),
   subtotal: z.number(),
+  warnings: z.array(z.string()).default([]),
   items: z.array(
     z.object({
       spice_level: z.number().optional(),
@@ -113,10 +114,7 @@ export async function cartEdit(
       ? "Which cart item? Use the dish ID from your cart."
       : "Which item? Use a dish ID from " +
           (adding ? "your latest results." : "your cart.");
-  const budget = Math.min(
-    state.filters.maxTotal ?? Infinity,
-    saved.budget ?? Infinity,
-  );
+  const budget = state.filters.maxTotal ?? Infinity;
   const result = (value: unknown) => {
     const view = cart.parse(value);
     state.picks = [];
@@ -124,8 +122,7 @@ export async function cartEdit(
       "Cart updated. " +
       view.items.map((i) => i.name + " × " + i.quantity).join(", ") +
       " · Subtotal ₹" +
-      view.subtotal +
-      "."
+      [view.subtotal + ".", ...view.warnings].join(" ")
     );
   };
   if (swap && item) {
@@ -158,7 +155,7 @@ export async function cartEdit(
         limit: 20,
       }),
     );
-    const alt = menu.items.find(
+    const eligible = menu.items.filter(
       (p) =>
         p.restaurant.id === restaurantId &&
         p.restaurant.available &&
@@ -166,6 +163,12 @@ export async function cartEdit(
         (p.spice_level ?? 6) <= maxSpice &&
         !current.items.some((i) => i.dishId === p.id),
     );
+    // Prefer a swap that keeps the whole cart inside the saved budget.
+    const others = current.subtotal - item.quantity * item.unitPrice;
+    const alt =
+      eligible.find(
+        (p) => others + item.quantity * p.price <= (saved.budget ?? Infinity),
+      ) ?? eligible[0];
     if (!alt) return unchanged;
     return result(
       await call("update_cart", {
@@ -198,7 +201,9 @@ export async function cartEdit(
     ? current.subtotal + quantity * pick.price
     : current.subtotal + (quantity - item!.quantity) * item!.unitPrice;
   if (total > budget)
-    return "That exceeds your total budget. Try a smaller quantity.";
+    return (
+      "That exceeds the ₹" + budget + " limit you set. Try a smaller quantity."
+    );
   if (pick) {
     if (state.pickVersion !== priorVersion)
       return "Your recommendations are stale. Search again before adding.";

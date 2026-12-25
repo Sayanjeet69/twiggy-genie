@@ -420,7 +420,9 @@ export function Discover({
               const qty = cart.items.find((i) => i.dishId === row.id)?.quantity;
               const badges = row.explanation.filter(
                 (t) =>
-                  t.startsWith("Often ordered") || t.endsWith(" suggestion"),
+                  t.startsWith("Often ordered") ||
+                  t.endsWith(" suggestion") ||
+                  t.endsWith(" over your saved budget"),
               );
               return (
                 <article key={row.id}>

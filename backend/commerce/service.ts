@@ -9,7 +9,14 @@ import {
   type Command,
   type Preferences,
 } from "./input.js";
-import { location, quote, statusAt, subtotal, type Line } from "./rules.js";
+import {
+  budgetWarning,
+  location,
+  quote,
+  statusAt,
+  subtotal,
+  type Line,
+} from "./rules.js";
 import {
   bump,
   linesFor,
@@ -24,13 +31,24 @@ import type { Search } from "../catalogue/query.js";
 import { canTightenDiet, mergeSearch } from "../mcp/policy.js";
 import { restrictSearch, held, safetySchema, type Safety } from "./safety.js";
 
-// Different digest domains prevent a READY grant from crossing checkout audiences.
-const confirmationHash = (token: string, mcp: boolean) =>
-  digest(mcp ? "twiggy/mcp/checkout/v1:" + token : token);
+// Different digest domains stop a token from crossing audiences or stages.
+const domains = {
+  browser: "",
+  extra: "twiggy/checkout/extra/v1:",
+  mcp: "twiggy/mcp/checkout/v1:",
+};
+const confirmationHash = (token: string, domain: keyof typeof domains) =>
+  digest(domains[domain] + token);
+// The table only accepts a stored EXTRA stage above ₹2,000. A smaller over-budget
+// total waits as REVIEW, where the extra digest domain still marks its real stage.
+const extraStage = (total: number) => (total > 2000 ? "EXTRA" : "REVIEW");
 const stale = () =>
   new CommerceError(409, "Checkout changed or expired. Request a new preview.");
-function cartView(version: number, lines: Line[]) {
+function cartView(version: number, lines: Line[], budget: number | null) {
+  const total = subtotal(lines);
+  const warning = budgetWarning(total, budget);
   return {
+    warnings: warning ? [warning] : [],
     version,
     restaurantId: lines[0]?.restaurantId ?? null,
     items: lines.map(({ dishId, name, unitPrice, quantity, spice_level }) => ({
@@ -40,7 +58,7 @@ function cartView(version: number, lines: Line[]) {
       unitPrice,
       quantity,
     })),
-    subtotal: subtotal(lines),
+    subtotal: total,
     currency: "INR",
   };
 }
@@ -99,8 +117,8 @@ async function checkout(
   const suppliedHash = quoting
     ? undefined
     : c.action === "mcpPlace"
-      ? confirmationHash(c.confirmation_id, true)
-      : confirmationHash(c.token, false);
+      ? confirmationHash(c.confirmation_id, "mcp")
+      : confirmationHash(c.token, c.action === "extra" ? "extra" : "browser");
   const previous = quoting
     ? null
     : await tx.checkoutConfirmation.findFirst({
@@ -123,14 +141,14 @@ async function checkout(
       });
       return order(tx, userId, existing.id, false, now);
     }
-    const expected = {
-      confirm: "REVIEW",
-      extra: "EXTRA",
-      place: "READY",
-      mcpPlace: "READY",
+    const expected: string[] = {
+      confirm: ["REVIEW"],
+      extra: [extraStage(previous.total)],
+      place: ["READY"],
+      mcpPlace: ["REVIEW", "READY"],
     }[c.action];
     if (
-      previous.stage !== expected ||
+      !expected.includes(previous.stage) ||
       (c.action !== "mcpPlace" && previous.total !== c.total) ||
       previous.expiresAt <= now()
     )
@@ -178,6 +196,7 @@ async function checkout(
       warnings,
       confirmationRequired,
       extraRequired,
+      overBudget,
     } = preview;
     return {
       reference,
@@ -192,6 +211,7 @@ async function checkout(
       warnings,
       confirmationRequired,
       extraRequired,
+      overBudget,
     };
   };
   if (c.action === "inspect") return publicQuote();
@@ -202,12 +222,50 @@ async function checkout(
     (previous.snapshotHash !== snapshotHash || previous.expiresAt <= at)
   )
     throw stale();
-  if (c.action === "place" || c.action === "mcpPlace") {
-    if (c.action === "mcpPlace" && preview.extraRequired && !c.approveAbove2000)
-      throw new CommerceError(
+  // One decision covers both reasons. The older flag only names the ₹2,000 rule.
+  const approved =
+    (c.action === "extra" || c.action === "mcpPlace") &&
+    (c.approveExtra || (c.approveAbove2000 && total > 2000));
+  const reasons = [
+    preview.overBudget && "over the saved budget of ₹" + preferences.budget,
+    total > 2000 && "above ₹2,000",
+  ]
+    .filter(Boolean)
+    .join(" and ");
+  if (c.action === "extra" && !approved)
+    throw new CommerceError(
+      403,
+      "This order is " + reasons + ". Approve it with approveExtra.",
+    );
+  if (c.action === "mcpPlace" && preview.extraRequired) {
+    const asked = previous!.stage === "READY";
+    if (!asked) {
+      const moved = await tx.checkoutConfirmation.updateMany({
+        where: {
+          userId,
+          version,
+          tokenHash: suppliedHash,
+          stage: "REVIEW",
+          expiresAt: { gt: at },
+          snapshotHash,
+          total,
+        },
+        data: { stage: "READY" },
+      });
+      if (moved.count !== 1) throw stale();
+    }
+    // Returned, not thrown, so that the recorded request is committed.
+    if (!asked || !approved)
+      return new CommerceError(
         403,
-        "Confirm orders above INR 2000 with approveAbove2000 after review.",
+        "Nothing was placed. The total of ₹" +
+          total +
+          " is " +
+          reasons +
+          ". Show the user this total and ask for explicit approval. If they agree, call place_order again with the same confirmation_id and approveExtra: true. If they decline, do not call it again.",
       );
+  }
+  if (c.action === "place" || c.action === "mcpPlace") {
     const consumed = await tx.checkoutConfirmation.updateMany({
       where: {
         userId,
@@ -258,12 +316,24 @@ async function checkout(
         ? "EXTRA"
         : "READY";
   const data = {
-    tokenHash: confirmationHash(token, c.action === "mcpPreview"),
+    tokenHash: confirmationHash(
+      token,
+      c.action === "mcpPreview"
+        ? "mcp"
+        : stage === "EXTRA"
+          ? "extra"
+          : "browser",
+    ),
     snapshotHash,
     total,
     maxEta,
     expiresAt,
-    stage,
+    stage:
+      stage === "EXTRA"
+        ? extraStage(total)
+        : c.action === "mcpPreview" && preview.extraRequired
+          ? "REVIEW"
+          : stage,
   } as const;
   if (!previous)
     await tx.checkoutConfirmation.upsert({
@@ -414,7 +484,7 @@ export function commerce(run: Run, now = () => new Date(), speed = 15) {
       throw new CommerceError(401, "Authentication required.");
     const c = command.parse(input);
     const hash = digest(bearer);
-    return run(async (tx) => {
+    const result = await run(async (tx) => {
       const owner = await lockOwner(tx, hash, now, audience);
       const mcp = audience === "mcp";
       if (!mcp && (c.action === "mcpPreview" || c.action === "mcpPlace"))
@@ -492,7 +562,11 @@ export function commerce(run: Run, now = () => new Date(), speed = 15) {
       }
       if (c.action === "preferences") return { preferences, version };
       if (c.action === "cart")
-        return cartView(version, await linesFor(tx, userId));
+        return cartView(
+          version,
+          await linesFor(tx, userId),
+          preferences.budget,
+        );
       if (c.action === "track" || c.action === "cancel")
         return order(tx, userId, c.orderId, c.action === "cancel", now);
       if (
@@ -618,7 +692,7 @@ export function commerce(run: Run, now = () => new Date(), speed = 15) {
         )
           throw stale();
         quote(after, preferences, now(), speed, null, owner.safety.filters);
-        return cartView(await bump(tx, owner), after);
+        return cartView(await bump(tx, owner), after, preferences.budget);
       }
       if (c.action === "clear")
         await tx.cartItem.deleteMany({ where: { userId } });
@@ -658,8 +732,10 @@ export function commerce(run: Run, now = () => new Date(), speed = 15) {
       const lines = await linesFor(tx, userId);
       if (c.action === "add" || c.action === "update")
         quote(lines, preferences, now(), speed, null, owner.safety.filters);
-      return cartView(await bump(tx, owner), lines);
+      return cartView(await bump(tx, owner), lines, preferences.budget);
     });
+    if (result instanceof CommerceError) throw result;
+    return result;
   }
   return { ...identities(run, now), discovery, execute, mcpContext, beginTurn };
 }

@@ -422,6 +422,7 @@ export async function turn(
       .object({
         total: z.number(),
         extraRequired: z.boolean(),
+        overBudget: z.boolean().optional(),
         reference: z
           .string()
           .regex(/^quote_[a-f0-9]{64}$/)
@@ -436,6 +437,7 @@ export async function turn(
         "Quote ₹" +
           quote.total +
           ". " +
+          (quote.overBudget ? "Over your saved budget. " : "") +
           (quote.extraRequired ? "Two confirmations required. " : "") +
           "Nothing has been placed.",
       ),
@@ -473,7 +475,7 @@ export async function turn(
       [
         p.city ?? "No saved city",
         p.diet ?? "No saved diet",
-        p.budget ? "₹" + p.budget + " total" : "No saved budget",
+        p.budget ? "₹" + p.budget + " saved budget" : "No saved budget",
         p.exclusions?.length
           ? "Excluded " + p.exclusions.join(", ")
           : p.exclusions === null

@@ -60,10 +60,7 @@ export function mergeSearch(saved: Preferences, q: Search): Search {
     excludeAllergens: [
       ...new Set([...(saved.exclusions ?? []), ...q.excludeAllergens]),
     ],
-    maxTotal:
-      saved.budget === null
-        ? q.maxTotal
-        : Math.min(saved.budget, q.maxTotal ?? Infinity),
+    budget: saved.budget ?? undefined,
   };
 }
 export function displayPreferences(p: Preferences, version: number) {

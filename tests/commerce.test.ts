@@ -104,8 +104,12 @@ it("rejects overflow and non-positive or fractional prices", () => {
   expect(() =>
     subtotal([item, { unitPrice: 2147483647, quantity: 1 }]),
   ).toThrow();
-  expect(() => preview({}, { budget: 1999 })).toThrow(/budget/);
-  expect(preview({}, { budget: 2000 }).total).toBe(2000);
+  expect(preview({}, { budget: 1999 })).toMatchObject({
+    total: 2000,
+    overBudget: true,
+    extraRequired: true,
+  });
+  expect(preview({}, { budget: 2000 }).extraRequired).toBe(false);
 });
 it("requires available single restaurant and nonempty cart", () => {
   expect(() => quote([], profile, at, 15, null)).toThrow(/empty/);

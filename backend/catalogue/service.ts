@@ -74,7 +74,10 @@ function rank(d: Item, r: Venue, q: Search, minutes: number | null) {
       0,
       1 -
         d.price /
-          Math.min(q.maxPrice ?? 500, (q.maxTotal ?? Infinity) / q.quantity),
+          Math.min(
+            q.maxPrice ?? 500,
+            Math.min(q.maxTotal ?? Infinity, q.budget ?? Infinity) / q.quantity,
+          ),
     );
   const eta = minutes === null ? 0 : Math.max(0, 10 - minutes / 6);
   return Number(
@@ -155,6 +158,10 @@ export function catalogue(
           ];
           if (eta.minutes !== null)
             explanation.push("Simulated ETA " + eta.minutes + " min");
+          if (total > (q.budget ?? Infinity))
+            explanation.push(
+              "₹" + (total - q.budget!) + " over your saved budget",
+            );
           if (!venue.available) explanation.push("Unavailable for orders");
           const reasons =
             personalize && city ? contextReasons(d.name, hour, conditions) : [];
@@ -194,6 +201,8 @@ export function catalogue(
       })
       .sort(
         (a, b) =>
+          Number(a.total > (q.budget ?? Infinity)) -
+            Number(b.total > (q.budget ?? Infinity)) ||
           b.preference - a.preference ||
           b.context - a.context ||
           b.score - a.score ||

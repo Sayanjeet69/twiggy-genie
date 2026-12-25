@@ -127,6 +127,7 @@ const cartOutput = z.strictObject({
   restaurantId: restaurantId.nullable(),
   subtotal: z.int(),
   currency: z.literal("INR"),
+  warnings: z.array(z.string()),
   items: z.array(snapshotItem.extend({ spice_level: spice })),
 });
 const profileOutput = z.strictObject({
@@ -310,7 +311,7 @@ export function toolsFor(
   );
   tool(
     "search_dishes",
-    "Rank available dishes. Saved restrictions always apply. Prices in INR, maxEta in minutes requires coordinates. Supply both lat and lng or neither.",
+    "Rank available dishes. Saved diet and allergen restrictions always apply. Dishes over the saved budget rank last and are labelled. Use maxTotal for a limit the user states. Prices in INR, maxEta in minutes requires coordinates. Supply both lat and lng or neither.",
     z.strictObject({
       ...filters,
       city: city.optional(),
@@ -364,7 +365,7 @@ export function toolsFor(
   const line = z.strictObject({ version, dishId, quantity });
   tool(
     "add_to_cart",
-    "Add quantity to an original dish ID at the current cart version.",
+    "Add quantity to an original dish ID at the current cart version. Tell the user about returned warnings, such as going over their saved budget.",
     line,
     (args) => execute({ ...args, action: "add" }),
     true,
@@ -396,7 +397,7 @@ export function toolsFor(
   );
   tool(
     "preview_order",
-    "Review cart and issue a single-use confirmation_id for place_order. readOnly returns only a quote.",
+    "Review cart and issue a single-use confirmation_id for place_order. If extraRequired is true, the total is over the saved budget or above INR 2000 and place_order will ask for one extra approval. readOnly returns only a quote.",
     z.strictObject({
       version: version.optional(),
       maxEta,
@@ -436,14 +437,24 @@ export function toolsFor(
       warnings: z.array(z.string()),
       confirmationRequired: z.boolean(),
       extraRequired: z.boolean(),
+      overBudget: z.boolean(),
     }),
   );
   tool(
     "place_order",
-    "Submit a preview confirmation_id once. Above INR 2000 explicitly set approveAbove2000 after reviewing the total.",
+    "Place the order reviewed in preview_order. If extraRequired was true, the first call places nothing and asks you to get the user's explicit approval. Then call again with the same confirmation_id and approveExtra: true.",
     z.strictObject({
       confirmation_id: secret,
-      approveAbove2000: z.boolean().optional(),
+      approveExtra: z
+        .boolean()
+        .optional()
+        .describe(
+          "Set true only after the user approved the total following a refusal.",
+        ),
+      approveAbove2000: z
+        .boolean()
+        .optional()
+        .describe("Older name. Accepted only for totals above INR 2000."),
     }),
     (args) => execute({ action: "mcpPlace", ...args }),
     true,

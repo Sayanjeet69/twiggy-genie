@@ -627,10 +627,10 @@ describe("trusted input and contextual edits", () => {
       })
       .mockResolvedValueOnce(current);
     await turn(
-      memory(),
+      { ...memory(), filters: { maxTotal: 500 } },
       "Swap the paneer for something cheaper",
       plan,
-      { ...saved, budget: 500 },
+      saved,
       4,
       call,
     );
@@ -651,6 +651,35 @@ describe("trusted input and contextual edits", () => {
         replacement: { dishId: "D0003", price: 190, reason: "cheaper" },
       },
     ]);
+  });
+  it("prefers a swap inside the saved budget without requiring one", async () => {
+    for (const [budget, chosen] of [
+      [500, "D0004"],
+      [100, "D0003"],
+    ] as const) {
+      const call = vi
+        .fn<Call>()
+        .mockResolvedValueOnce(current)
+        .mockResolvedValueOnce({
+          items: [
+            { ...picks[1], id: "D0003", price: 250 },
+            { ...picks[1], id: "D0004", price: 190 },
+          ],
+          allergyNotice: "Labels",
+        })
+        .mockResolvedValueOnce(current);
+      await turn(
+        memory(),
+        "Swap the paneer for something cheaper",
+        plan,
+        { ...saved, budget },
+        4,
+        call,
+      );
+      expect(call.mock.calls[2][1]).toMatchObject({
+        replacement: { dishId: chosen },
+      });
+    }
   });
   it("checks the original selection and the new restrictions before a mixed edit", async () => {
     const call = vi
@@ -907,9 +936,7 @@ it.each(intents)(
         const original = source.dishes.find((d) => d.id === p.id)!;
         expect(p.price).toBe(original.price);
         expect(p.restaurant.city).toBe(profile.city);
-        expect(p.total).toBeLessThanOrEqual(
-          expected.max_total ?? profile.budget ?? Infinity,
-        );
+        expect(p.total).toBeLessThanOrEqual(expected.max_total ?? Infinity);
         if (profile.diet !== "nonveg") expect(original.veg_type).toBe("veg");
         if (profile.diet === "jain") expect(original.jain_friendly).toBe(true);
         if (expected.no_allergen)

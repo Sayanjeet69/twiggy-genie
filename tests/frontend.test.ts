@@ -291,3 +291,44 @@ it("falls back to manual tracking when live updates fail", async () => {
   await ui.see(() => ui.text().includes("ACCEPTED"));
   expect(ui.button("Cancel order")).toBeUndefined();
 });
+it.each([
+  [600, "Confirm over budget", "Over your saved budget"],
+  [2100, "Confirm above ₹2,000", "Above ₹2,000 and over your saved budget"],
+])(
+  "asks for one extra approval when ₹%s is over budget",
+  async (total, label, reason) => {
+    const w = world();
+    const warning = "Total is over your saved budget.";
+    Object.assign(w.review, {
+      total,
+      extraRequired: true,
+      overBudget: true,
+      warnings: [warning],
+    });
+    w.on["GET cart"] = () => ({
+      version: 1,
+      restaurantId: "R001",
+      items: [line],
+      subtotal: total,
+      warnings: [warning],
+    });
+    w.on["POST checkout/confirm"] = () => ({ ...w.review, stage: "EXTRA" });
+    w.on["POST checkout/confirm-high"] = () => ({
+      ...w.review,
+      stage: "READY",
+    });
+    const ui = await open(w);
+    expect(ui.text()).toContain(warning);
+    await ui.click("Review checkout");
+    await ui.see(() => ui.text().includes(reason));
+    await ui.click("Confirm items");
+    await ui.click(label, 2);
+    await ui.see(() => ui.button("Place order"));
+    expect(ui.sent("checkout/confirm-high")).toHaveLength(1);
+    expect(JSON.parse(ui.sent("checkout/confirm-high")[0].body)).toMatchObject({
+      approveExtra: true,
+      total,
+    });
+    expect(ui.sent("orders")).toHaveLength(0);
+  },
+);

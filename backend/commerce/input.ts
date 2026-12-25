@@ -122,6 +122,7 @@ export const command = z.discriminatedUnion("action", [
   z.strictObject({
     action: z.literal("mcpPlace"),
     confirmation_id: secret,
+    approveExtra: z.boolean().optional(),
     approveAbove2000: z.boolean().optional(),
   }),
   z.strictObject({ action: z.literal("inspect"), version, maxEta }),
@@ -130,11 +131,14 @@ export const command = z.discriminatedUnion("action", [
     ...approval,
     approve: z.literal(true),
   }),
-  z.strictObject({
-    action: z.literal("extra"),
-    ...approval,
-    approveAbove2000: z.literal(true),
-  }),
+  z
+    .strictObject({
+      action: z.literal("extra"),
+      ...approval,
+      approveExtra: z.literal(true).optional(),
+      approveAbove2000: z.literal(true).optional(),
+    })
+    .refine((c) => c.approveExtra || c.approveAbove2000),
   z.strictObject({ action: z.literal("place"), ...approval }),
   z.strictObject({ action: z.literal("track"), orderId }),
   z.strictObject({ action: z.literal("cancel"), orderId }),
