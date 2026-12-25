@@ -48,6 +48,15 @@ Three checks apply in addition to the dataset:
 
 **Tool calls** are Genie's own MCP calls. The driver's calls in step 6 are not counted. **Latency** is measured on the machine that runs the evaluation, from sending a message to the end of the reply. It excludes pacing waits and is not production latency. Percentiles use the nearest rank. **Tokens** come from the provider and include replaced attempts. **Cost** uses Groq's [list price](https://console.groq.com/docs/model/openai/gpt-oss-120b) on 25 December 2026, $0.33 per million input tokens and $0.71 per million output tokens, without cache discounts.
 
+## Baseline findings
+
+The run of 25 December 2026 is the baseline. The agent and the scoring rules did not change during it, and nothing has been tuned since.
+
+- **Intents 12, 19, 26, 33 and 40, "egg fried rice please" with an egg allergy.** Genie refuses and shows safe alternatives, but "add the first one" then answers that the recommendations are stale. In `backend/genie/turn.ts`, the restriction branch returns the alternatives before it records the cart version they belong to. This is a deterministic bug, not a model error. The dish choice needed no model. The follow-up question did use one, so these intents are listed under `rules` but have a model call.
+- **Intent 8, "chicken biryani for two" in Mumbai.** Genie suggested Mutton Biryani first, although 23 chicken biryanis fit. The reply suggests that the search was for biryani in general. The plan itself is not recorded. Intents 22 and 36 have the same text and also list other biryanis. They pass because a chicken biryani happened to rank first.
+
+The run was interrupted once, after 19 intents, when Windows briefly locked the progress file. The evaluation script now retries. It resumed without repeating an intent or a request. That change did not touch the agent or the scoring.
+
 ## Not measured
 
 - The dataset has no expectation for spice, delivery time, "light", "for two" or how good a suggestion is, so these are not scored.

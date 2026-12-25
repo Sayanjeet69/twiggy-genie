@@ -35,9 +35,25 @@ All 40 supplied intents run end to end through real chat, MCP and checkout on a 
 
 <!-- eval:start -->
 
-The genuine run has not been published yet.
+| Measure                      | Result                                                    |
+| ---------------------------- | --------------------------------------------------------- |
+| Run                          | 2026-12-25, `openai/gpt-oss-120b`, agent commit `cb8c966` |
+| Task success                 | **34 of 40** sample intents                               |
+| Original expectations met    | 40 of 40                                                  |
+| Failed intents               | 8, 12, 19, 26, 33, 40                                     |
+| Success by planner           | model 34/35, rules 0/5, fallback 0/0                      |
+| Constraint violations        | 0                                                         |
+| Average Genie tool calls     | 4.2 per intent                                            |
+| First reply, local p50 / p95 | 891 ms / 1474 ms                                          |
+| Model turns, local p50 / p95 | 996 ms / 1660 ms                                          |
+| All turns, local p50 / p95   | 198 ms / 1265 ms                                          |
+| Model calls                  | 68 (0 failed)                                             |
+| Tokens                       | 21879 in, 3848 out                                        |
+| Estimated cost               | $0.0100 in total, $0.00025 per intent                     |
 
 <!-- eval:end -->
+
+These are the first genuine results, kept as the baseline with the agent unchanged. "Original expectations met" counts only the dataset's own checks. Task success also requires a relevant first dish and a completed order. The six failures have two causes, described in [baseline findings](docs/evaluation.md#baseline-findings).
 
 ## Authenticated MCP
 
