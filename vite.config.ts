@@ -7,9 +7,12 @@ export default defineConfig(({ mode }) => ({
   plugins: [react(), tailwind()],
   server: {
     proxy: {
-      "^/api(?:/|$)":
-        "http://127.0.0.1:" +
-        (process.env.PORT ?? loadEnv(mode, ".", "PORT").PORT ?? 3000),
+      // Preserve the browser Host so the API can compare it with Origin on writes.
+      "^/api(?:/|$)": {
+        target: "http://127.0.0.1:" +
+          (process.env.PORT ?? loadEnv(mode, ".", "PORT").PORT ?? 3000),
+        changeOrigin: false,
+      },
     },
   },
   build: { outDir: "../dist/web", emptyOutDir: true },

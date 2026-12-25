@@ -1,3 +1,37 @@
+const paths = {
+  discover:
+    "M3 10h18M4 10v10h16V10M3 10l2-6h14l2 6M9 20v-6h6v6M9 4l-1 6m7-6 1 6",
+  genie:
+    "M10 3q0 8 8 9-8 1-8 9-1-8-8-9 7-1 8-9ZM19 2v6m-3-3h6m-3 11v5m-2.5-2.5h5",
+  orders: "M5 21V3l3 2 4-2 4 2 3-2v18l-3-2-4 2-4-2-3 2Zm4-12h6m-6 5h6",
+  cart: "M4 7h16l1 14H3L4 7Zm4 2V6a4 4 0 0 1 8 0v3",
+  mic: "M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0V5Zm-4 6a7 7 0 0 0 14 0m-7 7v4m-3 0h6",
+  pin: "M20 10Q20 15 12 22 4 15 4 10a8 8 0 0 1 16 0Zm-5 0a3 3 0 1 0-6 0 3 3 0 0 0 6 0Z",
+  user: "M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 21v-2a8 6 0 0 1 16 0v2",
+  search: "M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0Zm-2 5 6 6",
+  sound: "M3 9h4l5-5v16l-5-5H3Zm13 0q3 3 0 6m3-9q6 6 0 12",
+  send: "M12 20V4m-7 7 7-7 7 7",
+  arrow: "M4 12h16m-6-6 6 6-6 6",
+  filters:
+    "M3 7h3m4 0h11M3 17h11m4 0h3M10 7a2 2 0 1 1-4 0 2 2 0 0 1 4 0Zm8 10a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z",
+};
+export function Icon({ name }: { name: keyof typeof paths }) {
+  return (
+    <svg
+      width="19"
+      height="19"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d={paths[name]} />
+    </svg>
+  );
+}
 export function Bowl() {
   return (
     <svg aria-hidden="true" viewBox="0 0 260 183" fill="none" className="bowl">

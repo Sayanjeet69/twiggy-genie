@@ -348,7 +348,7 @@ export function commerce(run: Run, now = () => new Date(), speed = 15) {
       rows.filter((o) => statusAt(o.status, o.placedAt, at) === "DELIVERED"),
     );
   }
-  async function discovery(bearer: string, query: Search) {
+  async function discovery(bearer: string, query: Search, menu = false) {
     return run(async (tx) => {
       const owner = await lockOwner(tx, digest(bearer), now);
       if (held(owner.safety))
@@ -363,7 +363,7 @@ export function commerce(run: Run, now = () => new Date(), speed = 15) {
       return {
         q,
         memory:
-          q.q || q.restaurant || q.cuisine
+          menu || q.q || q.restaurant || q.cuisine
             ? undefined
             : await history(tx, owner.userId),
       };
@@ -457,6 +457,8 @@ export function commerce(run: Run, now = () => new Date(), speed = 15) {
       const { userId, version, preferences } = owner;
       if (c.action === "me")
         return {
+          // Restore active restrictions without exposing raw conversation or unresolved terms.
+          limits: { ...owner.safety.filters, blocked: held(owner.safety) },
           email: owner.email,
           displayName: owner.displayName,
           preferences,

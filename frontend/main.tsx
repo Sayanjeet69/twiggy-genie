@@ -9,11 +9,16 @@ import {
   type Cart,
   type Order,
   type Profile,
+  type ActiveLimits,
 } from "./api.js";
 import { credentialLike, type PickCard, type Limits } from "../shared/genie.js";
 import { Checkout, useCheckout, affirmative } from "./Checkout.js";
 import { Account } from "./Account.js";
-import { Bowl } from "./Art.js";
+import { Discover } from "./Discover.js";
+import { Receipt, Orders, terminal } from "./Orders.js";
+import { Restrictions } from "./Limits.js";
+import { useVoice,VoiceBar } from "./Voice.js";
+import { Bowl, Icon } from "./Art.js";
 
 type Turn = {
   message: string;
@@ -21,13 +26,23 @@ type Turn = {
   tools: string[];
   picks?: PickCard[];
   question: string;
+  spoken?: string;
+  failed?: boolean;
 };
 const ideas = [
   "Veg dosa in Bengaluru",
   "Jain lunch in Mumbai",
   "Spicy food under ₹300 in Delhi",
 ];
-function App() {
+const pages = ["Genie", "Discover", "Orders", "Cart"] as const;
+type Page = (typeof pages)[number];
+const icon = {
+  Genie: "genie",
+  Discover: "discover",
+  Orders: "orders",
+  Cart: "cart",
+} as const;
+function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
   const [cart, setCart] = useState<Cart>();
   const [restaurant, setRestaurant] = useState("");
   const [order, setOrder] = useState<Order>();
@@ -36,37 +51,76 @@ function App() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(true);
   const [stream, setStream] = useState<AbortController>();
-  const [limits, setLimits] = useState<Limits>({});
   const [profile, setProfile] = useState<Profile>();
+  const [limits, setLimits] = useState<ActiveLimits>({});
+  const [view, setView] = useState<Page>("Genie");
+  const [orders, setOrders] = useState<Order[]>();
+  const [trackingPaused, setTrackingPaused] = useState(false);
+  const [trackingRevision, setTrackingRevision] = useState(0);
+  const [notice, setNotice] = useState("");
+  const [dictated, setDictated] = useState(false);
+  const voice = useVoice((t) => {
+    setText(t);
+    setDictated(true);
+  });
   const dialog = useRef<HTMLDialogElement>(null);
   const bottom = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const running = useRef(false);
   const generation = revision;
+  const same = () => generation === revision;
+  const checkout = useCheckout(cart, limits, saveOrder, refresh, same);
+  const live = order && !terminal(order) ? order.id : undefined;
+  function expired() {
+    if (same()) switchUser(false, true);
+  }
   function run(work: () => Promise<void>) {
-    if (running.current || generation !== revision) return;
+    if (running.current || !same()) return;
     running.current = true;
+    voice.interrupt();
     // Discard any draft consent before a new review or stage can appear.
-    if (affirmative(text)) setText("");
+    if (affirmative(text)) {
+      setText("");
+      setDictated(false);
+    }
     setBusy(true);
     setError("");
+    setNotice("");
     work()
-      .catch((e) => {
+      .catch(async (e) => {
         if (
           e instanceof ApiError &&
           e.status === 401 &&
           !e.loginFailure &&
           cart
         ) {
-          switchUser(false);
+          expired();
           return;
+        }
+        if (
+          e instanceof ApiError &&
+          e.status === 409 &&
+          cart &&
+          !checkout.retry
+        ) {
+          checkout.clear();
+          try {
+            await refresh();
+          } catch (reason) {
+            if (reason instanceof ApiError && reason.status === 401) {
+              expired();
+              return;
+            }
+            setError("Your cart changed. Refresh it before continuing.");
+            return;
+          }
         }
         setError(
           e instanceof ApiError
             ? e.message
             : e instanceof Error && e.name === "AbortError"
               ? "Stopped. Check the cart before retrying."
-              : "Connection interrupted. Refresh the cart before retrying.",
+              : "Connection interrupted. Check the cart and orders before retrying.",
         );
       })
       .finally(() => {
@@ -76,52 +130,146 @@ function App() {
   }
   function init() {
     run(async () => {
-      setProfile(await start());
-      await refresh();
+      const next = await start();
+      if (!same()) return;
+      await refresh(next);
+      if (sessionExpired)
+        setNotice(
+          "Session changed or expired. Check your profile before ordering.",
+        );
+      await loadOrders(true);
     });
   }
   useEffect(init, []);
-  const live =
-    order && !["DELIVERED", "CANCELLED"].includes(order.status)
-      ? order.id
-      : undefined;
+  useEffect(() => () => stream?.abort(), [stream]);
   useEffect(() => {
     if (!live) return;
     const stop = new AbortController();
-    void watchOrder(live, stop.signal, (status) =>
-      setOrder((o) =>
-        o?.id === live && !["DELIVERED", "CANCELLED"].includes(o.status)
-          ? { ...o, status }
-          : o,
-      ),
-    ).catch((e) => {
+    setTrackingPaused(false);
+    void watchOrder(live, stop.signal, (status) => {
+      const update = (o: Order) =>
+        o.id === live && !terminal(o) ? { ...o, status } : o;
+      setOrder((o) => o && update(o));
+      setOrders((rows) => rows?.map(update));
+    }).catch((e) => {
       if (stop.signal.aborted) return;
-      if (e instanceof ApiError && e.status === 401) switchUser(false);
-      else setError("Live updates paused. Use Track order to refresh.");
+      if (e instanceof ApiError && e.status === 401) expired();
+      else setTrackingPaused(true);
     });
     return () => stop.abort();
-  }, [live]);
+  }, [live, trackingRevision]);
   useEffect(() => {
-    bottom.current?.scrollIntoView({ block: "nearest" });
-  }, [history]);
-  async function refresh() {
+    if (view === "Genie") bottom.current?.scrollIntoView({ block: "nearest" });
+  }, [history, view]);
+  useEffect(() => {
+    const resume = () => {
+      if (
+        document.hidden ||
+        !cart ||
+        dialog.current?.open ||
+        running.current ||
+        voice.recording
+      )
+        return;
+      run(async () => {
+        if (!checkout.retry) await refresh();
+        await loadOrders(true);
+        setTrackingRevision((n) => n + 1);
+      });
+    };
+    document.addEventListener("visibilitychange", resume);
+    return () => document.removeEventListener("visibilitychange", resume);
+  });
+  async function loadOrders(restore = false) {
+    const rows = (await api<{ orders: Order[] }>("orders")).orders;
+    setOrders(rows);
+    const prior = rows.find((o) => o.id === order?.id);
+    const active = rows.find((o) => !terminal(o));
+    setOrder(
+      restore && (!prior || terminal(prior))
+        ? (active ?? prior)
+        : (prior ?? active ?? rows[0]),
+    );
+  }
+  function saveOrder(o: Order) {
+    setOrder(o);
+    setOrders((rows) =>
+      [o, ...(rows ?? []).filter((r) => r.id !== o.id)].slice(0, 50),
+    );
+    setTrackingPaused(false);
+  }
+  function updateOrder(cancel: boolean) {
+    if (!order) return;
+    run(async () => {
+      const path = "orders/" + order.id;
+      try {
+        const next = await api<Order>(
+          path + (cancel ? "/cancel" : ""),
+          cancel ? {} : undefined,
+        );
+        const merged = { ...order, ...next };
+        setOrder(merged);
+        setOrders((rows) => rows?.map((o) => (o.id === order.id ? merged : o)));
+        setTrackingRevision((n) => n + 1);
+      } catch (e) {
+        if (cancel && e instanceof ApiError && e.status === 409)
+          await loadOrders();
+        throw e;
+      }
+    });
+  }
+  function sync(next: Profile) {
+    setProfile(next);
+    setLimits(next.limits);
+  }
+  async function refresh(loaded?: Profile) {
+    if (!same()) return;
     const data = await api<Cart>("cart");
+    if (!same()) return;
+    const latest =
+      loaded ??
+      (profile?.version === data.version
+        ? profile
+        : await api<Profile>("auth/me"));
+    sync(latest);
     setCart(data);
-    setRestaurant(data.restaurantId ?? "");
-    if (data.restaurantId) {
-      const info = await api<{ restaurant: { name: string; city: string } }>(
-        "restaurants/" + data.restaurantId + "/menu?limit=1",
-      );
-      setRestaurant(info.restaurant.name + " · " + info.restaurant.city);
+    if (data.restaurantId !== cart?.restaurantId || !restaurant) {
+      setRestaurant(data.restaurantId ?? "");
+      if (data.restaurantId) {
+        const info = await api<{ restaurant: { name: string; city: string } }>(
+          "restaurants/" + data.restaurantId + "/menu?limit=1",
+        );
+        setRestaurant(info.restaurant.name + " · " + info.restaurant.city);
+      }
     }
   }
-  const checkout = useCheckout(
-    cart,
-    limits,
-    setOrder,
-    refresh,
-    () => generation === revision,
-  );
+  function navigate(next: Page) {
+    voice.interrupt();
+    setView(next);
+    setNotice("");
+    if (next === "Orders" && cart) run(() => loadOrders());
+    if (next === "Cart") {
+      window.requestAnimationFrame(() => document.getElementById("cart")?.focus());
+    }
+  }
+  function account() {
+    run(async () => {
+      const next = await api<Profile>("auth/me");
+      if (next.version !== cart?.version && !checkout.retry)
+        await refresh(next);
+      else sync(next);
+      if (same()) dialog.current?.showModal();
+    });
+  }
+  function add(dishId: string) {
+    if (!cart || checkout.retry) return;
+    run(async () => {
+      checkout.clear();
+      await api("cart/items", { version: cart.version, dishId, quantity: 1 });
+      await refresh();
+      setNotice("Added to cart.");
+    });
+  }
   function send(message: string, typed = false) {
     if (
       !cart ||
@@ -131,7 +279,16 @@ function App() {
       !message.trim()
     )
       return;
-    if (credentialLike.test(message)) {
+    if (typed && dictated && affirmative(message)) {
+      setError(
+        "Voice drafts cannot approve checkout. Use the cart buttons or clear the draft and type your reply.",
+      );
+      return;
+    }
+    if (
+      credentialLike.test(message) ||
+      /\b(?:password|api[_ -]?key|access[_ -]?token)\s*[:=]/i.test(message)
+    ) {
       setError("Remove credentials or long identifiers before sending.");
       return;
     }
@@ -142,6 +299,7 @@ function App() {
     }
     render();
     setText("");
+    setDictated(false);
     if (typed && affirmative(message)) {
       run(async () => {
         try {
@@ -199,6 +357,19 @@ function App() {
             if (event.type === "answer") {
               item.answer = event.text;
               item.picks = event.picks;
+              // Speak only the server's verified answer, never streamed model prose.
+              if (!event.quote)
+                item.spoken = [
+                  event.text,
+                  ...(event.picks ?? []).map(
+                    (p) =>
+                      p.name +
+                      ", " +
+                      p.total +
+                      " rupees. Listed allergens: " +
+                      (p.allergens.join(", ") || "none"),
+                  ),
+                ].join(". ");
               setLimits(event.limits);
               policy = event.limits;
               quote = event.quote;
@@ -209,6 +380,7 @@ function App() {
               item.question = "";
             if (event.type === "error") {
               quote = undefined;
+              item.failed = true;
               item.answer += " " + event.text;
             }
             render();
@@ -219,6 +391,7 @@ function App() {
           render();
         }
       } catch (e) {
+        item.failed = true;
         item.answer ||= "Reply unavailable.";
         render();
         throw e;
@@ -226,200 +399,329 @@ function App() {
         setStream(undefined);
         // Even a clarification can change safety constraints and invalidate checkout.
         await refresh();
-        if (tracked) setOrder(await api<Order>("orders/" + tracked));
+        if (tracked && same()) setOrder(await api<Order>("orders/" + tracked));
         input.current?.focus();
       }
     });
   }
   const count = cart?.items.reduce((n, i) => n + i.quantity, 0) ?? 0;
+  const receipt = order ? (
+    <Receipt
+      order={order}
+      busy={busy}
+      paused={trackingPaused}
+      update={updateOrder}
+    />
+  ) : null;
+  const place = profile?.preferences.city ?? limits.city;
+  const label =
+    profile?.displayName ||
+    (profile?.email ? "My account" : "Sign in / Profile");
+  const suggestions = place
+    ? [
+        "Veg dosa in " + place,
+        "Something spicy under ₹300",
+        "Find a quick lunch",
+      ]
+    : ideas;
+  const ready = !!cart && !!profile;
+  const pane = view === "Cart" ? "Genie" : view;
   return (
     <>
       <header>
         <div className="bar">
           <div className="brand">
-            <span aria-hidden="true">✦</span> Twiggy <em>Genie</em>
+            <span aria-hidden="true">✦</span>Twiggy <em>Genie</em>
           </div>
+          <nav aria-label="Main">
+            {pages.map((p) => (
+              <button
+                key={p}
+                className={"nav" + p}
+                aria-current={view === p ? "page" : undefined}
+                disabled={!ready || !!stream || (busy && p === "Orders")}
+                onClick={() => navigate(p)}
+              >
+                <Icon name={icon[p]} />
+                {p}
+                {p === "Cart" && <b>{count}</b>}
+              </button>
+            ))}
+          </nav>
           <button
             className="location"
-            disabled={busy || !cart}
-            onClick={() =>
-              run(async () => {
-                setProfile(await api<Profile>("auth/me"));
-                dialog.current?.showModal();
-              })
-            }
+            disabled={busy || !ready}
+            onClick={account}
           >
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 24 24"
-              width="18"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-            >
-              <path d="M20 10q0 5-8 12-8-7-8-12a8 8 0 0 1 16 0" />
-              <circle cx="12" cy="10" r="3" />
-            </svg>
-            {profile?.displayName ||
-              (profile?.email ? "My account" : "Sign in / Profile")}{" "}
-            {profile?.preferences.city} ⌄
+            <Icon name={place ? "pin" : "user"} />
+            <span>
+              {label}
+              {place && <small>{place}</small>}
+            </span>
+            <span aria-hidden="true">⌄</span>
           </button>
-          <a className="mobile" href="#cart">
-            Cart ({count})
-          </a>
         </div>
       </header>
-      <main>
-        <section className="chat" aria-label="Genie assistant">
-          {!history.length ? (
-            <div className="intro">
-              <Bowl />
-              <small>
-                {profile?.email ??
-                  "Guest session. Register to keep your profile."}
-              </small>
-              <h1>
-                What are you <em>craving?</em>
-              </h1>
-              <p>
-                Tell me your city, tastes and budget.
-                <br />
-                I’ll find dishes that fit.
-              </p>
-              <div className="ideas">
-                {ideas.map((i) => (
-                  <button
-                    disabled={busy || !cart}
-                    key={i}
-                    onClick={() => send(i)}
-                  >
-                    {i}
-                  </button>
-                ))}
-              </div>
-            </div>
-          ) : (
-            <div className="messages" role="log" aria-label="Conversation">
-              {history.map((t, i) => (
-                <article key={i}>
-                  <p className="mine">{t.message}</p>
-                  <div className="eyebrow">✦ Genie</div>
-                  {t.tools.length > 0 && (
-                    <small className="tools">{t.tools.join(" · ")}</small>
-                  )}
-                  <p>{t.answer || (busy ? "Checking…" : "")}</p>
-                  {t.picks?.map((p) => (
-                    <div className="pick" key={p.id}>
-                      <div className="split">
-                        <strong>{p.name}</strong>
-                        <b>₹{p.total}</b>
-                      </div>
-                      <small>
-                        {p.restaurant.name} · {p.id} · ₹{p.price} each
-                      </small>
-                      <div className="split">
-                        <div>
-                          <p>{p.explanation.join(" · ")}</p>
-                          <small>
-                            Allergens ·{" "}
-                            {p.allergens.join(", ") || "None listed"}
-                          </small>
-                        </div>
-                        {i === history.length - 1 && (
-                          <button
-                            disabled={busy}
-                            onClick={() =>
-                              send("Add " + p.quantity + " " + p.id)
-                            }
-                          >
-                            + Add {p.quantity}
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                  <p>{t.question}</p>
-                </article>
-              ))}
-              <div ref={bottom} />
-            </div>
-          )}
-          {order && (
-            <small role="status">
-              Order {order.id} · {order.status.replaceAll("_", " ")}
-            </small>
-          )}
-          <form
-            className="composer"
-            onSubmit={(e) => {
-              e.preventDefault();
-              send(text, true);
-            }}
-          >
-            <input
-              ref={input}
-              disabled={busy}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && e.repeat) e.preventDefault();
-              }}
-              value={text}
-              onInput={(e) => setText(e.currentTarget.value)}
-              placeholder="Ask Genie for a dish or update your cart…"
-              maxLength={600}
-              aria-label="Message Genie"
-              autoComplete="off"
-            />
-            {stream ? (
-              <button type="button" key="stop" onClick={() => stream.abort()}>
-                Stop
-              </button>
-            ) : (
-              <button
-                key="send"
-                disabled={busy || !cart || !text.trim()}
-                aria-label="Send message"
-              >
-                ↑
-              </button>
-            )}
-          </form>
-          <small className="note">
-            {!cart && busy
-              ? "Starting a private session…"
-              : "Verify allergens with the restaurant."}
-          </small>
-        </section>
-        {cart ? (
-          <Checkout
-            cart={cart}
-            restaurant={restaurant}
-            order={order}
-            saveOrder={setOrder}
-            refresh={refresh}
-            run={run}
-            busy={busy}
-            controller={checkout}
-          />
-        ) : (
-          !busy && (
-            <button className="primary" onClick={init}>
-              Retry connection
-            </button>
-          )
-        )}
-      </main>
       {error && (
-        <div role="alert">
+        <div className="banner" role="alert">
           {error}
           <button onClick={() => setError("")} aria-label="Dismiss">
             ×
           </button>
         </div>
       )}
-      <dialog ref={dialog} aria-label="Account and delivery">
-        <button className="link" onClick={() => dialog.current?.close()}>
-          Close
-        </button>
+      {notice && (
+        <div className="banner success" role="status">
+          {notice}
+          {notice === "Added to cart." && (
+            <button className="link" onClick={() => navigate("Cart")}>
+              View cart
+            </button>
+          )}
+          <button onClick={() => setNotice("")} aria-label="Dismiss">
+            ×
+          </button>
+        </div>
+      )}
+      {!ready ? (
+        <main className="startup">
+          <section>
+            <Bowl />
+            <h1>{busy ? "Starting your session…" : "Couldn’t start Twiggy"}</h1>
+            {!busy && (
+              <>
+                <p>Check your connection and that the API is running.</p>
+                <button className="primary" onClick={init}>
+                  Retry connection
+                </button>
+              </>
+            )}
+          </section>
+        </main>
+      ) : (
+        <main data-view={view}>
+          <div className="workspace">
+            <Restrictions profile={profile} limits={limits} />
+            {pane === "Discover" ? (
+              <Discover
+                key={JSON.stringify([profile.preferences, limits])}
+                profile={profile}
+                cart={cart}
+                busy={busy}
+                locked={checkout.retry}
+                onAdd={add}
+                onExpired={expired}
+                openCart={() => navigate("Cart")}
+                openProfile={account}
+              />
+            ) : pane === "Orders" ? (
+              <Orders
+                recent={orders}
+                selected={order}
+                details={receipt}
+                busy={busy}
+                refresh={() => run(() => loadOrders())}
+                select={setOrder}
+              />
+            ) : (
+              <section className="chat" aria-label="Genie assistant">
+                {!history.length ? (
+                  <div className="welcome">
+                    <div className="intro">
+                      <Bowl />
+                      <h1>
+                        What are you <em>craving?</em>
+                      </h1>
+                      <p>
+                        Tell me {place ? "your tastes" : "your city, tastes"}{" "}
+                        and budget. I’ll find dishes that fit.
+                      </p>
+                      <div className="ideas">
+                        {suggestions.map((i) => (
+                          <button
+                            disabled={busy || voice.recording}
+                            key={i}
+                            onClick={() => send(i)}
+                          >
+                            {i}
+                          </button>
+                        ))}
+                      </div>
+                      <small>
+                        {profile.email ??
+                          "Guest session. Register to keep your profile."}
+                      </small>
+                    </div>
+                  </div>
+                ) : (
+                  <div
+                    className="messages"
+                    role="log"
+                    aria-label="Conversation"
+                  >
+                    {history.map((t, i) => (
+                      <article key={i}>
+                        <p className="mine">{t.message}</p>
+                        <div className="eyebrow">✦ Genie</div>
+                        {t.tools.length > 0 && (
+                          <small className="tools">{t.tools.join(" · ")}</small>
+                        )}
+                        <p className={t.failed ? "closed" : ""}>
+                          {t.answer || (busy ? "Checking…" : "")}
+                        </p>
+                        {t.picks?.map((p) => (
+                          <div className="pick" key={p.id}>
+                            <div className="split">
+                              <strong>{p.name}</strong>
+                              <b>₹{p.total}</b>
+                            </div>
+                            <small>
+                              {p.restaurant.name} · {p.id} · ₹{p.price} each
+                            </small>
+                            <div className="split">
+                              <div>
+                                <p>{p.explanation.join(" · ")}</p>
+                                <small>
+                                  Allergens ·{" "}
+                                  {p.allergens.join(", ") || "None listed"}
+                                </small>
+                              </div>
+                              {i === history.length - 1 && (
+                                <button
+                                  disabled={busy}
+                                  onClick={() =>
+                                    send("Add " + p.quantity + " " + p.id)
+                                  }
+                                >
+                                  + Add {p.quantity}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                        <p>{t.question}</p>
+                        {voice.canSpeak && t.spoken && !busy && (
+                          <button
+                            className="listen"
+                            disabled={voice.recording}
+                            onClick={() => voice.speak(t.spoken!)}
+                          >
+                            <Icon name="sound" /> Listen to response
+                          </button>
+                        )}
+                      </article>
+                    ))}
+                    <div ref={bottom} />
+                  </div>
+                )}
+                {order && (
+                  <button
+                    className="tracking"
+                    disabled={busy}
+                    onClick={() => navigate("Orders")}
+                  >
+                    <span role="status">
+                      Simulated order · {order.status.replaceAll("_", " ")}
+                      {trackingPaused &&
+                        !terminal(order) &&
+                        " · Updates paused"}
+                    </span>
+                    <Icon name="arrow" />
+                  </button>
+                )}
+                {checkout.current && (
+                  <button
+                    className="checkoutLink"
+                    onClick={() => navigate("Cart")}
+                  >
+                    {checkout.retry ? "Recover placement" : "Review cart"} · ₹
+                    {checkout.current.total} <Icon name="arrow" />
+                  </button>
+                )}
+                <div className="dock">
+                  <VoiceBar voice={voice} busy={busy} hasDraft={!!text} />
+                  {dictated && (
+                    <small role="status">
+                      Voice draft · Edit before sending. Use checkout buttons
+                      for approval.
+                    </small>
+                  )}
+                  <form
+                    className="composer"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (!voice.recording) send(text, true);
+                    }}
+                  >
+                    <input
+                      ref={input}
+                      disabled={busy || voice.recording}
+                      onKeyDown={(e) => {
+                        if (
+                          e.key === "Enter" &&
+                          (e.repeat || e.nativeEvent.isComposing)
+                        )
+                          e.preventDefault();
+                      }}
+                      value={text}
+                      onInput={(e) => {
+                        setText(e.currentTarget.value);
+                        if (!e.currentTarget.value) setDictated(false);
+                      }}
+                      placeholder="Ask Genie or update your cart…"
+                      maxLength={600}
+                      aria-label="Message Genie"
+                      autoComplete="off"
+                    />
+                    {stream ? (
+                      <button
+                        type="button"
+                        key="stop"
+                        onClick={() => stream.abort()}
+                      >
+                        Stop
+                      </button>
+                    ) : (
+                      <button
+                        key="send"
+                        disabled={busy || voice.recording || !text.trim()}
+                        aria-label="Send message"
+                      >
+                        <Icon name="send" />
+                      </button>
+                    )}
+                  </form>
+                  <small className="note">
+                    Verify allergens with the restaurant. Don’t share private
+                    details in chat.
+                  </small>
+                </div>
+              </section>
+            )}
+          </div>
+          <Checkout
+            cart={cart}
+            restaurant={restaurant}
+            receipt={pane === "Orders" ? null : receipt}
+            browse={() => navigate("Discover")}
+            refresh={refresh}
+            run={run}
+            busy={busy}
+            controller={checkout}
+          />
+        </main>
+      )}
+      <dialog
+        ref={dialog}
+        aria-label="Account and delivery"
+        onClose={() => setError("")}
+      >
+        <div className="split">
+          <span className="eyebrow">Account & delivery</span>
+          <button className="link" onClick={() => dialog.current?.close()}>
+            Close
+          </button>
+        </div>
         {error && <p role="alert">{error}</p>}
         {profile && cart && (
           <Account
@@ -429,13 +731,9 @@ function App() {
             run={run}
             switched={() => switchUser(true)}
             updated={async () => {
-              setProfile(await api<Profile>("auth/me"));
-              setLimits({});
-              await refresh();
-            }}
-            showOrder={(o) => {
-              setOrder(o);
-              dialog.current?.close();
+              if (!checkout.retry) checkout.clear();
+              await refresh(await api<Profile>("auth/me"));
+              setNotice("Account updated.");
             }}
           />
         )}
@@ -448,9 +746,9 @@ let revision = 0;
 const channel = window.BroadcastChannel
   ? new window.BroadcastChannel("twiggy-identity")
   : undefined;
-function switchUser(notify: boolean) {
+function switchUser(notify: boolean, expired = false) {
   if (notify) channel?.postMessage("changed");
-  root.render(<App key={++revision} />);
+  root.render(<App key={++revision} sessionExpired={expired} />);
 }
 if (channel) channel.onmessage = () => switchUser(false);
 window.addEventListener("pageshow", (e) => {

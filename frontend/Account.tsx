@@ -1,6 +1,13 @@
 import { useState } from "react";
-import { api, type Profile, type Address, type Order } from "./api.js";
-const cities = ["Bengaluru", "Mumbai", "Delhi", "Hyderabad", "Pune", "Chennai"];
+import { api, type Profile, type Address } from "./api.js";
+export const cities = [
+  "Bengaluru",
+  "Mumbai",
+  "Delhi",
+  "Hyderabad",
+  "Pune",
+  "Chennai",
+];
 function locationFields(
   location: Partial<Pick<Address, "lat" | "lng">> & { city?: string | null },
   required = false,
@@ -41,33 +48,21 @@ function point(data: FormData) {
     lng: data.get("lng") ? Number(data.get("lng")) : null,
   };
 }
-type Dish = {
-  id: string;
-  name: string;
-  price: number;
-  rating: number;
-  restaurant: { rating: number; name: string };
-  allergens: string[];
-};
 export function Account({
   profile,
   busy,
   run,
   switched,
   updated,
-  showOrder,
 }: {
   profile: Profile;
   busy: boolean;
   run: (f: () => Promise<void>) => void;
   switched: () => void;
   updated: () => Promise<void>;
-  showOrder: (o: Order) => void;
 }) {
   const { email, preferences: p, addresses, version } = profile;
   const [edit, setEdit] = useState<Address>();
-  const [orders, setOrders] = useState<Order[]>();
-  const [results, setResults] = useState<Dish[]>();
   const active = addresses.find((a) => a.active);
   function save(path: string, body: object = {}, method = "POST") {
     run(async () => {
@@ -78,6 +73,10 @@ export function Account({
   return (
     <fieldset disabled={busy} className="account">
       <h2>{email ?? "Guest"}</h2>
+      <small>
+        Saved settings apply to every order. Chat restrictions also apply and
+        persist separately.
+      </small>
       {!email && (
         <form
           onSubmit={(e) => {
@@ -140,7 +139,7 @@ export function Account({
         {email ? "Log out" : "End guest session"}
       </button>
       <details>
-        <summary>Profile and preferences</summary>
+        <summary>Saved profile and preferences</summary>
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -191,7 +190,15 @@ export function Account({
             <select name="diet" defaultValue={p.diet ?? ""}>
               <option value="">Unspecified</option>
               {["veg", "jain", "eggetarian", "nonveg"].map((d) => (
-                <option key={d}>{d}</option>
+                <option key={d}>
+                  {d === "nonveg"
+                    ? "All diets (non-veg allowed)"
+                    : d === "veg"
+                      ? "Vegetarian"
+                      : d === "jain"
+                        ? "Jain"
+                        : "Eggetarian"}
+                </option>
               ))}
             </select>
           </label>
@@ -245,6 +252,10 @@ export function Account({
       </details>
       <details>
         <summary>Delivery addresses ({addresses.length})</summary>
+        <small>
+          Save an address and select it for checkout. Enter both coordinates for
+          a simulated ETA.
+        </small>
         {!addresses.length && <p>No saved addresses.</p>}
         {addresses.map((a) => (
           <article key={a.id}>
@@ -341,76 +352,6 @@ export function Account({
             </button>
           )}
         </form>
-      </details>
-      <details>
-        <summary>Find dishes by rating</summary>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            const data = new FormData(e.currentTarget);
-            const query = new URLSearchParams();
-            for (const [k, v] of data) if (v) query.set(k, String(v));
-            run(async () => {
-              setResults(undefined);
-              setResults(
-                (await api<{ items: Dish[] }>("discover?" + query)).items,
-              );
-            });
-          }}
-        >
-          <label>
-            Dish
-            <input name="q" maxLength={100} />
-          </label>
-          {["Restaurant", "Dish"].map((k) => (
-            <label key={k}>
-              Minimum {k.toLowerCase()} rating
-              <input
-                type="number"
-                step=".01"
-                min="0"
-                max="5"
-                name={"min" + k + "Rating"}
-              />
-            </label>
-          ))}
-          <button className="primary">Search dishes</button>
-        </form>
-        {results?.length === 0 && <p>No matching dishes.</p>}
-        {results?.map((d) => (
-          <article key={d.id}>
-            {d.name} ({d.rating}/5) from {d.restaurant.name} (
-            {d.restaurant.rating}/5), INR {d.price}. Listed allergens:{" "}
-            {d.allergens.join(", ") || "None listed"}{" "}
-            <button
-              onClick={() => save("cart/items", { dishId: d.id, quantity: 1 })}
-            >
-              Add to cart
-            </button>
-          </article>
-        ))}
-      </details>
-      <details>
-        <summary>Order history</summary>
-        <button
-          onClick={() =>
-            run(async () =>
-              setOrders((await api<{ orders: Order[] }>("orders")).orders),
-            )
-          }
-        >
-          Load recent orders
-        </button>
-        {orders?.length === 0 && <p>No orders yet.</p>}
-        {orders?.map((o) => (
-          <article key={o.id}>
-            <button onClick={() => showOrder(o)}>
-              {o.status.replaceAll("_", " ")} - INR {o.total}
-            </button>{" "}
-            {o.items.map((i) => i.name).join(", ")} {o.delivery?.line}{" "}
-            {o.delivery?.city}
-          </article>
-        ))}
       </details>
     </fieldset>
   );

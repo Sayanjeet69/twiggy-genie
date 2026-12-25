@@ -1,4 +1,4 @@
-import type { ChatEvent } from "../shared/genie.js";
+import type { ChatEvent, Limits } from "../shared/genie.js";
 export type Line = {
   dishId: string;
   name: string;
@@ -32,6 +32,9 @@ export type Review = {
   maxEta: number | null;
 };
 export type Order = {
+  placedAt: string;
+  restaurantId: string;
+  etaMinutes: number | null;
   id: string;
   total: number;
   status: string;
@@ -66,7 +69,14 @@ export type Address = {
   lat: number | null;
   lng: number | null;
 };
+export type ActiveLimits = Limits & {
+  minSpice?: number;
+  maxSpice?: number;
+  minDishRating?: number;
+  minRestaurantRating?: number;
+};
 export type Profile = {
+  limits: ActiveLimits;
   email: string | null;
   displayName: string | null;
   preferences: Preferences;
@@ -95,9 +105,15 @@ async function send(
   });
   if (!res.ok) {
     const info = await res.json().catch(() => ({}));
+    const message =
+      res.status === 429
+        ? "Too many requests. Wait a minute before trying again."
+        : res.status === 503
+          ? "Service unavailable. Check your cart and orders before retrying."
+          : (info.error ?? "Request failed. Please retry.");
     throw new ApiError(
       res.status,
-      info.error ?? "Request failed. Please retry.",
+      message,
       path === "auth/login" &&
         (!context || res.headers.get("X-Twiggy-Context") === context),
     );
@@ -110,8 +126,9 @@ export async function api<T>(
   path: string,
   body?: object,
   method?: string,
+  signal?: AbortSignal,
 ): Promise<T> {
-  return (await send(path, body, method)).json();
+  return (await send(path, body, method, signal)).json();
 }
 export async function start() {
   context = undefined;

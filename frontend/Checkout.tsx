@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect, useRef, type ReactNode } from "react";
 import { api, ApiError, type Cart, type Order, type Review } from "./api.js";
 import { Bag } from "./Art.js";
 import type { Limits } from "../shared/genie.js";
@@ -60,9 +60,10 @@ export function useCheckout(
 ) {
   const [review, setReview] = useState<Review>();
   const [retry, setRetry] = useState(false);
-  const current = review?.version === cart?.version ? review : undefined;
+  const current =
+    retry || review?.version === cart?.version ? review : undefined;
   const blocked =
-    limits.blocked || !!(current && !retry && conflicts(current, limits));
+    !retry && (limits.blocked || !!(current && conflicts(current, limits)));
   function clear() {
     setReview(undefined);
     setRetry(false);
@@ -152,8 +153,8 @@ export function useCheckout(
 export function Checkout({
   cart,
   restaurant,
-  order,
-  saveOrder,
+  receipt,
+  browse,
   run,
   refresh,
   controller,
@@ -161,8 +162,8 @@ export function Checkout({
 }: {
   cart: Cart;
   restaurant: string;
-  order?: Order;
-  saveOrder: (order: Order) => void;
+  receipt: ReactNode;
+  browse: () => void;
   run: (job: () => Promise<void>) => void;
   refresh: () => Promise<void>;
   controller: ReturnType<typeof useCheckout>;
@@ -173,6 +174,10 @@ export function Checkout({
   const items = current?.items ?? cart.items;
   const step = current?.stage;
   const total = current?.total ?? cart.subtotal;
+  const panel = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (panel.current) panel.current.scrollTop = 0;
+  }, [step, cart.version, retry]);
   function change(id: string, quantity: number) {
     run(async () => {
       await api(
@@ -184,7 +189,7 @@ export function Checkout({
     });
   }
   return (
-    <aside id="cart" aria-label="Shopping cart">
+    <aside ref={panel} tabIndex={-1} id="cart" aria-label="Shopping cart">
       <div className="split">
         <h2>{current ? "Review checkout" : "Your cart"}</h2>
         <button
@@ -200,7 +205,7 @@ export function Checkout({
           Refresh
         </button>
       </div>
-      {items.length === 0 && !order && (
+      {items.length === 0 && !receipt && (
         <div className="empty">
           <Bag />
           <strong>Your bag is empty</strong>
@@ -209,6 +214,9 @@ export function Checkout({
             <br />
             to start your order.
           </p>
+          <button className="pill" onClick={browse}>
+            Browse restaurants
+          </button>
         </div>
       )}
       {items.length > 0 && (
@@ -295,11 +303,31 @@ export function Checkout({
               </small>
             </div>
           )}
+          {!current && (
+            <button
+              className="link"
+              disabled={busy}
+              onClick={() => {
+                if (window.confirm("Remove every dish from this cart?"))
+                  run(async () => {
+                    await api("cart", { version }, "DELETE");
+                    await refresh();
+                  });
+              }}
+            >
+              Clear cart
+            </button>
+          )}
           <div className="split total">
             <strong>{current ? "Total" : "Subtotal"}</strong>
             <strong>₹{total}</strong>
           </div>
-          {controller.held ? (
+          {retry ? (
+            <p className="hint">
+              Placement status unknown. Check Orders or retry this same
+              placement to recover it.
+            </p>
+          ) : controller.held ? (
             <p role="status">
               Checkout paused. Resolve the restriction in chat before
               continuing.
@@ -343,46 +371,7 @@ export function Checkout({
           )}
         </>
       )}
-      {order && (
-        <section className="receipt" aria-live="polite">
-          <span className="eyebrow">Latest order · ₹{order.total}</span>
-          <h3>{order.status.replaceAll("_", " ")}</h3>
-          <small>Order ID · {order.id}</small>
-          {order.items.map((i) => (
-            <p key={i.dishId}>
-              {i.quantity} × {i.name}
-            </p>
-          ))}
-          <div className="split">
-            <button
-              className="link"
-              disabled={busy}
-              onClick={() =>
-                run(async () =>
-                  saveOrder(await api<Order>("orders/" + order.id)),
-                )
-              }
-            >
-              Track order
-            </button>
-            {order.status === "PLACED" && (
-              <button
-                disabled={busy}
-                className="link"
-                onClick={() =>
-                  run(async () =>
-                    saveOrder(
-                      await api<Order>("orders/" + order.id + "/cancel", {}),
-                    ),
-                  )
-                }
-              >
-                Cancel order
-              </button>
-            )}
-          </div>
-        </section>
-      )}
+      {receipt}
       <footer>Simulated orders · No payment taken</footer>
     </aside>
   );

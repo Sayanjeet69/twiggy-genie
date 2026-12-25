@@ -6,7 +6,7 @@ import express, {
 } from "express";
 import { browserTag, digest } from "./auth.js";
 import { secret } from "./input.js";
-import { searchQuery } from "../catalogue/query.js";
+import { searchQuery, restaurantId } from "../catalogue/query.js";
 import type { Catalogue } from "../catalogue/service.js";
 import { z } from "zod";
 import type { Commerce } from "./service.js";
@@ -148,11 +148,18 @@ export function commerceRoutes(
   if (catalogue)
     router.get("/discover", protect, async (req, res) => {
       if (!res.locals.browser) throw new CommerceError(401, "Sign in first.");
+      const { menuId, ...filters } = req.query;
+      const id = restaurantId.optional().parse(menuId);
       const { q, memory } = await service.discovery(
         res.locals.browser,
-        searchQuery.parse(req.query),
+        searchQuery.parse(filters),
+        !!id,
       );
-      res.json(await catalogue.dishes(q, undefined, memory));
+      const result = await catalogue.dishes(q, id, memory);
+      if (!result) throw new CommerceError(404, "Restaurant not found.");
+      if (result.restaurant && q.city && result.restaurant.city !== q.city)
+        throw new CommerceError(422, "Menu outside your delivery city.");
+      res.json(result);
     });
   if (chat) router.post("/chat", protect, json, chat);
   router.post("/eval/token", protect, json, async (req, res) => {
