@@ -12,7 +12,9 @@ import {
   scriptNotice,
   unsupportedScript,
   type ChatEvent,
+  type Planner,
 } from "../../shared/genie.js";
+import { namedDish } from "./phrases.js";
 import { nextSafety, turn, type Call, type Memory } from "./turn.js";
 import type { Brain, Metric } from "./provider.js";
 
@@ -25,6 +27,8 @@ const body = z.strictObject({
     .refine((m) => !credentialLike.test(m)),
 });
 type Thread = { memory: Memory; busy: boolean; until: number };
+// Leaves time for the catalogue search after a slow model within one 45 s turn.
+const modelTimeout = 12000;
 const unavailable =
   "Genie is unavailable. Please retry or use the cart directly.";
 // The model can ask a follow-up, never assert facts about a transaction.
@@ -119,6 +123,8 @@ export function chat(shop: Commerce, brain?: Brain, origin?: string) {
     function emit(event: ChatEvent) {
       if (!res.destroyed) res.write(JSON.stringify(event) + "\n");
     }
+    let planner: Planner = "rules";
+    let fallback: string | undefined;
     let client: Awaited<ReturnType<typeof connect>> | undefined;
     let remaining = 3;
     let failure = unavailable;
@@ -183,13 +189,32 @@ export function chat(shop: Commerce, brain?: Brain, origin?: string) {
         memory,
         message,
         async () => {
-          const plan = await brain.plan(
-            JSON.stringify({ previous: memory.history, message: prompt }),
-            signal,
-            (e) => modelCalls.push(e),
-          );
-          signal.throwIfAborted();
-          return plan;
+          try {
+            const plan = await brain.plan(
+              JSON.stringify({ previous: memory.history, message: prompt }),
+              AbortSignal.any([signal, AbortSignal.timeout(modelTimeout)]),
+              (e) => modelCalls.push(e),
+            );
+            signal.throwIfAborted();
+            planner = "model";
+            return plan;
+          } catch (error) {
+            // A closed request or an expired turn is not a provider failure.
+            signal.throwIfAborted();
+            planner = "fallback";
+            fallback =
+              error instanceof Error && typeof error.cause === "string"
+                ? error.cause
+                : "invalid_or_failed";
+            // The model only ever names search terms. Restrictions, cart rules and
+            // approvals are deterministic and were applied before this point.
+            return {
+              action: "search_dishes",
+              dish: namedDish(message),
+              restaurant: "",
+              cuisine: "",
+            };
+          }
         },
         identity.preferences,
         identity.version,
@@ -199,46 +224,50 @@ export function chat(shop: Commerce, brain?: Brain, origin?: string) {
       emit(response);
       memory.history = [...memory.history, prompt.slice(0, 180)].slice(-2);
       // No names, descriptions, raw tool responses, IDs or credentials enter the second prompt.
-      if (response.picks?.length && tools.length) {
-        failure = "Follow-up unavailable. Check the verified details above.";
-        await question(
-          brain.respond(
-            JSON.stringify({
-              completed: tools,
-              matches: response.picks?.length,
-              hasOptions: !!response.picks?.length,
-              diet: memory.filters.diet,
-            }),
-            signal,
-            (e) => modelCalls.push(e),
-          ),
-          emit,
-        );
-      }
+      if (response.picks?.length && tools.length && !fallback)
+        try {
+          await question(
+            brain.respond(
+              JSON.stringify({
+                completed: tools,
+                matches: response.picks?.length,
+                hasOptions: !!response.picks?.length,
+                diet: memory.filters.diet,
+              }),
+              AbortSignal.any([signal, AbortSignal.timeout(modelTimeout)]),
+              (e) => modelCalls.push(e),
+            ),
+            emit,
+          );
+        } catch {
+          // The verified answer is already complete without the extra question.
+          signal.throwIfAborted();
+        }
     } catch {
       emit({
         type: "error",
         text: signal.aborted
           ? "Request interrupted. Check the cart or order before retrying."
-          : modelCalls.at(-1)?.status === "429"
-            ? "Model request limit reached. Check any displayed results and wait before retrying."
-            : failure,
+          : failure,
       });
     } finally {
       await client?.close().catch(() => {});
       thread.busy = false;
       thread.until = Date.now() + 30 * 60000;
       active--;
-      if (process.env.GENIE_METRICS === "1" && brain.identity)
+      // A fallback is always logged, so a bad key or used-up quota is noticed.
+      if (fallback || (process.env.GENIE_METRICS === "1" && brain.identity))
         console.log(
           JSON.stringify({
             ...brain.identity,
+            planner,
+            fallback,
             modelCalls,
             toolCalls,
             turnMs: Math.round(performance.now() - started),
           }),
         );
-      emit({ type: "done" });
+      emit({ type: "done", planner });
       res.end();
     }
   };

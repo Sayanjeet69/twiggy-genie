@@ -211,7 +211,7 @@ it("runs chat tools inside the process behind the proxy", async () => {
       name: "search_dishes",
       ok: true,
     });
-    expect(events.at(-1)).toEqual({ type: "done" });
+    expect(events.at(-1)).toEqual({ type: "done", planner: "model" });
     expect(response.headers["cache-control"]).toMatch(/no-transform/);
     expect(response.headers["x-accel-buffering"]).toBe("no");
   } finally {

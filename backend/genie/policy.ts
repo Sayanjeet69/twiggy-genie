@@ -2,6 +2,7 @@ import { preferenceFilter } from "../../shared/diet.js";
 import { centres, type Search } from "../catalogue/query.js";
 import { CommerceError, type Preferences } from "../commerce/input.js";
 import { deliveryCity, mergedDiet } from "../mcp/policy.js";
+import { withoutSmallTalk } from "./phrases.js";
 import type { Plan } from "./provider.js";
 
 export type Filters = Partial<Omit<Search, "page" | "limit" | "lat" | "lng">>;
@@ -40,6 +41,16 @@ const romanizedList = new RegExp(
 // Normalize only recognized user phrases. Approval stays in the browser.
 export function normalizeRequest(raw: string) {
   const text = raw.toLowerCase().trim().replace(/[.!]$/, "");
+  if (
+    /^(?:(?:abhi|aur|kuch|bas|ji),? )*(?:nahi|nahin|nhi)(?:,? (?:chahiye|chahie|abhi|thanks|shukriya|bhai|ji))*$/.test(
+      text,
+    )
+  )
+    return "no thanks";
+  if (
+    /^(?:mujhe )?(?:koi|kuch) allergy (?:nahi|nahin|nhi)(?: hai)?$/.test(text)
+  )
+    return "no allergies";
   const number: Record<string, string> = {
     ek: "1",
     do: "2",
@@ -173,7 +184,7 @@ function normalizeFood(text: string) {
 const exclusionStart =
   /\b(?:no|nothing|avoid|without|exclude|excluding|except|allerg(?:ic|y|ies) to|free of|(?:can't|cannot|don't|do not|never) (?:have|eat|want|include)|not)\s+/;
 export function mentionsRestriction(text: string) {
-  const normalized = normalizeFood(text);
+  const normalized = withoutSmallTalk(normalizeFood(text));
   return (
     exclusionStart.test(normalized) ||
     /₹|\b(veg|nonveg|jain|vegan|eggetarian|egg|allerg\w*|free|intoleran\w*|budget|below|under|within|at most|at least|minimum|maximum|up to|spicy|spice|mild|hot|minutes?|mins?|eta|sensitive to|ratings?|rated|stars?)\b/.test(
@@ -205,6 +216,13 @@ function correction(text: string) {
     .trim();
 }
 
+// An egg dish cannot be an egg-diet request from someone who excludes egg. It is
+// refused as a conflict, and the impossible diet is never stored.
+export const withoutEggDish = (text: string) =>
+  text.replace(
+    /(?<!\b(?:no|not|avoid|without|except|exclude|nothing|to)\s+)\begg (?:fried rice|curry|roll|biryani)s?\b/gi,
+    " ",
+  );
 function foodPolicy(
   text: string,
   excluded: Set<keyof typeof allergens>,
@@ -254,7 +272,7 @@ function foodPolicy(
     if (residue) unresolved(residue);
   }
   // A statement of permission or identity cannot relax a previous filter.
-  const input = normalizeFood(text.replace(/\n/g, ","))
+  const input = withoutSmallTalk(normalizeFood(text.replace(/\n/g, ",")))
     .replace(placePattern, " ")
     .replace(
       /(?:\b(?:under|within|below|at most|up to|budget(?: of)?|less than|max(?:imum)?|in|eta)\s*)?(?:₹|rs\.?)?\s*\d+\s*(?:rupees|minutes?|mins?|each|total|per (?:item|dish))?\b/g,
@@ -387,7 +405,12 @@ export function refine(
   ]);
   const unknown = new Set(unresolved);
   if (corrected) unknown.delete(corrected);
-  const food = foodPolicy(text, excluded, unknown, pending);
+  const food = foodPolicy(
+    excluded.has("egg") ? withoutEggDish(text) : text,
+    excluded,
+    unknown,
+    pending,
+  );
   const { diet } = food;
   let problem = food.problem;
   let question: DietQuestion | undefined;
@@ -577,9 +600,12 @@ export function refine(
     (excluded.has("egg") &&
       /\begg (?:fried|curry|roll|biryani)/.test(f.q ?? text)) ||
     (excluded.has("dairy") && /\bpaneer\b/.test(f.q ?? text));
-  if (conflicts)
-    problem =
-      "That dish conflicts with your exclusions. Ask for other options with the same safety filters.";
+  // Other choices are only offered when nothing else is wrong or unanswered.
+  const conflict = conflicts && !problem && !questions.size && !unknown.size;
+  if (conflicts) {
+    problem = "That dish conflicts with your exclusions.";
+    if (!f.city) problem += " Which city should I search for alternatives?";
+  }
   if (!problem && !f.city)
     problem =
       "Which city should I search? Bengaluru, Mumbai, Delhi, Hyderabad, Pune or Chennai?";
@@ -611,6 +637,7 @@ export function refine(
   return {
     filters: f,
     problem,
+    conflict: conflict && !!f.city,
     question,
     unresolved: [...unknown],
     limitQuestions: [...questions],

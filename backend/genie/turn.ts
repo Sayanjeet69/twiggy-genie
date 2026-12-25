@@ -3,11 +3,13 @@ import { held, type Safety } from "../commerce/safety.js";
 import { z } from "zod";
 import type { ChatEvent, PickCard } from "../../shared/genie.js";
 import type { Preferences } from "../commerce/input.js";
+import { isSmallTalk } from "./phrases.js";
 import {
   injection,
   mentionsRestriction,
   numeric,
   refine,
+  withoutEggDish,
   type DietQuestion,
   type LimitQuestion,
   type Filters,
@@ -92,6 +94,8 @@ export function nextSafety(
     if (!message.trim()) return state;
   }
   message = mixedEdit(message)?.restriction ?? message;
+  if ([saved.exclusions, state.filters.excludeAllergens].flat().includes("egg"))
+    message = withoutEggDish(message);
   const request =
     restrictionRequest(
       state,
@@ -171,15 +175,16 @@ function assess(
   plan: Plan,
   saved: Preferences,
 ) {
-  const { filters, problem, question, unresolved, limitQuestions } = refine(
-    state.filters,
-    message,
-    plan,
-    saved,
-    state.question,
-    state.unresolved,
-    state.limitQuestions,
-  );
+  const { filters, problem, conflict, question, unresolved, limitQuestions } =
+    refine(
+      state.filters,
+      message,
+      plan,
+      saved,
+      state.question,
+      state.unresolved,
+      state.limitQuestions,
+    );
   if (
     filters.restaurant !== state.filters.restaurant ||
     filters.city !== state.filters.city ||
@@ -193,7 +198,7 @@ function assess(
     limitQuestions,
     picks: [],
   });
-  return problem;
+  return { problem, conflict };
 }
 export type Call = (
   name: Plan["action"] | "get_menu",
@@ -233,6 +238,10 @@ export async function turn(
   if (injection.test(text))
     return reply(
       "I can help with food and orders, but cannot override restrictions or share credentials.",
+    );
+  if (isSmallTalk(text) && !held(state))
+    return reply(
+      "No problem, nothing has changed. Tell me a dish, cuisine or budget when you’re ready.",
     );
   const command =
     text === "make it less spicy" && !state.picks.length && version > 0
@@ -337,12 +346,9 @@ export async function turn(
   if (request) {
     // Capture safety state even if planning subsequently times out. No model
     // or tool is needed to report an unresolved catalogue restriction.
-    const problem = assess(
-      state,
-      request,
-      { action: "search_dishes", dish: "", restaurant: "", cuisine: "" },
-      saved,
-    );
+    const { problem, conflict } = assess(state, request, blank, saved);
+    if (conflict)
+      return alternatives(state, problem, saved, call, reply, 3, true);
     if (problem) return reply(problem);
     state.pickVersion = version;
     const plan = typeof proposal === "function" ? await proposal() : proposal;
@@ -507,8 +513,10 @@ async function discover(
   reply: (text: string) => Answer,
 ): Promise<Answer> {
   const text = numeric(message);
-  const problem = assess(state, message, plan, saved);
+  const { problem, conflict } = assess(state, message, plan, saved);
   const { filters } = state;
+  if (conflict)
+    return alternatives(state, problem, saved, call, reply, 3, true);
   if (problem) return reply(problem);
   if (
     plan.action === "clarify" &&
@@ -532,8 +540,13 @@ async function discover(
       }),
     );
     if (!list.total)
-      return reply(
-        "No open venue matches. Try another restaurant or ask for other options.",
+      return alternatives(
+        state,
+        "No open restaurant matches that name or cuisine.",
+        saved,
+        call,
+        reply,
+        2,
       );
     if (list.total !== 1 || !restaurant)
       return reply(
@@ -554,16 +567,27 @@ async function discover(
     (p) => p.restaurant.available && p.restaurant.city === city,
   );
   if (!state.picks.length)
-    return reply(
+    return alternatives(
+      state,
       "No open restaurant matches all filters" +
         (filters.maxEta
           ? " including the " + filters.maxEta + " minute ETA limit"
           : "") +
         (filters.maxTotal ? " within ₹" + filters.maxTotal : "") +
-        ". Try other options. I’ll keep your restrictions.",
+        ".",
+      saved,
+      call,
+      reply,
+      restaurantId && !menu ? 1 : 2,
     );
-  const context = [
-    city,
+  return {
+    ...reply(active(filters, saved) + ". " + data.allergyNotice),
+    picks: state.picks,
+  };
+}
+function active(filters: Filters, saved: Preferences) {
+  return [
+    filters.city,
     filters.diet,
     filters.maxEta != null
       ? "estimated within " +
@@ -583,5 +607,65 @@ async function discover(
   ]
     .filter(Boolean)
     .join(" · ");
-  return { ...reply(context + ". " + data.allergyNotice), picks: state.picks };
+}
+// Real choices for a request that cannot be met. Only the dish, cuisine and venue
+// wording is dropped. Diet, allergens, city, prices, ETA, spice and ratings stay.
+async function alternatives(
+  state: Memory,
+  reason: string,
+  saved: Preferences,
+  call: Call,
+  reply: (text: string) => Answer,
+  budget: number,
+  conflict = false,
+): Promise<Answer> {
+  const { q, cuisine, restaurant, ...limits } = state.filters;
+  const kind = q?.split(" ").at(-1);
+  const attempts: Filters[] = [];
+  if (conflict) {
+    if (cuisine) attempts.push({ ...limits, cuisine });
+  } else if (q && (cuisine || restaurant || state.menu))
+    attempts.push({ ...limits, q });
+  else if (q && kind !== q) attempts.push({ ...limits, q: kind });
+  attempts.push(limits);
+  const excluded = new Set<string>([
+    ...(saved.exclusions ?? []),
+    ...(limits.excludeAllergens ?? []),
+  ]);
+  for (const filters of attempts.slice(-budget)) {
+    let data;
+    try {
+      data = results.parse(
+        await call("search_dishes", { ...filters, limit: 3 }),
+      );
+    } catch {
+      // The refusal still stands when the extra search is unavailable.
+      return reply(reason + " I could not check for alternatives this time.");
+    }
+    const picks = data.items.filter(
+      (p) =>
+        p.restaurant.available &&
+        p.restaurant.city === limits.city &&
+        !p.allergens.some((a) => excluded.has(a)),
+    );
+    if (!picks.length) continue;
+    // Follow-ups such as "something cheaper" now compare with these choices.
+    state.filters = filters;
+    delete state.menu;
+    state.picks = picks;
+    return {
+      ...reply(
+        reason +
+          " These alternatives keep all your restrictions: " +
+          active(filters, saved) +
+          ". " +
+          data.allergyNotice,
+      ),
+      picks,
+    };
+  }
+  return reply(
+    reason +
+      " Nothing else fits your restrictions either, and I did not relax any. Which limit would you like to change?",
+  );
 }

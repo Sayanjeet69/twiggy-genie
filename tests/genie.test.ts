@@ -243,10 +243,14 @@ describe("compound restrictions", () => {
     expect(call).not.toHaveBeenCalled();
     await ask("Correction: I am not allergic to mustard.");
     expect(state.unresolved).toEqual([]);
-    expect(call).toHaveBeenCalledExactlyOnceWith(
-      "search_dishes",
-      expect.objectContaining({ excludeAllergens: ["peanut", "soy"] }),
-    );
+    // The empty result is followed by a search for alternatives with the same limits.
+    expect(call).toHaveBeenCalledTimes(2);
+    for (const n of [1, 2])
+      expect(call).toHaveBeenNthCalledWith(
+        n,
+        "search_dishes",
+        expect.objectContaining({ excludeAllergens: ["peanut", "soy"] }),
+      );
   });
   it.each([
     ["no peanuts or spicy food", 2],
@@ -993,10 +997,15 @@ it("rejects unauthorized, oversized, injected and credential-like messages", asy
 });
 it("sanitizes model and tool failures", async () => {
   const token = register("d".repeat(43), empty);
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  // A failed model never fails the turn or exposes its error text.
   expect((await chat(token, "offline"))[0]).toMatchObject({
-    type: "error",
-    text: expect.stringContaining("unavailable"),
+    type: "answer",
+    text: expect.stringContaining("Which city"),
   });
+  expect(JSON.stringify(log.mock.calls)).toContain("fallback");
+  expect(JSON.stringify(log.mock.calls)).not.toContain("private_marker");
+  log.mockRestore();
   const events = await chat(token, "Dosa in Pune under 99999999");
   expect(events[0]).toMatchObject({ type: "tool", ok: false });
   expect(events[1].type).toBe("error");
@@ -1069,7 +1078,7 @@ it("retains a selected menu for quantity follow-ups", async () => {
     .mockResolvedValue({ items: [], allergyNotice: "Labels only" });
   await turn(state, "R001 in Bengaluru", plan, empty, 0, call);
   await turn(state, "two portions", plan, empty, 0, call);
-  expect(call).toHaveBeenLastCalledWith(
+  expect(call).toHaveBeenCalledWith(
     "get_menu",
     expect.objectContaining({ restaurantId: "R001", quantity: 2 }),
   );

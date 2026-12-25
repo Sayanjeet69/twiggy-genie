@@ -1,11 +1,14 @@
 import type { RequestedDiet } from "./diet.js";
 export const credentialLike =
   /[A-Za-z0-9_-]{43}|bearer\s|sk-|postgres(ql)?:\/\//i;
-// Restrictions are only parsed in English and Romanized Hindi. Devanagari could
-// carry an allergy that would be silently missed, so it is refused outright.
-export const unsupportedScript = /\p{Script_Extensions=Devanagari}/u;
+// Restrictions are only parsed in English and Romanized Hindi. Any other script
+// could carry an allergy that would be silently missed, so it is refused outright.
+// Letters, marks and digits must be Latin or shared by all scripts. Mathematical
+// and full-width letters look Latin but the parser cannot read them either.
+export const unsupportedScript =
+  /(?![\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}])[\p{L}\p{M}\p{N}]|\p{Script_Extensions=Devanagari}|[\u{1D400}-\u{1D7FF}\uFF10-\uFF19\uFF21-\uFF3A\uFF41-\uFF5A]/u;
 export const scriptNotice =
-  "Devanagari text is not supported yet, so nothing was searched or changed. Please use English or Romanized Hindi, for example “moongfali nahi”.";
+  "This script is not supported yet, so nothing was searched or changed. Please use English or Romanized Hindi, for example “moongfali nahi”.";
 export type Limits = {
   blocked?: boolean;
   diet?: RequestedDiet;
@@ -37,4 +40,6 @@ export type ChatEvent =
       quote?: { reference: string; version: number };
     }
   | { type: "delta" | "error"; text: string }
-  | { type: "done" };
+  // Which planner handled the turn. Rules need no model. Fallback means it failed.
+  | { type: "done"; planner: Planner };
+export type Planner = "model" | "fallback" | "rules";

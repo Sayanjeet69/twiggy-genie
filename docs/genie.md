@@ -2,7 +2,7 @@
 
 ## Provider
 
-Use one server-side configuration in the API process or ignored `.env.local`. Never use a Vite-prefixed key. No provider means chat returns HTTP 503. There is no scripted substitute.
+Use one server-side configuration in the API process or ignored `.env.local`. Never use a Vite-prefixed key. No provider means chat returns HTTP 503. If a configured provider fails, the turn continues without it. See [When the model fails](#when-the-model-fails).
 
 - For Groq set `GENIE_PROVIDER=groq`, `GENIE_MODEL=openai/gpt-oss-120b` and a server-only `GROQ_API_KEY`. Leave `GENIE_LOCAL_URL` unset for hosted use. See [live evidence and quotas](08B.md).
 - For OpenAI Chat Completions set `GENIE_PROVIDER=openai` and `OPENAI_API_KEY`. The default model is `gpt-4.1-mini`. Set `GENIE_MODEL` to override it. A hosted provider receives the user's message and up to two abbreviated previous messages. Treat dietary requests as personal data. Never paste secrets.
@@ -25,7 +25,7 @@ Start `npm run dev:web` separately. Use the same environment setting for live te
 
 ## Conversation
 
-POST `/api/chat` with the browser cookie and X-Twiggy header or a trusted session bearer and JSON containing only `message` (1–600 trimmed characters, 8 KB request cap). The client reads newline-delimited JSON events. Tool events report names and success flags. Answer events contain verified facts, optional picks, active limits and an optional tracked order ID. Delta events stream the model's follow-up question. Error events omit internal details. Done ends a completed stream. A disconnect can interrupt the response after a write. Refresh before retrying a cart operation.
+POST `/api/chat` with the browser cookie and X-Twiggy header or a trusted session bearer and JSON containing only `message` (1–600 trimmed characters, 8 KB request cap). The client reads newline-delimited JSON events. Tool events report names and success flags. Answer events contain verified facts, optional picks, active limits and an optional tracked order ID. Delta events stream the model's follow-up question. Error events omit internal details. Done ends a completed stream and names the planner: `model`, `fallback` or `rules`. A disconnect can interrupt the response after a write. Refresh before retrying a cart operation.
 
 Explicit cart and checkout commands use deterministic routing. For discovery the Vercel AI SDK requests a structured plan. The policy validates literal search terms, carries constraints and asks for missing details. The official MCP client talks to the existing authenticated HTTP endpoint on the actual loopback port or the configured public origin. The client never builds a destination from incoming headers. The MCP layer merges saved preferences again on every call. Chat cannot edit saved preferences. Model-selected actions alone never authorize a write. Cart edits require explicit commands and an observed item. The browser resolves “where is my order?” and “cancel that order” to the currently displayed receipt ID. Otherwise cancellation needs an explicit order ID.
 
@@ -34,6 +34,16 @@ The optional follow-up model call for recommendations receives only tool names, 
 Use “Veg dosa for two in Bengaluru under ₹300 each”, “₹500 total”, “no dairy or peanuts”, “other options”, “why”, “add the first one”, “set D2118 to 3” or “remove D2118” with an actual displayed ID. Choose a restaurant by replying with its R-number. An ETA needs a city. Without saved coordinates it is approximate and assumes the city centre. All estimates are simulated. A budget without “each” applies to the total. A stated budget is a hard limit. The saved profile budget is a default: dishes over it rank last with a label, and ordering them needs one extra approval. Saved diet and allergens always apply. Safety constraints persist separately from profile preferences. Search terms and result cards are temporary.
 
 The API permits 12 turns per session per minute, one active turn per session and eight process-wide. One turn permits two model calls (150 and 40 output tokens, zero retries), up to three tool calls and a 45-second abort signal. MCP HTTP requests have a 12-second timeout. Session-digest keyed memory holds two 180-character messages, filters, up to three picks and the last tracked order. At most 500 threads are retained. Idle entries expire after 30 minutes on subsequent requests. A cold start loses conversation context and displayed choices. User restrictions and pending clarifications reload from PostgreSQL before planning, even after session rotation. React retains ten turns in memory. Reloading restores the cookie session and cart while clearing visible chat turns.
+
+## When the model fails
+
+The model only proposes a search term, a restaurant or a cuisine. Restrictions, cart rules and approvals never depend on it. If planning returns 429 or another HTTP error, gives invalid output or takes longer than 12 seconds, the turn continues with a fixed parser. It reads the dish from a short word list and everything else from the same rules as before. It is less flexible with unusual wording. The follow-up question is skipped. If only the follow-up question fails, the answer stands without it. A closed browser request stops the turn and does not start a fallback.
+
+Every fallback writes one log line with `"planner":"fallback"` and the reason (`429`, `timeout`, `401`, another HTTP code or `invalid_or_failed`), without any message text. With `GENIE_METRICS=1` every turn is logged with its planner. `rules` means that no model was needed. An evaluation must report model and fallback turns separately.
+
+## When nothing matches
+
+If no dish fits, or the requested dish contains an excluded allergen, the reply says so and shows up to three other dishes from the catalogue. Only the dish, cuisine and restaurant wording is dropped, nearest first (the same dish elsewhere, then the same kind of dish, then anything). Diet, allergens, city, prices, ETA, spice and ratings always stay. If nothing fits those, the reply says that no limit was relaxed. Nothing is offered while a restriction is unresolved.
 
 ## Context and edits
 
@@ -46,6 +56,8 @@ A supported edit with a trailing constraint such as “add the second one, but n
 For hosting, budget for up to eight simultaneous agent turns per process, provider streams, MCP connections and database contention. The 45-second signal covers model and tool execution after session and policy loading. Configure proxy streaming timeouts accordingly. Rate limits and transient context are process-local. Multiple replicas need coordinated limits and session routing.
 
 ## Unverified exclusions
+
+A fixed list of everyday phrases (`backend/genie/phrases.ts`), such as “no thanks”, “not now”, “I'm not sure”, “nothing else” and “no allergies”, is not read as an exclusion. They must be complete and followed by a clear break, so “no more peanuts”, “no thanks, and no sesame” and “no allergies except sesame” still count. They never remove an earlier restriction.
 
 Genie checks explicit restrictions before planning. It keeps recognized labels and pauses recommendations, cart additions, quantity edits and checkout if any exclusion remains unverified. MCP discovery uses the owner's current constraints. REST and MCP commerce commands recheck the database under the same owner lock as placement. You can still remove items. No chat rule can establish ingredient or cross-contact safety. If an allergy is genuine, check directly with the restaurant.
 
