@@ -395,15 +395,22 @@ it("does not repeat an attempt that was already done", async () => {
   await converse(undefined as unknown as World, attempt, request);
   expect(attempt).toEqual({ stage: "done", transcript: ideal() });
 });
-it("publishes scores that follow from the published transcripts", () => {
-  const { results, summary, ...run } = JSON.parse(
-    readFileSync("docs/eval-results.json", "utf8"),
-  );
-  const again = report({ ...run, finished: results }, intents, source);
-  expect(JSON.parse(JSON.stringify(again))).toEqual({ summary, results });
-  expect(run.provider).toBe("groq");
-  expect(run.unaccountedOrders).toBe(0);
-});
+it.each([
+  ["eval-results", 40, 34],
+  ["eval-results-post-fix", 8, 8],
+])(
+  "publishes scores that follow from the transcripts in %s",
+  (file, count, passed) => {
+    const { results, summary, ...run } = JSON.parse(
+      readFileSync("docs/" + file + ".json", "utf8"),
+    );
+    const again = report({ ...run, finished: results }, intents, source);
+    expect(JSON.parse(JSON.stringify(again))).toEqual({ summary, results });
+    expect(run.provider).toBe("groq");
+    expect(summary).toMatchObject({ intents: count, passed });
+    expect(run.unaccountedOrders).toBe(0);
+  },
+);
 it("uses nearest-rank percentiles", () => {
   const values = [5, 1, 4, 2, 3];
   expect(percentile(values, 50)).toBe(3);

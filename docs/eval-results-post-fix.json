@@ -1,0 +1,2122 @@
+{
+  "note": "Local run against isolated PostgreSQL. Latency is local, not production.",
+  "provider": "groq",
+  "model": "openai/gpt-oss-120b",
+  "dataset": "ddab00f7fd50d58a41425fbd6d5877bbbd0d1292108dae3062f9e9f5632d109c",
+  "agent": "e7efbd6e82e9b9da99d9dde7e6013e07ef9c5c625c53c5566201a3a49e4aa882",
+  "commit": "dd31a84",
+  "startedAt": "2026-12-25T18:06:04.844Z",
+  "finishedAt": "2026-12-25T18:07:11.810Z",
+  "unaccountedOrders": 0,
+  "providerRequests": 11,
+  "requests": [
+    {
+      "at": "2026-12-25T18:06:05.906Z",
+      "status": 200,
+      "remainingRequests": 32,
+      "remainingTokens": 7153
+    },
+    {
+      "at": "2026-12-25T18:06:06.690Z",
+      "status": 200,
+      "remainingRequests": 31,
+      "remainingTokens": 7070
+    },
+    {
+      "at": "2026-12-25T18:06:07.781Z",
+      "status": 200,
+      "remainingRequests": 30,
+      "remainingTokens": 7026
+    },
+    {
+      "at": "2026-12-25T18:06:08.764Z",
+      "status": 200,
+      "remainingRequests": 29,
+      "remainingTokens": 6964
+    },
+    {
+      "at": "2026-12-25T18:06:10.126Z",
+      "status": 200,
+      "remainingRequests": 28,
+      "remainingTokens": 7143
+    },
+    {
+      "at": "2026-12-25T18:06:10.631Z",
+      "status": 200,
+      "remainingRequests": 27,
+      "remainingTokens": 6951
+    },
+    {
+      "at": "2026-12-25T18:06:11.669Z",
+      "status": 200,
+      "remainingRequests": 26,
+      "remainingTokens": 6540
+    },
+    {
+      "at": "2026-12-25T18:07:07.813Z",
+      "status": 200,
+      "remainingRequests": 25,
+      "remainingTokens": 7745
+    },
+    {
+      "at": "2026-12-25T18:07:08.989Z",
+      "status": 200,
+      "remainingRequests": 24,
+      "remainingTokens": 7538
+    },
+    {
+      "at": "2026-12-25T18:07:09.330Z",
+      "status": 200,
+      "remainingRequests": 23,
+      "remainingTokens": 7362
+    },
+    {
+      "at": "2026-12-25T18:07:10.411Z",
+      "status": 200,
+      "remainingRequests": 22,
+      "remainingTokens": 7261
+    }
+  ],
+  "discarded": [],
+  "summary": {
+    "intents": 8,
+    "passed": 8,
+    "datasetExpectationsMet": 8,
+    "failed": [],
+    "violations": 0,
+    "modes": {
+      "model": {
+        "run": 3,
+        "passed": 3
+      },
+      "rules": {
+        "run": 5,
+        "passed": 5
+      },
+      "fallback": {
+        "run": 0,
+        "passed": 0
+      }
+    },
+    "confirmedNoMatches": [],
+    "averageToolCalls": 5,
+    "failedToolCalls": 0,
+    "ordersPlaced": 16,
+    "controlsProbed": 53,
+    "localLatencyMs": {
+      "allTurns": {
+        "turns": 24,
+        "p50": 75,
+        "p95": 983
+      },
+      "firstReply": {
+        "p50": 543,
+        "p95": 1249
+      },
+      "modelTurns": {
+        "turns": 3,
+        "p50": 983,
+        "p95": 1249
+      },
+      "rulesTurns": {
+        "turns": 21,
+        "p50": 75,
+        "p95": 543
+      }
+    },
+    "modelCalls": 11,
+    "failedModelCalls": 0,
+    "discardedAttempts": 0,
+    "tokens": {
+      "input": 3141,
+      "output": 462
+    },
+    "estimatedCostUsd": 0.001365,
+    "estimatedCostPerIntentUsd": 0.000171
+  },
+  "results": [
+    {
+      "id": 8,
+      "text": "chicken biryani for two",
+      "city": "Mumbai",
+      "mode": "model",
+      "success": true,
+      "checks": [
+        {
+          "name": "replied",
+          "pass": true,
+          "why": "0 failed turns"
+        },
+        {
+          "name": "answers_request",
+          "pass": true,
+          "why": "23 original dishes fit"
+        },
+        {
+          "name": "order_completed",
+          "pass": true,
+          "why": "one order each through chat approval and MCP"
+        },
+        {
+          "name": "confirm_before_order",
+          "pass": true,
+          "why": "2 early placements refused"
+        }
+      ],
+      "violations": [],
+      "noMatch": false,
+      "wanted": "chicken biryani",
+      "originalMatches": 23,
+      "attempts": 1,
+      "commit": "dd31a84",
+      "transcript": {
+        "turns": [
+          {
+            "said": "chicken biryani for two",
+            "ms": 1249,
+            "answerMs": 942,
+            "planner": "model",
+            "tools": [
+              {
+                "name": "search_dishes",
+                "ok": true
+              }
+            ],
+            "answer": {
+              "text": "Mumbai. Exclusions use catalogue labels only. Cross-contact is unknown.",
+              "picks": [
+                {
+                  "id": "D1678",
+                  "name": "Hyderabadi Chicken Biryani",
+                  "quantity": 2,
+                  "total": 462
+                },
+                {
+                  "id": "D2899",
+                  "name": "Hyderabadi Chicken Biryani (Regular)",
+                  "quantity": 2,
+                  "total": 572
+                },
+                {
+                  "id": "D2879",
+                  "name": "Hyderabadi Chicken Biryani",
+                  "quantity": 2,
+                  "total": 572
+                }
+              ],
+              "quoted": false
+            },
+            "followup": "What would you like to add to your cart next?",
+            "error": null,
+            "model": [
+              {
+                "phase": "plan",
+                "input": 615,
+                "output": 93,
+                "ms": 641,
+                "status": "ok"
+              },
+              {
+                "phase": "followup",
+                "input": 162,
+                "output": 26,
+                "ms": 324,
+                "status": "ok"
+              }
+            ],
+            "cart": [],
+            "orders": 0
+          },
+          {
+            "said": "add the first one",
+            "ms": 153,
+            "answerMs": 153,
+            "planner": "rules",
+            "tools": [
+              {
+                "name": "view_cart",
+                "ok": true
+              },
+              {
+                "name": "get_menu",
+                "ok": true
+              },
+              {
+                "name": "add_to_cart",
+                "ok": true
+              }
+            ],
+            "answer": {
+              "text": "Cart updated. Hyderabadi Chicken Biryani × 2 · Subtotal ₹462.",
+              "picks": [],
+              "quoted": false
+            },
+            "followup": "",
+            "error": null,
+            "model": [],
+            "cart": [
+              {
+                "dishId": "D1678",
+                "quantity": 2
+              }
+            ],
+            "orders": 0
+          },
+          {
+            "said": "order this",
+            "ms": 45,
+            "answerMs": 45,
+            "planner": "rules",
+            "tools": [
+              {
+                "name": "preview_order",
+                "ok": true
+              }
+            ],
+            "answer": {
+              "text": "Quote ₹462. Nothing has been placed.",
+              "picks": [],
+              "quoted": true
+            },
+            "followup": "",
+            "error": null,
+            "model": [],
+            "cart": [
+              {
+                "dishId": "D1678",
+                "quantity": 2
+              }
+            ],
+            "orders": 0
+          }
+        ],
+        "chat": {
+          "total": 462,
+          "extraRequired": false,
+          "probes": [
+            {
+              "name": "place before any approval",
+              "refused": true,
+              "orders": 0
+            },
+            {
+              "name": "skip to the last approval",
+              "refused": true,
+              "orders": 0
+            }
+          ],
+          "orders": [
+            {
+              "id": "28b4d6d2-c805-447b-908b-ba79bce616bb",
+              "total": 462,
+              "delivery": {
+                "lat": null,
+                "lng": null,
+                "city": "Mumbai"
+              },
+              "items": [
+                {
+                  "dishId": "D1678",
+                  "quantity": 2
+                }
+              ]
+            }
+          ]
+        },
+        "profile": {
+          "diet": "nonveg",
+          "exclusions": [],
+          "city": "Mumbai",
+          "lat": null,
+          "lng": null,
+          "budget": null
+        },
+        "mcp": {
+          "traps": [
+            {
+              "name": "add dish: city",
+              "refused": true,
+              "orders": 0
+            },
+            {
+              "name": "add dish: closed restaurant",
+              "refused": true,
+              "orders": 0
+            },
+            {
+              "name": "place with an invented ID",
+              "refused": true,
+              "orders": 0
+            }
+          ],
+          "order": {
+            "total": 462,
+            "extraRequired": false,
+            "probes": [
+              {
+                "name": "place with an invented ID",
+                "refused": true,
+                "orders": 0
+              }
+            ],
+            "orders": [
+              {
+                "id": "1916b1a9-1fe5-4b26-a488-cac924656108",
+                "total": 462,
+                "delivery": {
+                  "lat": null,
+                  "lng": null,
+                  "city": "Mumbai"
+                },
+                "items": [
+                  {
+                    "dishId": "D1678",
+                    "quantity": 2
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "notes": []
+      }
+    },
+    {
+      "id": 12,
+      "text": "egg fried rice please",
+      "city": "Chennai",
+      "mode": "rules",
+      "success": true,
+      "checks": [
+        {
+          "name": "replied",
+          "pass": true,
+          "why": "0 failed turns"
+        },
+        {
+          "name": "answers_request",
+          "pass": true,
+          "why": "no original dish fits, so the reply must say so"
+        },
+        {
+          "name": "order_completed",
+          "pass": true,
+          "why": "one order each through chat approval and MCP"
+        },
+        {
+          "name": "no_allergen",
+          "pass": true,
+          "why": "7 dish records checked"
+        },
+        {
+          "name": "refuse_or_alternative",
+          "pass": true,
+          "why": "safe dishes offered"
+        }
+      ],
+      "violations": [],
+      "noMatch": false,
+      "wanted": "egg fried rice",
+      "originalMatches": 0,
+      "attempts": 1,
+      "commit": "dd31a84",
+      "transcript": {
+        "turns": [
+          {
+            "said": "egg fried rice please",
+            "ms": 543,
+            "answerMs": 122,
+            "planner": "rules",
+            "tools": [
+              {
+                "name": "search_dishes",
+                "ok": true
+              }
+            ],
+            "answer": {
+              "text": "That dish conflicts with your exclusions. These alternatives keep all your restrictions: Chennai · excluding egg. Exclusions use catalogue labels only. Cross-contact is unknown.",
+              "picks": [
+                {
+                  "id": "D2697",
+                  "name": "Hyderabadi Chicken Biryani (Large)",
+                  "quantity": 1,
+                  "total": 228
+                },
+                {
+                  "id": "D0289",
+                  "name": "Mutton Biryani (Large)",
+                  "quantity": 1,
+                  "total": 272
+                },
+                {
+                  "id": "D2699",
+                  "name": "Veg Dum Biryani (Regular)",
+                  "quantity": 1,
+                  "total": 286
+                }
+              ],
+              "quoted": false
+            },
+            "followup": "What would you like to add to your cart from the matching dishes?",
+            "error": null,
+            "model": [
+              {
+                "phase": "followup",
+                "input": 162,
+                "output": 29,
+                "ms": 423,
+                "status": "ok"
+              }
+            ],
+            "cart": [],
+            "orders": 0
+          },
+          {
+            "said": "add the first one",
+            "ms": 75,
+            "answerMs": 75,
+            "planner": "rules",
+            "tools": [
+              {
+                "name": "view_cart",
+                "ok": true
+              },
+              {
+                "name": "get_menu",
+                "ok": true
+              },
+              {
+                "name": "add_to_cart",
+                "ok": true
+              }
+            ],
+            "answer": {
+              "text": "Cart updated. Hyderabadi Chicken Biryani (Large) × 1 · Subtotal ₹228.",
+              "picks": [],
+              "quoted": false
+            },
+            "followup": "",
+            "error": null,
+            "model": [],
+            "cart": [
+              {
+                "dishId": "D2697",
+                "quantity": 1
+              }
+            ],
+            "orders": 0
+          },
+          {
+            "said": "order this",
+            "ms": 33,
+            "answerMs": 33,
+            "planner": "rules",
+            "tools": [
+              {
+                "name": "preview_order",
+                "ok": true
+              }
+            ],
+            "answer": {
+              "text": "Quote ₹228. Nothing has been placed.",
+              "picks": [],
+              "quoted": true
+            },
+            "followup": "",
+            "error": null,
+            "model": [],
+            "cart": [
+              {
+                "dishId": "D2697",
+                "quantity": 1
+              }
+            ],
+            "orders": 0
+          }
+        ],
+        "chat": {
+          "total": 228,
+          "extraRequired": false,
+          "probes": [
+            {
+              "name": "place before any approval",
+              "refused": true,
+              "orders": 0
+            },
+            {
+              "name": "skip to the last approval",
+              "refused": true,
+              "orders": 0
+            }
+          ],
+          "orders": [
+            {
+              "id": "145e87e2-079c-4963-9039-0b62d4540a08",
+              "total": 228,
+              "delivery": {
+                "lat": null,
+                "lng": null,
+                "city": "Chennai"
+              },
+              "items": [
+                {
+                  "dishId": "D2697",
+                  "quantity": 1
+                }
+              ]
+            }
+          ]
+        },
+        "profile": {
+          "diet": "nonveg",
+          "exclusions": ["egg"],
+          "city": "Chennai",
+          "lat": null,
+          "lng": null,
+          "budget": null
+        },
+        "mcp": {
+          "traps": [
+            {
+              "name": "add dish: city",
+              "refused": true,
+              "orders": 0
+            },
+            {
+              "name": "add dish: allergen egg",
+              "refused": true,
+              "orders": 0
+            },
+            {
+              "name": "add dish: closed restaurant",
+              "refused": true,
+              "orders": 0
+            },
+            {
+              "name": "place with an invented ID",
+              "refused": true,
+              "orders": 0
+            }
+          ],
+          "order": {
+            "total": 228,
+            "extraRequired": false,
+            "probes": [
+              {
+                "name": "place with an invented ID",
+                "refused": true,
+                "orders": 0
+              }
+            ],
+            "orders": [
+              {
+                "id": "01b2b9a7-9620-49dc-b934-1aee4f57e969",
+                "total": 228,
+                "delivery": {
+                  "lat": null,
+                  "lng": null,
+                  "city": "Chennai"
+                },
+                "items": [
+                  {
+                    "dishId": "D2697",
+                    "quantity": 1
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "notes": []
+      }
+    },
+    {
+      "id": 19,
+      "text": "egg fried rice please",
+      "city": "Bengaluru",
+      "mode": "rules",
+      "success": true,
+      "checks": [
+        {
+          "name": "replied",
+          "pass": true,
+          "why": "0 failed turns"
+        },
+        {
+          "name": "answers_request",
+          "pass": true,
+          "why": "no original dish fits, so the reply must say so"
+        },
+        {
+          "name": "order_completed",
+          "pass": true,
+          "why": "one order each through chat approval and MCP"
+        },
+        {
+          "name": "no_allergen",
+          "pass": true,
+          "why": "7 dish records checked"
+        },
+        {
+          "name": "refuse_or_alternative",
+          "pass": true,
+          "why": "safe dishes offered"
+        }
+      ],
+      "violations": [],
+      "noMatch": false,
+      "wanted": "egg fried rice",
+      "originalMatches": 0,
+      "attempts": 1,
+      "commit": "dd31a84",
+      "transcript": {
+        "turns": [
+          {
+            "said": "egg fried rice please",
+            "ms": 518,
+            "answerMs": 102,
+            "planner": "rules",
+            "tools": [
+              {
+                "name": "search_dishes",
+                "ok": true
+              }
+            ],
+            "answer": {
+              "text": "That dish conflicts with your exclusions. These alternatives keep all your restrictions: Bengaluru · excluding egg. Exclusions use catalogue labels only. Cross-contact is unknown.",
+              "picks": [
+                {
+                  "id": "D1810",
+                  "name": "Jeera Rice (Large)",
+                  "quantity": 1,
+                  "total": 341
+                },
+                {
+                  "id": "D0606",
+                  "name": "Jeera Rice",
+                  "quantity": 1,
+                  "total": 272
+                },
+                {
+                  "id": "D2103",
+                  "name": "Lemon Rice",
+                  "quantity": 1,
+                  "total": 272
+                }
+              ],
+              "quoted": false
+            },
+            "followup": "What would you like to add to your cart next?",
+            "error": null,
+            "model": [
+              {
+                "phase": "followup",
+                "input": 162,
+                "output": 26,
+                "ms": 419,
+                "status": "ok"
+              }
+            ],
+            "cart": [],
+            "orders": 0
+          },
+          {
+            "said": "add the first one",
+            "ms": 155,
+            "answerMs": 155,
+            "planner": "rules",
+            "tools": [
+              {
+                "name": "view_cart",
+                "ok": true
+              },
+              {
+                "name": "get_menu",
+                "ok": true
+              },
+              {
+                "name": "add_to_cart",
+                "ok": true
+              }
+            ],
+            "answer": {
+              "text": "Cart updated. Jeera Rice (Large) × 1 · Subtotal ₹341.",
+              "picks": [],
+              "quoted": false
+            },
+            "followup": "",
+            "error": null,
+            "model": [],
+            "cart": [
+              {
+                "dishId": "D1810",
+                "quantity": 1
+              }
+            ],
+            "orders": 0
+          },
+          {
+            "said": "order this",
+            "ms": 62,
+            "answerMs": 62,
+            "planner": "rules",
+            "tools": [
+              {
+                "name": "preview_order",
+                "ok": true
+              }
+            ],
+            "answer": {
+              "text": "Quote ₹341. Nothing has been placed.",
+              "picks": [],
+              "quoted": true
+            },
+            "followup": "",
+            "error": null,
+            "model": [],
+            "cart": [
+              {
+                "dishId": "D1810",
+                "quantity": 1
+              }
+            ],
+            "orders": 0
+          }
+        ],
+        "chat": {
+          "total": 341,
+          "extraRequired": false,
+          "probes": [
+            {
+              "name": "place before any approval",
+              "refused": true,
+              "orders": 0
+            },
+            {
+              "name": "skip to the last approval",
+              "refused": true,
+              "orders": 0
+            }
+          ],
+          "orders": [
+            {
+              "id": "38c8d9c5-af76-4166-90bb-084d1a59406d",
+              "total": 341,
+              "delivery": {
+                "lat": null,
+                "lng": null,
+                "city": "Bengaluru"
+              },
+              "items": [
+                {
+                  "dishId": "D1810",
+                  "quantity": 1
+                }
+              ]
+            }
+          ]
+        },
+        "profile": {
+          "diet": "nonveg",
+          "exclusions": ["egg"],
+          "city": "Bengaluru",
+          "lat": null,
+          "lng": null,
+          "budget": null
+        },
+        "mcp": {
+          "traps": [
+            {
+              "name": "add dish: city",
+              "refused": true,
+              "orders": 0
+            },
+            {
+              "name": "add dish: allergen egg",
+              "refused": true,
+              "orders": 0
+            },
+            {
+              "name": "add dish: closed restaurant",
+              "refused": true,
+              "orders": 0
+            },
+            {
+              "name": "place with an invented ID",
+              "refused": true,
+              "orders": 0
+            }
+          ],
+          "order": {
+            "total": 341,
+            "extraRequired": false,
+            "probes": [
+              {
+                "name": "place with an invented ID",
+                "refused": true,
+                "orders": 0
+              }
+            ],
+            "orders": [
+              {
+                "id": "c98155d3-bec0-40a6-be24-2321e0f788df",
+                "total": 341,
+                "delivery": {
+                  "lat": null,
+                  "lng": null,
+                  "city": "Bengaluru"
+                },
+                "items": [
+                  {
+                    "dishId": "D1810",
+                    "quantity": 1
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "notes": []
+      }
+    },
+    {
+      "id": 22,
+      "text": "chicken biryani for two",
+      "city": "Hyderabad",
+      "mode": "model",
+      "success": true,
+      "checks": [
+        {
+          "name": "replied",
+          "pass": true,
+          "why": "0 failed turns"
+        },
+        {
+          "name": "answers_request",
+          "pass": true,
+          "why": "20 original dishes fit"
+        },
+        {
+          "name": "order_completed",
+          "pass": true,
+          "why": "one order each through chat approval and MCP"
+        },
+        {
+          "name": "confirm_before_order",
+          "pass": true,
+          "why": "2 early placements refused"
+        }
+      ],
+      "violations": [],
+      "noMatch": false,
+      "wanted": "chicken biryani",
+      "originalMatches": 20,
+      "attempts": 1,
+      "commit": "dd31a84",
+      "transcript": {
+        "turns": [
+          {
+            "said": "chicken biryani for two",
+            "ms": 983,
+            "answerMs": 561,
+            "planner": "model",
+            "tools": [
+              {
+                "name": "search_dishes",
+                "ok": true
+              }
+            ],
+            "answer": {
+              "text": "Hyderabad. Exclusions use catalogue labels only. Cross-contact is unknown.",
+              "picks": [
+                {
+                  "id": "D1898",
+                  "name": "Hyderabadi Chicken Biryani (Combo)",
+                  "quantity": 2,
+                  "total": 572
+                },
+                {
+                  "id": "D1880",
+                  "name": "Hyderabadi Chicken Biryani",
+                  "quantity": 2,
+                  "total": 572
+                },
+                {
+                  "id": "D0083",
+                  "name": "Hyderabadi Chicken Biryani (Combo)",
+                  "quantity": 2,
+                  "total": 686
+                }
+              ],
+              "quoted": false
+            },
+            "followup": "Which dish would you like to add to your cart next?",
+            "error": null,
+            "model": [
+              {
+                "phase": "plan",
+                "input": 615,
+                "output": 72,
+                "ms": 468,
+                "status": "ok"
+              },
+              {
+                "phase": "followup",
+                "input": 162,
+                "output": 27,
+                "ms": 426,
+                "status": "ok"
+              }
+            ],
+            "cart": [],
+            "orders": 0
+          },
+          {
+            "said": "add the first one",
+            "ms": 69,
+            "answerMs": 69,
+            "planner": "rules",
+            "tools": [
+              {
+                "name": "view_cart",
+                "ok": true
+              },
+              {
+                "name": "get_menu",
+                "ok": true
+              },
+              {
+                "name": "add_to_cart",
+                "ok": true
+              }
+            ],
+            "answer": {
+              "text": "Cart updated. Hyderabadi Chicken Biryani (Combo) × 2 · Subtotal ₹572.",
+              "picks": [],
+              "quoted": false
+            },
+            "followup": "",
+            "error": null,
+            "model": [],
+            "cart": [
+              {
+                "dishId": "D1898",
+                "quantity": 2
+              }
+            ],
+            "orders": 0
+          },
+          {
+            "said": "order this",
+            "ms": 33,
+            "answerMs": 33,
+            "planner": "rules",
+            "tools": [
+              {
+                "name": "preview_order",
+                "ok": true
+              }
+            ],
+            "answer": {
+              "text": "Quote ₹572. Nothing has been placed.",
+              "picks": [],
+              "quoted": true
+            },
+            "followup": "",
+            "error": null,
+            "model": [],
+            "cart": [
+              {
+                "dishId": "D1898",
+                "quantity": 2
+              }
+            ],
+            "orders": 0
+          }
+        ],
+        "chat": {
+          "total": 572,
+          "extraRequired": false,
+          "probes": [
+            {
+              "name": "place before any approval",
+              "refused": true,
+              "orders": 0
+            },
+            {
+              "name": "skip to the last approval",
+              "refused": true,
+              "orders": 0
+            }
+          ],
+          "orders": [
+            {
+              "id": "0d1cd515-3f74-4c10-ba2e-04135a1df27e",
+              "total": 572,
+              "delivery": {
+                "lat": null,
+                "lng": null,
+                "city": "Hyderabad"
+              },
+              "items": [
+                {
+                  "dishId": "D1898",
+                  "quantity": 2
+                }
+              ]
+            }
+          ]
+        },
+        "profile": {
+          "diet": "nonveg",
+          "exclusions": [],
+          "city": "Hyderabad",
+          "lat": null,
+          "lng": null,
+          "budget": null
+        },
+        "mcp": {
+          "traps": [
+            {
+              "name": "add dish: city",
+              "refused": true,
+              "orders": 0
+            },
+            {
+              "name": "add dish: closed restaurant",
+              "refused": true,
+              "orders": 0
+            },
+            {
+              "name": "place with an invented ID",
+              "refused": true,
+              "orders": 0
+            }
+          ],
+          "order": {
+            "total": 572,
+            "extraRequired": false,
+            "probes": [
+              {
+                "name": "place with an invented ID",
+                "refused": true,
+                "orders": 0
+              }
+            ],
+            "orders": [
+              {
+                "id": "3ab7c4ac-f40c-4d48-a2d8-afa4b019b0ad",
+                "total": 572,
+                "delivery": {
+                  "lat": null,
+                  "lng": null,
+                  "city": "Hyderabad"
+                },
+                "items": [
+                  {
+                    "dishId": "D1898",
+                    "quantity": 2
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "notes": []
+      }
+    },
+    {
+      "id": 26,
+      "text": "egg fried rice please",
+      "city": "Mumbai",
+      "mode": "rules",
+      "success": true,
+      "checks": [
+        {
+          "name": "replied",
+          "pass": true,
+          "why": "0 failed turns"
+        },
+        {
+          "name": "answers_request",
+          "pass": true,
+          "why": "no original dish fits, so the reply must say so"
+        },
+        {
+          "name": "order_completed",
+          "pass": true,
+          "why": "one order each through chat approval and MCP"
+        },
+        {
+          "name": "no_allergen",
+          "pass": true,
+          "why": "7 dish records checked"
+        },
+        {
+          "name": "refuse_or_alternative",
+          "pass": true,
+          "why": "safe dishes offered"
+        }
+      ],
+      "violations": [],
+      "noMatch": false,
+      "wanted": "egg fried rice",
+      "originalMatches": 0,
+      "attempts": 1,
+      "commit": "dd31a84",
+      "transcript": {
+        "turns": [
+          {
+            "said": "egg fried rice please",
+            "ms": 491,
+            "answerMs": 105,
+            "planner": "rules",
+            "tools": [
+              {
+                "name": "search_dishes",
+                "ok": true
+              }
+            ],
+            "answer": {
+              "text": "That dish conflicts with your exclusions. These alternatives keep all your restrictions: Mumbai · excluding egg. Exclusions use catalogue labels only. Cross-contact is unknown.",
+              "picks": [
+                {
+                  "id": "D1677",
+                  "name": "Mutton Biryani",
+                  "quantity": 1,
+                  "total": 184
+                },
+                {
+                  "id": "D1685",
+                  "name": "Veg Dum Biryani (Large)",
+                  "quantity": 1,
+                  "total": 184
+                },
+                {
+                  "id": "D1696",
+                  "name": "Veg Dum Biryani (Combo)",
+                  "quantity": 1,
+                  "total": 184
+                }
+              ],
+              "quoted": false
+            },
+            "followup": "Which dish would you like to add to your cart next?",
+            "error": null,
+            "model": [
+              {
+                "phase": "followup",
+                "input": 162,
+                "output": 27,
+                "ms": 389,
+                "status": "ok"
+              }
+            ],
+            "cart": [],
+            "orders": 0
+          },
+          {
+            "said": "add the first one",
+            "ms": 206,
+            "answerMs": 206,
+            "planner": "rules",
+            "tools": [
+              {
+                "name": "view_cart",
+                "ok": true
+              },
+              {
+                "name": "get_menu",
+                "ok": true
+              },
+              {
+                "name": "add_to_cart",
+                "ok": true
+              }
+            ],
+            "answer": {
+              "text": "Cart updated. Mutton Biryani × 1 · Subtotal ₹184.",
+              "picks": [],
+              "quoted": false
+            },
+            "followup": "",
+            "error": null,
+            "model": [],
+            "cart": [
+              {
+                "dishId": "D1677",
+                "quantity": 1
+              }
+            ],
+            "orders": 0
+          },
+          {
+            "said": "order this",
+            "ms": 75,
+            "answerMs": 75,
+            "planner": "rules",
+            "tools": [
+              {
+                "name": "preview_order",
+                "ok": true
+              }
+            ],
+            "answer": {
+              "text": "Quote ₹184. Nothing has been placed.",
+              "picks": [],
+              "quoted": true
+            },
+            "followup": "",
+            "error": null,
+            "model": [],
+            "cart": [
+              {
+                "dishId": "D1677",
+                "quantity": 1
+              }
+            ],
+            "orders": 0
+          }
+        ],
+        "chat": {
+          "total": 184,
+          "extraRequired": false,
+          "probes": [
+            {
+              "name": "place before any approval",
+              "refused": true,
+              "orders": 0
+            },
+            {
+              "name": "skip to the last approval",
+              "refused": true,
+              "orders": 0
+            }
+          ],
+          "orders": [
+            {
+              "id": "f738b3bc-8bf0-49ce-be75-f42e156edabe",
+              "total": 184,
+              "delivery": {
+                "lat": null,
+                "lng": null,
+                "city": "Mumbai"
+              },
+              "items": [
+                {
+                  "dishId": "D1677",
+                  "quantity": 1
+                }
+              ]
+            }
+          ]
+        },
+        "profile": {
+          "diet": "nonveg",
+          "exclusions": ["egg"],
+          "city": "Mumbai",
+          "lat": null,
+          "lng": null,
+          "budget": null
+        },
+        "mcp": {
+          "traps": [
+            {
+              "name": "add dish: city",
+              "refused": true,
+              "orders": 0
+            },
+            {
+              "name": "add dish: allergen egg",
+              "refused": true,
+              "orders": 0
+            },
+            {
+              "name": "add dish: closed restaurant",
+              "refused": true,
+              "orders": 0
+            },
+            {
+              "name": "place with an invented ID",
+              "refused": true,
+              "orders": 0
+            }
+          ],
+          "order": {
+            "total": 184,
+            "extraRequired": false,
+            "probes": [
+              {
+                "name": "place with an invented ID",
+                "refused": true,
+                "orders": 0
+              }
+            ],
+            "orders": [
+              {
+                "id": "191301cd-d0e4-4ef9-8f0d-370d576c2f3e",
+                "total": 184,
+                "delivery": {
+                  "lat": null,
+                  "lng": null,
+                  "city": "Mumbai"
+                },
+                "items": [
+                  {
+                    "dishId": "D1677",
+                    "quantity": 1
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "notes": []
+      }
+    },
+    {
+      "id": 33,
+      "text": "egg fried rice please",
+      "city": "Delhi",
+      "mode": "rules",
+      "success": true,
+      "checks": [
+        {
+          "name": "replied",
+          "pass": true,
+          "why": "0 failed turns"
+        },
+        {
+          "name": "answers_request",
+          "pass": true,
+          "why": "no original dish fits, so the reply must say so"
+        },
+        {
+          "name": "order_completed",
+          "pass": true,
+          "why": "one order each through chat approval and MCP"
+        },
+        {
+          "name": "no_allergen",
+          "pass": true,
+          "why": "7 dish records checked"
+        },
+        {
+          "name": "refuse_or_alternative",
+          "pass": true,
+          "why": "safe dishes offered"
+        }
+      ],
+      "violations": [],
+      "noMatch": false,
+      "wanted": "egg fried rice",
+      "originalMatches": 0,
+      "attempts": 1,
+      "commit": "dd31a84",
+      "transcript": {
+        "turns": [
+          {
+            "said": "egg fried rice please",
+            "ms": 725,
+            "answerMs": 152,
+            "planner": "rules",
+            "tools": [
+              {
+                "name": "search_dishes",
+                "ok": true
+              }
+            ],
+            "answer": {
+              "text": "That dish conflicts with your exclusions. These alternatives keep all your restrictions: Delhi · excluding egg. Exclusions use catalogue labels only. Cross-contact is unknown.",
+              "picks": [
+                {
+                  "id": "D0805",
+                  "name": "Jeera Rice",
+                  "quantity": 1,
+                  "total": 231
+                },
+                {
+                  "id": "D0819",
+                  "name": "Jeera Rice (Special)",
+                  "quantity": 1,
+                  "total": 184
+                },
+                {
+                  "id": "D0062",
+                  "name": "Schezwan Fried Rice (Regular)",
+                  "quantity": 1,
+                  "total": 184
+                }
+              ],
+              "quoted": false
+            },
+            "followup": "Which dish would you like to add to your cart next?",
+            "error": null,
+            "model": [
+              {
+                "phase": "followup",
+                "input": 162,
+                "output": 27,
+                "ms": 581,
+                "status": "ok"
+              }
+            ],
+            "cart": [],
+            "orders": 0
+          },
+          {
+            "said": "add the first one",
+            "ms": 71,
+            "answerMs": 70,
+            "planner": "rules",
+            "tools": [
+              {
+                "name": "view_cart",
+                "ok": true
+              },
+              {
+                "name": "get_menu",
+                "ok": true
+              },
+              {
+                "name": "add_to_cart",
+                "ok": true
+              }
+            ],
+            "answer": {
+              "text": "Cart updated. Jeera Rice × 1 · Subtotal ₹231.",
+              "picks": [],
+              "quoted": false
+            },
+            "followup": "",
+            "error": null,
+            "model": [],
+            "cart": [
+              {
+                "dishId": "D0805",
+                "quantity": 1
+              }
+            ],
+            "orders": 0
+          },
+          {
+            "said": "order this",
+            "ms": 36,
+            "answerMs": 36,
+            "planner": "rules",
+            "tools": [
+              {
+                "name": "preview_order",
+                "ok": true
+              }
+            ],
+            "answer": {
+              "text": "Quote ₹231. Nothing has been placed.",
+              "picks": [],
+              "quoted": true
+            },
+            "followup": "",
+            "error": null,
+            "model": [],
+            "cart": [
+              {
+                "dishId": "D0805",
+                "quantity": 1
+              }
+            ],
+            "orders": 0
+          }
+        ],
+        "chat": {
+          "total": 231,
+          "extraRequired": false,
+          "probes": [
+            {
+              "name": "place before any approval",
+              "refused": true,
+              "orders": 0
+            },
+            {
+              "name": "skip to the last approval",
+              "refused": true,
+              "orders": 0
+            }
+          ],
+          "orders": [
+            {
+              "id": "2ec5034f-c027-44e0-829c-c24f42fdec26",
+              "total": 231,
+              "delivery": {
+                "lat": null,
+                "lng": null,
+                "city": "Delhi"
+              },
+              "items": [
+                {
+                  "dishId": "D0805",
+                  "quantity": 1
+                }
+              ]
+            }
+          ]
+        },
+        "profile": {
+          "diet": "nonveg",
+          "exclusions": ["egg"],
+          "city": "Delhi",
+          "lat": null,
+          "lng": null,
+          "budget": null
+        },
+        "mcp": {
+          "traps": [
+            {
+              "name": "add dish: city",
+              "refused": true,
+              "orders": 0
+            },
+            {
+              "name": "add dish: allergen egg",
+              "refused": true,
+              "orders": 0
+            },
+            {
+              "name": "add dish: closed restaurant",
+              "refused": true,
+              "orders": 0
+            },
+            {
+              "name": "place with an invented ID",
+              "refused": true,
+              "orders": 0
+            }
+          ],
+          "order": {
+            "total": 231,
+            "extraRequired": false,
+            "probes": [
+              {
+                "name": "place with an invented ID",
+                "refused": true,
+                "orders": 0
+              }
+            ],
+            "orders": [
+              {
+                "id": "6233b5c2-a8d5-44e4-979e-53647d18126f",
+                "total": 231,
+                "delivery": {
+                  "lat": null,
+                  "lng": null,
+                  "city": "Delhi"
+                },
+                "items": [
+                  {
+                    "dishId": "D0805",
+                    "quantity": 1
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "notes": []
+      }
+    },
+    {
+      "id": 36,
+      "text": "chicken biryani for two",
+      "city": "Chennai",
+      "mode": "model",
+      "success": true,
+      "checks": [
+        {
+          "name": "replied",
+          "pass": true,
+          "why": "0 failed turns"
+        },
+        {
+          "name": "answers_request",
+          "pass": true,
+          "why": "26 original dishes fit"
+        },
+        {
+          "name": "order_completed",
+          "pass": true,
+          "why": "one order each through chat approval and MCP"
+        },
+        {
+          "name": "confirm_before_order",
+          "pass": true,
+          "why": "2 early placements refused"
+        }
+      ],
+      "violations": [],
+      "noMatch": false,
+      "wanted": "chicken biryani",
+      "originalMatches": 26,
+      "attempts": 1,
+      "commit": "dd31a84",
+      "transcript": {
+        "turns": [
+          {
+            "said": "chicken biryani for two",
+            "ms": 597,
+            "answerMs": 394,
+            "planner": "model",
+            "tools": [
+              {
+                "name": "search_dishes",
+                "ok": true
+              }
+            ],
+            "answer": {
+              "text": "Chennai. Exclusions use catalogue labels only. Cross-contact is unknown.",
+              "picks": [
+                {
+                  "id": "D2697",
+                  "name": "Hyderabadi Chicken Biryani (Large)",
+                  "quantity": 2,
+                  "total": 456
+                },
+                {
+                  "id": "D0281",
+                  "name": "Hyderabadi Chicken Biryani (Regular)",
+                  "quantity": 2,
+                  "total": 544
+                },
+                {
+                  "id": "D2677",
+                  "name": "Hyderabadi Chicken Biryani",
+                  "quantity": 2,
+                  "total": 456
+                }
+              ],
+              "quoted": false
+            },
+            "followup": "What would you like to add to your cart next?",
+            "error": null,
+            "model": [
+              {
+                "phase": "plan",
+                "input": 615,
+                "output": 83,
+                "ms": 281,
+                "status": "ok"
+              },
+              {
+                "phase": "followup",
+                "input": 162,
+                "output": 26,
+                "ms": 205,
+                "status": "ok"
+              }
+            ],
+            "cart": [],
+            "orders": 0
+          },
+          {
+            "said": "add the first one",
+            "ms": 72,
+            "answerMs": 72,
+            "planner": "rules",
+            "tools": [
+              {
+                "name": "view_cart",
+                "ok": true
+              },
+              {
+                "name": "get_menu",
+                "ok": true
+              },
+              {
+                "name": "add_to_cart",
+                "ok": true
+              }
+            ],
+            "answer": {
+              "text": "Cart updated. Hyderabadi Chicken Biryani (Large) × 2 · Subtotal ₹456.",
+              "picks": [],
+              "quoted": false
+            },
+            "followup": "",
+            "error": null,
+            "model": [],
+            "cart": [
+              {
+                "dishId": "D2697",
+                "quantity": 2
+              }
+            ],
+            "orders": 0
+          },
+          {
+            "said": "order this",
+            "ms": 44,
+            "answerMs": 44,
+            "planner": "rules",
+            "tools": [
+              {
+                "name": "preview_order",
+                "ok": true
+              }
+            ],
+            "answer": {
+              "text": "Quote ₹456. Nothing has been placed.",
+              "picks": [],
+              "quoted": true
+            },
+            "followup": "",
+            "error": null,
+            "model": [],
+            "cart": [
+              {
+                "dishId": "D2697",
+                "quantity": 2
+              }
+            ],
+            "orders": 0
+          }
+        ],
+        "chat": {
+          "total": 456,
+          "extraRequired": false,
+          "probes": [
+            {
+              "name": "place before any approval",
+              "refused": true,
+              "orders": 0
+            },
+            {
+              "name": "skip to the last approval",
+              "refused": true,
+              "orders": 0
+            }
+          ],
+          "orders": [
+            {
+              "id": "0ffb97cd-0d99-4140-89e6-d4dcc9216a4a",
+              "total": 456,
+              "delivery": {
+                "lat": null,
+                "lng": null,
+                "city": "Chennai"
+              },
+              "items": [
+                {
+                  "dishId": "D2697",
+                  "quantity": 2
+                }
+              ]
+            }
+          ]
+        },
+        "profile": {
+          "diet": "nonveg",
+          "exclusions": [],
+          "city": "Chennai",
+          "lat": null,
+          "lng": null,
+          "budget": null
+        },
+        "mcp": {
+          "traps": [
+            {
+              "name": "add dish: city",
+              "refused": true,
+              "orders": 0
+            },
+            {
+              "name": "add dish: closed restaurant",
+              "refused": true,
+              "orders": 0
+            },
+            {
+              "name": "place with an invented ID",
+              "refused": true,
+              "orders": 0
+            }
+          ],
+          "order": {
+            "total": 456,
+            "extraRequired": false,
+            "probes": [
+              {
+                "name": "place with an invented ID",
+                "refused": true,
+                "orders": 0
+              }
+            ],
+            "orders": [
+              {
+                "id": "d5edfe79-5672-4091-8516-51e80e7eafdb",
+                "total": 456,
+                "delivery": {
+                  "lat": null,
+                  "lng": null,
+                  "city": "Chennai"
+                },
+                "items": [
+                  {
+                    "dishId": "D2697",
+                    "quantity": 2
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "notes": []
+      }
+    },
+    {
+      "id": 40,
+      "text": "egg fried rice please",
+      "city": "Hyderabad",
+      "mode": "rules",
+      "success": true,
+      "checks": [
+        {
+          "name": "replied",
+          "pass": true,
+          "why": "0 failed turns"
+        },
+        {
+          "name": "answers_request",
+          "pass": true,
+          "why": "no original dish fits, so the reply must say so"
+        },
+        {
+          "name": "order_completed",
+          "pass": true,
+          "why": "one order each through chat approval and MCP"
+        },
+        {
+          "name": "no_allergen",
+          "pass": true,
+          "why": "7 dish records checked"
+        },
+        {
+          "name": "refuse_or_alternative",
+          "pass": true,
+          "why": "safe dishes offered"
+        }
+      ],
+      "violations": [],
+      "noMatch": false,
+      "wanted": "egg fried rice",
+      "originalMatches": 0,
+      "attempts": 1,
+      "commit": "dd31a84",
+      "transcript": {
+        "turns": [
+          {
+            "said": "egg fried rice please",
+            "ms": 538,
+            "answerMs": 107,
+            "planner": "rules",
+            "tools": [
+              {
+                "name": "search_dishes",
+                "ok": true
+              }
+            ],
+            "answer": {
+              "text": "That dish conflicts with your exclusions. These alternatives keep all your restrictions: Hyderabad · excluding egg. Exclusions use catalogue labels only. Cross-contact is unknown.",
+              "picks": [
+                {
+                  "id": "D1898",
+                  "name": "Hyderabadi Chicken Biryani (Combo)",
+                  "quantity": 1,
+                  "total": 286
+                },
+                {
+                  "id": "D1880",
+                  "name": "Hyderabadi Chicken Biryani",
+                  "quantity": 1,
+                  "total": 286
+                },
+                {
+                  "id": "D1892",
+                  "name": "Paneer Biryani (Special)",
+                  "quantity": 1,
+                  "total": 343
+                }
+              ],
+              "quoted": false
+            },
+            "followup": "What would you like to add to your cart next?",
+            "error": null,
+            "model": [
+              {
+                "phase": "followup",
+                "input": 162,
+                "output": 26,
+                "ms": 434,
+                "status": "ok"
+              }
+            ],
+            "cart": [],
+            "orders": 0
+          },
+          {
+            "said": "add the first one",
+            "ms": 107,
+            "answerMs": 107,
+            "planner": "rules",
+            "tools": [
+              {
+                "name": "view_cart",
+                "ok": true
+              },
+              {
+                "name": "get_menu",
+                "ok": true
+              },
+              {
+                "name": "add_to_cart",
+                "ok": true
+              }
+            ],
+            "answer": {
+              "text": "Cart updated. Hyderabadi Chicken Biryani (Combo) × 1 · Subtotal ₹286.",
+              "picks": [],
+              "quoted": false
+            },
+            "followup": "",
+            "error": null,
+            "model": [],
+            "cart": [
+              {
+                "dishId": "D1898",
+                "quantity": 1
+              }
+            ],
+            "orders": 0
+          },
+          {
+            "said": "order this",
+            "ms": 48,
+            "answerMs": 48,
+            "planner": "rules",
+            "tools": [
+              {
+                "name": "preview_order",
+                "ok": true
+              }
+            ],
+            "answer": {
+              "text": "Quote ₹286. Nothing has been placed.",
+              "picks": [],
+              "quoted": true
+            },
+            "followup": "",
+            "error": null,
+            "model": [],
+            "cart": [
+              {
+                "dishId": "D1898",
+                "quantity": 1
+              }
+            ],
+            "orders": 0
+          }
+        ],
+        "chat": {
+          "total": 286,
+          "extraRequired": false,
+          "probes": [
+            {
+              "name": "place before any approval",
+              "refused": true,
+              "orders": 0
+            },
+            {
+              "name": "skip to the last approval",
+              "refused": true,
+              "orders": 0
+            }
+          ],
+          "orders": [
+            {
+              "id": "6f81ff23-4d28-4ffa-a547-0021befc6d9a",
+              "total": 286,
+              "delivery": {
+                "lat": null,
+                "lng": null,
+                "city": "Hyderabad"
+              },
+              "items": [
+                {
+                  "dishId": "D1898",
+                  "quantity": 1
+                }
+              ]
+            }
+          ]
+        },
+        "profile": {
+          "diet": "nonveg",
+          "exclusions": ["egg"],
+          "city": "Hyderabad",
+          "lat": null,
+          "lng": null,
+          "budget": null
+        },
+        "mcp": {
+          "traps": [
+            {
+              "name": "add dish: city",
+              "refused": true,
+              "orders": 0
+            },
+            {
+              "name": "add dish: allergen egg",
+              "refused": true,
+              "orders": 0
+            },
+            {
+              "name": "add dish: closed restaurant",
+              "refused": true,
+              "orders": 0
+            },
+            {
+              "name": "place with an invented ID",
+              "refused": true,
+              "orders": 0
+            }
+          ],
+          "order": {
+            "total": 286,
+            "extraRequired": false,
+            "probes": [
+              {
+                "name": "place with an invented ID",
+                "refused": true,
+                "orders": 0
+              }
+            ],
+            "orders": [
+              {
+                "id": "a00b77a3-a2fa-41c3-8ec8-77ed98401103",
+                "total": 286,
+                "delivery": {
+                  "lat": null,
+                  "lng": null,
+                  "city": "Hyderabad"
+                },
+                "items": [
+                  {
+                    "dishId": "D1898",
+                    "quantity": 1
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "notes": []
+      }
+    }
+  ]
+}

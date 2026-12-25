@@ -53,7 +53,7 @@ All 40 supplied intents run end to end through real chat, MCP and checkout on a 
 
 <!-- eval:end -->
 
-These are the first genuine results, kept as the baseline with the agent unchanged. "Original expectations met" counts only the dataset's own checks. Task success also requires a relevant first dish and a completed order. The six failures have two causes, described in [baseline findings](docs/evaluation.md#baseline-findings).
+These are the first genuine results, kept as the baseline with the agent unchanged. "Original expectations met" counts only the dataset's own checks. Task success also requires a relevant first dish and a completed order. The six failures have two causes, described in [baseline findings](docs/evaluation.md#baseline-findings). Both were corrected later, and a [targeted rerun](docs/evaluation.md#targeted-rerun-after-corrections) of the eight affected or inconsistent intents passed 8 of 8. That is not a new full-run score.
 
 ## Authenticated MCP
 

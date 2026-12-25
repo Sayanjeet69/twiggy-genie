@@ -57,6 +57,19 @@ The run of 25 December 2026 is the baseline. The agent and the scoring rules did
 
 The run was interrupted once, after 19 intents, when Windows briefly locked the progress file. The evaluation script now retries. It resumed without repeating an intent or a request. That change did not touch the agent or the scoring.
 
+## Targeted rerun after corrections
+
+Both causes were corrected in commit `dd31a84`. The eight intents above then ran once more against Groq, with the same scoring rules and no retries. All eight passed with no violations, using 11 requests. The transcripts are in [eval-results-post-fix.json](eval-results-post-fix.json).
+
+This covers only the intents that failed or passed by chance. The other 32 did not run on the corrected agent with a real model, so **34 of 40 remains the only full-run result**.
+
+Known remaining limits:
+
+- A word that is in no catalogue dish name cannot be recognized. If the model shortens "mushroom biryani" to "biryani", Genie shows other biryanis without saying that there is no mushroom one.
+- "Egg fried rice, I am allergic to eggs" in one message, with no saved allergy, is refused safely but without alternatives.
+
+`tests/corrections.test.ts` covers both corrections. It also checks stated quantity, spice and delivery time against the original data. Those checks are separate from the scores.
+
 ## Not measured
 
 - The dataset has no expectation for spice, delivery time, "light", "for two" or how good a suggestion is, so these are not scored.
