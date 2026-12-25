@@ -40,6 +40,7 @@ import {
   type Attempt,
   type World,
 } from "./eval-run.js";
+import { writeJson } from "./eval-save.js";
 import { isLocal, localDatabase, lunchClock } from "./local-database.js";
 
 // End-to-end evaluation of the supplied intents. See docs/evaluation.md.
@@ -130,11 +131,6 @@ function agentDigest() {
       .map((f) => digest(readFileSync(f, "utf8").replaceAll("\r\n", "\n")))
       .join(),
   );
-}
-function writeJson(file: string, value: unknown) {
-  // Never leaves a half-written file behind.
-  writeFileSync(file + ".tmp", JSON.stringify(value, null, 1) + "\n");
-  renameSync(file + ".tmp", file);
 }
 function publish(result: Report, about: Record<string, unknown>) {
   writeJson(published, { ...about, ...result });

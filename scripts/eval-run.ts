@@ -347,6 +347,7 @@ export async function converse(
   attempt: Attempt,
   request: Request,
 ) {
+  if (attempt.stage === "done") return;
   const { transcript } = attempt;
   const note = async (part: string, job: () => Promise<void>) => {
     try {

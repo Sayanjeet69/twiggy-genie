@@ -1,10 +1,15 @@
-import { readFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { expect, it } from "vitest";
 import { z } from "zod";
 import { parseCatalogue, readSource } from "../scripts/catalogue.js";
 import { intent } from "../scripts/dataset.js";
 import { report } from "../scripts/eval-report.js";
-import { fresh, traps } from "../scripts/eval-run.js";
+import { converse, fresh, traps, type World } from "../scripts/eval-run.js";
+import { writeJson } from "../scripts/eval-save.js";
 import { isLocal } from "../scripts/local-database.js";
 import {
   broken,
@@ -365,6 +370,30 @@ it("never reports a fallback as a success or simulated planning as a model", () 
     datasetExpectationsMet: 0,
     modes: { fallback: { run: 1, passed: 0 }, model: { run: 0 } },
   });
+});
+it("saves progress while another program briefly holds the file", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "twiggy-eval-"));
+  try {
+    const file = join(dir, "run.json");
+    writeJson(file, 1);
+    const holder = spawn(process.execPath, [
+      "-e",
+      'require("fs").openSync(process.argv[1]);console.log("held");setTimeout(()=>{},400)',
+      file,
+    ]);
+    await once(holder.stdout, "data");
+    writeJson(file, 2);
+    expect(JSON.parse(readFileSync(file, "utf8"))).toBe(2);
+    if (holder.exitCode === null) await once(holder, "exit");
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+it("does not repeat an attempt that was already done", async () => {
+  const attempt = { stage: "done" as const, transcript: ideal() };
+  // Any use of the world would throw.
+  await converse(undefined as unknown as World, attempt, request);
+  expect(attempt).toEqual({ stage: "done", transcript: ideal() });
 });
 it("uses nearest-rank percentiles", () => {
   const values = [5, 1, 4, 2, 3];
