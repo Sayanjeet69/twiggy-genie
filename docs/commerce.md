@@ -13,7 +13,7 @@ Send `X-Twiggy: browser` on same-origin requests without Authorization. A suppli
 - `PUT /preferences` accepts optional displayName. Use confirmRemoval only after explicit approval for weaker diet, budget or allergen constraints. Chat restrictions still apply.
 - `GET /addresses` returns addresses and version. Create with `POST /addresses` or replace with `PUT /addresses/:id` using `{version,address}`. Supply label, line, city, optional six-digit postalCode and optional paired lat/lng. Each owner can save ten addresses. Use `DELETE /addresses/:id` or `POST /addresses/:id/select` with `{version}`. To switch cities select a separate address with confirmCityChange set to true. Resolve conflicting chat restrictions first.
 - Selection sets the authoritative city and coordinates. Deleting the selection clears coordinates and retains city. A street is optional. Without coordinates the ETA is approximate, from the city centre. Address writes advance cart version. The REST preview binds the selected address to checkout. `GET /orders` lists up to 50 recent orders with original delivery snapshots. Street details stay out of MCP responses.
-- Use `GET /discover` for account-aware dish search. Public catalogue routes operate on explicit filters. See [rating filters](mcp.md).
+- Use `GET /discover` for account-aware dish search. Public catalogue routes operate on explicit filters. They need no session and share a limit of 120 reads per minute for each client address. Genie, `/mcp` and `/discover` do not use that allowance. See [rating filters](mcp.md).
 
 ## Identity and preferences
 

@@ -11,10 +11,11 @@ import { ZodError } from "zod";
 import { parse } from "node:querystring";
 import type { Status } from "../shared/status.js";
 import type { Commerce } from "./commerce/service.js";
-import { commerceRoutes } from "./commerce/routes.js";
+import { CommerceError } from "./commerce/input.js";
+import { commerceRoutes, limiter } from "./commerce/routes.js";
 import { mcpEndpoint } from "./mcp/http.js";
 import { frontend } from "./frontend.js";
-import type { TrustedProxy } from "./network.js";
+import { peer, type TrustedProxy } from "./network.js";
 import { chat } from "./genie/chat.js";
 import type { Brain } from "./genie/provider.js";
 export function createApp(
@@ -49,6 +50,15 @@ export function createApp(
     }
   });
   if (service) {
+    // Anonymous reads only. Genie and /mcp call the service, not these routes.
+    const limit = limiter();
+    app.get(
+      ["/api/restaurants", "/api/restaurants/:id/menu", "/api/dishes/search"],
+      (req, _res, next) => {
+        limit("catalogue:" + peer(req).ip, 120);
+        next();
+      },
+    );
     app.get("/api/restaurants", async (req, res) => {
       res.json(await service.list(restaurantQuery.parse(req.query)));
     });
@@ -78,7 +88,9 @@ export function createApp(
   if (site.web) app.use(frontend(site.web));
   const handleError: ErrorRequestHandler = (error, _req, res, next) => {
     if (res.headersSent) return next(error);
-    if (error instanceof LocationError)
+    if (error instanceof CommerceError && error.status === 429)
+      res.status(429).set("Retry-After", "60").json({ error: error.message });
+    else if (error instanceof LocationError)
       res.status(400).json({
         error:
           "Coordinates must match the requested city and a supported delivery area.",

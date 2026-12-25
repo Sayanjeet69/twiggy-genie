@@ -1,6 +1,10 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import type { IncomingMessage, ServerResponse } from "node:http";
+import {
+  createServer,
+  type IncomingMessage,
+  type ServerResponse,
+} from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, expect, it } from "vitest";
@@ -180,6 +184,54 @@ it("keeps a separate rate limit for each client behind the proxy", async () => {
   await guest("203.0.113.5", "198.51.100." + 9).expect(429);
   await guest("203.0.113.6").expect(201);
   await guest("2001:db8::1").expect(201);
+});
+it("limits public catalogue reads per client without touching Genie or MCP", async () => {
+  const server = createServer(from(site("railway"), edge)).listen(
+    0,
+    "127.0.0.1",
+  );
+  const local = site("railway").listen(0, "127.0.0.1");
+  try {
+    const paths = [
+      "/api/restaurants",
+      "/api/dishes/search",
+      "/api/restaurants/R001/menu",
+      "/api/dishes/search?unknown=1",
+    ];
+    const read = (path: string, ip = "203.0.113.5") =>
+      request(server).get(path).set(forwarded(ip));
+    // One shared allowance: missing venues and invalid searches count too.
+    for (let i = 0; i < 120; i++)
+      expect((await read(paths[i % 4])).status).not.toBe(429);
+    for (const path of paths) {
+      const refused = await read(path).expect(429);
+      expect(refused.body.error).toMatch(/rate limit/i);
+      expect(refused.headers["retry-after"]).toBe("60");
+    }
+    await read(paths[0]).set("X-Forwarded-For", "198.51.100.9").expect(429);
+    await read(paths[0], "203.0.113.6").expect(200);
+    await read("/api/health").expect(200);
+    await read("/api/ready").expect(200);
+    await read("/api/discover")
+      .set("X-Twiggy", "browser")
+      .set("Cookie", "__Host-twiggy=" + token)
+      .expect(200);
+
+    // The same process and address: Genie reaches the catalogue through /mcp.
+    for (let i = 0; i < 121; i++) await request(local).get(paths[0]);
+    await request(local).get(paths[0]).expect(429);
+    const chat = await request(local)
+      .post("/api/chat")
+      .set("Authorization", "Bearer " + token)
+      .send({ message: "Dosa" })
+      .expect(200);
+    expect(chat.text).toContain(
+      '{"type":"tool","name":"search_dishes","ok":true}',
+    );
+  } finally {
+    server.close();
+    local.close();
+  }
 });
 it("keeps browser cookies and same-origin checks behind the proxy", async () => {
   const app = from(site("railway"), edge);
