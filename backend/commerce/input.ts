@@ -43,11 +43,12 @@ export const prefs = z
     budget: z.int().min(1).max(10000000).nullable(),
   })
   .refine((p) => (p.lat === null) === (p.lng === null));
-export const evaluatorProfile = z.strictObject({
+// Unknown fields are dropped, so they cannot reach the user or session record.
+export const evaluatorProfile = z.object({
   diet: preferenceDiet,
   allergens: prefs.shape.exclusions.optional(),
   city,
-  budget: prefs.shape.budget.unwrap(),
+  budget: prefs.shape.budget.optional(),
 });
 export type EvaluatorProfile = z.infer<typeof evaluatorProfile>;
 export type Preferences = z.infer<typeof prefs>;

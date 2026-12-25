@@ -3,6 +3,7 @@ import { PrismaClient } from "../database/generated/client.js";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
+import { readFileSync } from "node:fs";
 import request from "supertest";
 import { connect } from "../backend/mcp/client.js";
 import { createApp } from "../backend/app.js";
@@ -600,6 +601,20 @@ async function scenario(tx: Tx) {
     console.log(
       "Evaluator profiles, expiry, ownership, high-value approval and safety invalidation passed.",
     );
+    // Every supplied profile, sent as is, must produce a working identity.
+    const intents: { profile: Record<string, unknown> }[] = JSON.parse(
+      readFileSync("data/intents.json", "utf8"),
+    );
+    assert.equal(intents.length, 40);
+    for (const { profile } of intents) {
+      const { token } = await rest("eval/token", "", profile);
+      const saved = await shop.mcpContext(token);
+      assert.equal(saved.preferences.diet, profile.diet);
+      assert.equal(saved.preferences.city, profile.city);
+      assert.equal(saved.preferences.budget, profile.budget ?? null);
+      assert.deepEqual(saved.preferences.exclusions, profile.allergens);
+    }
+    console.log("All 40 supplied evaluator profiles passed.");
     step = "revocation";
     await request(http)
       .delete("/api/sessions/current")

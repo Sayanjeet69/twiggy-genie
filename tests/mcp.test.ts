@@ -417,7 +417,6 @@ it.each([
   { budget: -1 },
   { budget: "500" },
   { budget: 1.5 },
-  { admin: true },
 ])("rejects invalid evaluator fields %j", async (patch) => {
   await request(app)
     .post("/api/eval/token")
