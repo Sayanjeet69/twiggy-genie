@@ -264,8 +264,9 @@ export async function verifyUI(
       await say("Order this.");
       assert(content().includes("Reply Yes") && !!button("Confirm items"));
       await say("Yes, but make it two.");
+      // The edit ends the first review. A new one for two portions needs its own yes.
       assert.equal(placed(), 1);
-      assert(!!button("Review checkout"));
+      assert(content().includes("2 × ") && !!button("Confirm items"));
       await say("Remove one");
       await say("Order this");
       await say("Yes, if it is available.");

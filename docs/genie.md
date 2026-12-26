@@ -44,6 +44,30 @@ The comment call receives the request, recent turns, the diet and the ID, name, 
 
 The allergen notice is shown with the cards instead of in every reply, and the review carries its own. Allergy conflicts, unverified allergens and checkout warnings still appear in the reply itself. Cross-contact is unknown.
 
+## Ordering in one turn
+
+“Order me a paneer biryani under ₹300” searches, adds the best match and ends at the review, all in one turn. Nothing is placed: the reply asks, and only the user's own typed “Yes” to the review in the browser approves it.
+
+How Genie decides (`backend/genie/intent.ts`, used by `turn.ts`):
+
+| The message                                                         | Genie                                                                                                           |
+| ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Asks, browses or compares: “show me”, “which is cheapest?”          | Answers. The cart is never changed.                                                                             |
+| Clearly orders: “order”, “get me”, “mangwa do”                      | Acts, if the dish or an explicit “you choose” is there.                                                         |
+| Orders, but one thing is missing: a dish, the city, which of two    | Asks one short question. The answer continues the order. Saved preferences are never asked for again.           |
+| Says no, wonders or quotes someone: “don't order”, “he said order…” | Never acts.                                                                                                     |
+| Unclear, such as “sort me out with dinner”                          | Acts only if the model also reads it as an order (`order` in the plan). Without the model it only shows dishes. |
+
+The rules read the sentence. The model can settle an unclear one but cannot turn a question or a “don't” into an order, and it has no way to approve one.
+
+Diet, allergens, city, limits and opening hours filter first. The existing ranking then picks, or the cheapest, fastest, mildest, spiciest or best rated if asked. An open “dinner” or “lunch” never becomes a dessert. A named dish that is missing is never replaced: Genie says so and shows alternatives, and the user picks. If they change the limit instead, the search returns to the dish they named. Only “raise my budget to ₹400” or “no time limit” loosens a stated limit.
+
+A cart that already has something is never cleared. The same restaurant needs “also” or “add”, or Genie asks. Another restaurant needs the switch button in the browser.
+
+After a review, “make it two”, “something cheaper”, “less spicy”, “no dairy” or “keep it under ₹500” ends that review, checks the whole cart again and shows a new one. A swap prefers the same kind of dish and never moves from a vegetarian or egg dish to meat. If an edit fails, the cart stays as it was. If the add worked but the review failed, the reply says so and nothing is added again.
+
+“Where is my order?” tracks the only active order, asks when there are several and says so when there is none. Asking whether an order can be cancelled cancels nothing.
+
 ## Examples
 
 Use “Veg dosa for two in Bengaluru under ₹300 each”, “₹500 total”, “no dairy or peanuts”, “other options”, “why”, “add the first one”, “set D2118 to 3” or “remove D2118” with an actual displayed ID. Choose a restaurant by replying with its R-number. An ETA needs a city. Without saved coordinates it is approximate and assumes the city centre. All estimates are simulated. A budget without “each” applies to the total. A stated budget is a hard limit. The saved profile budget is a default: dishes over it rank last with a label, and ordering them needs one extra approval. Saved diet and allergens always apply. Safety constraints persist separately from profile preferences. Search terms and result cards are temporary.
@@ -62,7 +86,7 @@ If no dish fits, or the requested dish contains an excluded allergen, the reply 
 
 ## Context and edits
 
-Ask for a missing city, conflicting diet, unverified allergen or ambiguous item. Otherwise use an explicit item ID, ordinal or unique name. Additions check the current cart version and re-read the menu for the displayed dish, restaurant and price. “Make it two” sets a line quantity, “add two more” increments, “remove one” decrements and “remove it” deletes the line. An empty cart can still refine discovery by quantity. “Another option” and “show more” continue the same list. “Something cheaper” compares with the leading pick. Try “restaurants rated at least 4.2, dish rating 4.5”.
+Ask for a missing city, conflicting diet, unverified allergen or ambiguous item. Otherwise use an explicit item ID, ordinal or unique name. Additions check the current cart version and re-read the menu for the displayed dish, restaurant and price. “Make it two” sets a line quantity, “add two more” increments, “remove one” decrements and “remove it” deletes the line. An empty cart can still refine discovery by quantity. “Another option” and “show more” continue the same list. “Something cheaper” compares with the leading pick, or with the dish in the cart during a review. Try “restaurants rated at least 4.2, dish rating 4.5”.
 
 “Swap the paneer for something less spicy” reads the cart, searches up to 20 eligible same-venue menu items within any stated limit, preferring one that keeps the cart inside the saved budget, and submits one atomic update. A cheaper swap works similarly. No suitable result leaves the cart intact. A failed or interrupted write requires a fresh cart check. Suspicious role and override instructions are refused. The planner has no authority to execute arbitrary tools.
 

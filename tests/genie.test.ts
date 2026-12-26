@@ -931,7 +931,9 @@ async function chat(token: string, message: string) {
   expect(events.at(-1)?.type).toBe("done");
   return events;
 }
-it.each(intents)(
+// Intents 1 and 2 ask for an order, so since Mission 11B they also change the cart.
+// This store has none. tests/ordering-intents.test.ts makes the same checks on all 40.
+it.each(intents.filter((i) => i.id > 2))(
   "intent $id · $profile.city · $text",
   async ({ id, text, profile, expect: expected }) => {
     const saved = prefs.parse({ ...empty, ...profileFields(profile) });

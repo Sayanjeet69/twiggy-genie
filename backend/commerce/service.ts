@@ -425,6 +425,22 @@ export function commerce(run: Run, now = () => new Date(), speed = 15) {
       rows.filter((o) => statusAt(o.status, o.placedAt, at) === "DELIVERED"),
     );
   }
+  async function underway(tx: Tx, userId: string) {
+    const at = now();
+    const rows = await tx.order.findMany({
+      where: { userId, status: { notIn: ["CANCELLED", "DELIVERED"] } },
+      orderBy: [{ placedAt: "desc" }, { id: "desc" }],
+      take: 5,
+      select: orderFields,
+    });
+    return rows
+      .filter((o) => statusAt(o.status, o.placedAt, at) !== "DELIVERED")
+      .map(({ id, total, items }) => ({
+        id,
+        total,
+        dishes: items.map((i) => i.name).join(", "),
+      }));
+  }
   async function discovery(bearer: string, query: Search, menu = false) {
     return run(async (tx) => {
       const owner = await lockOwner(tx, digest(bearer), now);
@@ -465,6 +481,7 @@ export function commerce(run: Run, now = () => new Date(), speed = 15) {
   async function beginTurn(
     bearer: string,
     change: (state: Safety, p: Preferences) => Safety,
+    withOrders = false,
   ) {
     return run(async (tx) => {
       const owner = await lockOwner(tx, digest(bearer), now);
@@ -485,6 +502,8 @@ export function commerce(run: Run, now = () => new Date(), speed = 15) {
         version,
         priorVersion: owner.version,
         venue,
+        // Only this user's orders that are still on their way.
+        active: withOrders ? await underway(tx, owner.userId) : undefined,
       };
     });
   }

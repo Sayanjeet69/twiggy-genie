@@ -183,3 +183,57 @@ it("labels a city-centre estimate as approximate at checkout", async () => {
   ).toBe(false);
   expect(ui.text()).toContain("assume the centre of Bengaluru");
 });
+/** One finished turn: Genie stored a dish and holds a review reference for it. */
+function ordered(w: ReturnType<typeof world>) {
+  const lead = "I chose Dosa from Lotus for ₹343 and added it to your cart.";
+  const answer = {
+    type: "answer",
+    text: lead + " Nothing has been placed yet. Shall I place this order?",
+    lead,
+    limits: {},
+    quote: { reference: "quote_" + "a".repeat(64), version: 2 },
+  };
+  w.on["POST chat"] = () => {
+    w.profile.version = 2;
+    w.review.version = 2;
+    return new Response(
+      [answer, { type: "done" }].map((e) => JSON.stringify(e) + "\n").join(""),
+      { headers: { "Content-Type": "application/x-ndjson" } },
+    );
+  };
+  return { lead, answer };
+}
+it("keeps Genie's reason above one verified review and waits for a typed yes", async () => {
+  const w = world();
+  const { lead, answer } = ordered(w);
+  const ui = await open(w);
+  await ui.say("Order me a dosa");
+  await ui.see(() => ui.text().includes("Reply Yes to confirm."));
+  expect(ui.text()).toContain(lead);
+  // The browser's own review replaces the server's closing question.
+  expect(ui.text()).not.toContain("Shall I place this order?");
+  expect(ui.sent("checkout/preview").map((c) => JSON.parse(c.body))).toEqual([
+    { version: 2, reference: answer.quote.reference },
+  ]);
+  expect(ui.sent("checkout/confirm")).toHaveLength(0);
+  expect(ui.sent("orders")).toHaveLength(0);
+  await ui.say("yes");
+  await ui.see(() => ui.text().includes(orderId));
+  expect(ui.sent("orders")).toHaveLength(1);
+  expect(ui.sent("chat")).toHaveLength(1);
+});
+it("does not ask for approval when the review could not be prepared", async () => {
+  const w = world();
+  const { lead } = ordered(w);
+  w.on["POST checkout/preview"] = () =>
+    Response.json({ error: "Cart changed" }, { status: 409 });
+  const ui = await open(w);
+  await ui.say("Order me a dosa");
+  await ui.see(() => ui.document.querySelector('[role="alert"]'));
+  expect(ui.text()).toContain(lead);
+  expect(ui.text()).not.toContain("Shall I place this order?");
+  await ui.say("yes");
+  await ui.see(() => ui.text().includes("No active review"));
+  expect(ui.sent("checkout/confirm")).toHaveLength(0);
+  expect(ui.sent("orders")).toHaveLength(0);
+});

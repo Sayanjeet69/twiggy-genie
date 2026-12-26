@@ -597,7 +597,10 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
               ];
             }
             if (event.type === "answer") {
-              item.answer = event.text;
+              // Only the browser's own review may ask for approval.
+              item.answer = event.quote
+                ? (event.lead ?? "Your cart is ready to review.")
+                : event.text;
               item.picks = event.picks;
               item.list = event.list?.id;
               setList(event.list);
@@ -632,7 +635,7 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
           },
         );
         if (quote && generation === revision && !stop.signal.aborted) {
-          item.answer = await checkout.advance(true, quote, policy);
+          item.answer += " " + (await checkout.advance(true, quote, policy));
           render();
         }
       } catch (e) {

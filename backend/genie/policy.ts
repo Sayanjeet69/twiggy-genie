@@ -95,12 +95,36 @@ export function normalizeRequest(raw: string) {
   if (/^(?:order dikhao|order preview dikhao|order check karo)$/.test(text))
     return "preview order";
   if (
-    !/\b(?:chahiye|chahie|nahi|nahin|nhi|mat|rupaye|rupay|andar|shakahari|teekha|tikha|anda|bina|se allergy|karo|kuch|haan|hata do|non veg)\b/.test(
+    /^(?:(?:nahi|nahin|nhi|no|accha|acha|ok),? )?(?:kuch )?(?:aur|doosra|dusra|alag)(?: options?| dish)? (?:dikhao|dikha do|dikhaiye)$/.test(
+      text,
+    )
+  )
+    return "show more";
+  if (
+    /^(?:(?:thoda|kuch|isse|is se|aur|koi) )*(?:sasta|sasti|saste)(?: (?:wala|wali|wale|kuch))?(?: (?:dikhao|chahiye|chahie|do|dena|hai))?$/.test(
+      text,
+    )
+  )
+    return "something cheaper";
+  if (
+    /^(?:(?:thoda|kuch|isse) )*kam (?:teekha|tikha|spicy)(?: (?:wala|wali|kar do|karo|chahiye|do))*$/.test(
+      text,
+    )
+  )
+    return "make it less spicy";
+  if (
+    !/\b(?:chahiye|chahie|nahi|nahin|nhi|mat|rupaye|rupay|andar|shakahari|teekha|tikha|anda|bina|se allergy|karo|kuch|haan|hata do|non veg|mangwa|mangao|mangwao|order kar|mere liye)\b/.test(
       text,
     )
   )
     return raw;
-  return normalizeConstraints(text);
+  // "Do masala dosa order karo" is two. The "do" of "kar do" is not a number.
+  return normalizeConstraints(
+    text.replace(
+      /(?<!\b(?:kar|karwa|mangwa|manga|bhej|la|de|bana|hata|dikha|bata) )\b(ek|do|teen|chaar|paanch) (?!(?:you|i|we|they|not|no)\b)(?=(?:[a-z-]+ ){1,5}(?:order|mangwa\w*|manga\w*|chahiye|chahie|bhej)\b)/g,
+      (_, n: string) => number[n] + " ",
+    ),
+  );
 }
 function normalizeConstraints(text: string) {
   let out = text
@@ -198,6 +222,14 @@ const choose =
   "Those dietary instructions conflict or are unclear. Which category should I use for this search?";
 const meatQuestion =
   "I cannot exclude individual meats or fish reliably. Should I search vegetarian dishes only, or egg dishes? I’ll keep meat and fish excluded.";
+/** A whole city name. "Hyderabadi biryani" is a dish, not a place. */
+const cityIn = (text: string) =>
+  (Object.keys(centres) as (keyof typeof centres)[]).find((k) =>
+    new RegExp(
+      "\\b" + (k === "Bengaluru" ? "(?:bengaluru|bangalore)" : k) + "\\b",
+      "i",
+    ).test(text),
+  );
 const placePattern = new RegExp("\\b(?:in |near )?(?:" + places + ")\\b", "gi");
 
 // Only a standalone, term-specific correction can retract an unknown exclusion.
@@ -250,7 +282,7 @@ function foodPolicy(
     .replace(/\b0 (?=[a-z])/g, "zero ")
     .replace(placePattern, " ")
     .replace(
-      /(?:\b(?:under|within|below|at most|up to|budget(?: of)?|less than|max(?:imum)?|in|eta)\s*)?(?:₹|rs\.?)?\s*\d+\s*(?:rupees|minutes?|mins?|each|total|per (?:item|dish))?\b/g,
+      /(?:\b(?:under|within|below|at most|up to|budget(?: of| to)?|less than|max(?:imum)?|in|eta)\s*)?(?:₹|rs\.?)?\s*\d+\s*(?:rupees|minutes?|mins?|each|total|per (?:item|dish))?\b/g,
       " ",
     )
     .replace(
@@ -296,7 +328,7 @@ function foodPolicy(
       const negation = exclusionStart.exec(phrase);
       if (negation) allergy = negation[0].startsWith("allerg");
       const newClause =
-        /^(?:i (?:am|want|need|prefer)|i'm|show me|find|make it|only |strictly |(?:veg|jain|nonveg) (?:only|lunch|dinner|food)|(?:mild|less spicy|light)(?: (?:breakfast|lunch|dinner|meal|food))?$)/.test(
+        /^(?:i (?:am|want|need|prefer)|i'm|show me|find|make it|only |strictly |(?:veg|jain|nonveg) (?:only|lunch|dinner|food)|(?:mild|less spicy|light)(?: (?:breakfast|lunch|dinner|meal|food))?$|(?:veg|jain)$)/.test(
           phrase,
         );
       const continuation: boolean =
@@ -378,6 +410,9 @@ export function refine(
     invalid = false;
   const text = (corrected ? "" : numeric(message))
     .replace(/\b(?:(?:no|not) more than|not (?:above|over))\b/g, "at most")
+    // "The best rated" and "the least spicy" order the results. They set no limit.
+    .replace(/\b(?:best|highest|top)[- ](?:rated|ratings?)\b/g, " ")
+    .replace(/\b(?:least|most) spicy\b/g, " ")
     .replace(
       /\b(?:(restaurants?|dishes|dish|food)\s+)?(?:with\s+)?(?:a\s+)?(?:minimum\s+)?(?:ratings?|rated|stars?)\s*(?:of |at least |above |over |>=\s*)?(\d+(?:\.\d+)?)\+?(?:\s*(?:stars?|\/5))?|\b(?:at least )?(\d+(?:\.\d+)?)\+?[- ]stars?(?: (restaurants?|dishes|dish))?/g,
       (_, a, b, c, d) => {
@@ -422,11 +457,7 @@ export function refine(
   let problem = food.problem;
   let question: DietQuestion | undefined;
   if (excluded.size) f.excludeAllergens = [...excluded];
-  const city = (Object.keys(centres) as (keyof typeof centres)[]).find(
-    (k) =>
-      text.includes(k.toLowerCase()) ||
-      (k === "Bengaluru" && text.includes("bangalore")),
-  );
+  const city = cityIn(text);
   try {
     // A new explicit exclusion supersedes a chat selection that it rules
     // out. A saved diet still has to agree with the resulting selection.
@@ -511,7 +542,7 @@ export function refine(
   }
   if (anytime && times.length) questions.add("eta");
   for (const m of bounds.matchAll(
-    /(?:under|within|below|at most|up to|budget(?: of)?|less than|max(?:imum)?|₹|rs\.?)\s*(?:₹|rs\.?)?\s*(\d+)\b(?!\s*min)/g,
+    /(?:under|within|below|at most|up to|budget(?: of| to)?|less than|max(?:imum)?|₹|rs\.?)\s*(?:₹|rs\.?)?\s*(\d+)\b(?!\s*min)/g,
   )) {
     const each =
       /^\s*(?:each|per|a piece)/.test(bounds.slice(m.index + m[0].length)) ||
@@ -537,13 +568,23 @@ export function refine(
     }
   }
   for (const key of minimum) questions.add(key);
+  // Prices and times are not portions.
+  const counted = text
+    .replace(/\ba couple(?: of)?\b/g, "2")
+    .replace(
+      /(?:under|within|below|at most|up to|budget(?: of| to)?|less than|max(?:imum)?|₹|rs\.?)\s*(?:₹|rs\.?)?\s*\d+|\d+\s*(?:min(?:ute)?s?|rupees?|rs)\b/g,
+      " , ",
+    );
   const amount =
     text.match(
       /\b(?:for|make it|quantity|order|get me|i want|show me|find|need|bring me)\s+(\d+)\b(?!\s*min)/,
     )?.[1] ??
+    counted.match(
+      /\b(?:order|get|bring|grab|buy|fetch|have|take|add)(?: me| us)? (\d+)\b/,
+    )?.[1] ??
     text.match(/^(?:please )?(\d+)\b/)?.[1] ??
-    text.match(
-      /\b(\d+) (?:servings|portions|plates|people|of them|dosas?|biryanis?|pizzas?|burgers?)\b/,
+    counted.match(
+      /\b(\d+) (?:servings|portions|plates|people|of them|(?:[a-z]+ ){0,3}?(?:dosas?|biryanis?|pizzas?|burgers?|noodles|rice|upmas?|vadas?|parathas?|thalis?|rolls?|curry|jamuns?|brownies?|salads?|chaats?|khichdis?))\b/,
     )?.[1];
   if (amount) f.quantity = Number(amount);
   if ((f.quantity ?? 1) > 100 || f.quantity === 0)
@@ -578,7 +619,7 @@ export function refine(
       name,
     ) ||
     cuisines.includes(name) ||
-    Object.keys(centres).some((c) => name.includes(c.toLowerCase()));
+    !!cityIn(name);
   // The model may shorten or drop a dish that the user named in full.
   const asked = fullerDish(dish && !vague(dish) ? dish : "", named.map(plain));
   if (asked) {
@@ -595,8 +636,9 @@ export function refine(
   if (
     name &&
     name !== dish &&
-    !Object.keys(centres).some((c) => name.includes(c.toLowerCase())) &&
-    name !== "bangalore" &&
+    !cityIn(name) &&
+    // "From the street food menu" is a cuisine.
+    !cuisines.some((c) => name.includes(c)) &&
     (explicit || /\b(restaurant|menu|cafe|house|kitchen|hub)\b/.test(text))
   )
     f.restaurant = name;
@@ -620,7 +662,7 @@ export function refine(
   }
   if (!problem && !f.city)
     problem =
-      "Which city should I search? Bengaluru, Mumbai, Delhi, Hyderabad, Pune or Chennai?";
+      "Which city should I search: Bengaluru, Mumbai, Delhi, Hyderabad, Pune or Chennai?";
   if (
     !problem &&
     /^(?:something nice|whatever|make it \d+|that one|add it)[.! ]*$/.test(
@@ -644,6 +686,7 @@ export function refine(
   else if (kept.length) problem = unverified(kept);
   return {
     filters: f,
+    amount,
     problem,
     conflict: conflict && !!f.city,
     question,

@@ -500,7 +500,8 @@ describe("provider failures", () => {
       max_total?: number;
     };
   }[] = JSON.parse(readFileSync("data/intents.json", "utf8"));
-  it.each(intents)(
+  // Intents 1 and 2 need a cart. tests/ordering-intents.test.ts checks all 40.
+  it.each(intents.slice(2))(
     "intent $id keeps its limits without a model · $text",
     async ({ text, profile, expect: wanted }) => {
       vi.spyOn(console, "log").mockImplementation(() => {});

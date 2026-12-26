@@ -27,7 +27,7 @@ Point both database URLs at the same isolated development database with all five
 
 ## Ask Genie
 
-Try “Veg dosa in Bengaluru”, “make it two, no peanuts” and “add the first one”. Orders are simulated. Try “make it two”, “add one more”, “remove one” or “swap it for something cheaper”. Say “Order this” to review the cart, then “Yes” to approve and place it. Above ₹2,000, or over your usual budget, confirm again in a separate message. The browser handles approvals. Manual checkout remains available. Reloading restores the current browser session for up to 24 hours. See the [agent guide](docs/genie.md) for the evaluation commands and session limits.
+Try “Order me a veg dosa in Bengaluru” to go straight to a review, or browse with “Veg dosa in Bengaluru”, “make it two, no peanuts” and “add the first one”. Orders are simulated. Try “make it two”, “add one more”, “remove one” or “swap it for something cheaper”. Say “Order this” to review the cart, then “Yes” to approve and place it. Above ₹2,000, or over your usual budget, confirm again in a separate message. The browser handles approvals. Manual checkout remains available. Reloading restores the current browser session for up to 24 hours. See the [agent guide](docs/genie.md) for the evaluation commands and session limits.
 
 ## Evaluation results
 

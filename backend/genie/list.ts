@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { results } from "./cart.js";
+import type { Aspect } from "./intent.js";
+import { measure } from "./words.js";
 import type { Call, Memory } from "./turn.js";
 
 /** What has been shown under one set of filters, and how far each source was read. */
@@ -11,6 +13,7 @@ export type Listing = {
 };
 const size = 3;
 const depth = 20;
+type Kitchen = { restaurant: { cuisine?: string } };
 const key = ({ filters, narrow, menu }: Memory) =>
   JSON.stringify([
     Object.entries({ ...filters, ...narrow })
@@ -48,8 +51,22 @@ export async function matching(
   state: Memory,
   call: Call,
   more = false,
-  { without = [], tries = 4 }: { without?: string[]; tries?: number } = {},
+  {
+    without = [],
+    tries = 4,
+    keep = () => true,
+    best,
+  }: {
+    without?: string[];
+    tries?: number;
+    /** Leaves out choices that fit every limit but not the occasion. */
+    keep?: (pick: Memory["picks"][number] & Kitchen) => boolean;
+    /** Puts the best of all matches first, such as the cheapest. */
+    best?: Aspect;
+  } = {},
 ) {
+  // The best can be on any page, so every page within the call limit is read first.
+  const wanted = best ? Infinity : size;
   const { city, restaurant, cuisine, ...rest } = {
     ...state.filters,
     ...state.narrow,
@@ -70,10 +87,11 @@ export async function matching(
     if (!source) continue;
     // Zero marks a source that has nothing left.
     while (
-      picks.length < size &&
+      picks.length < wanted &&
       pages[source] !== 0 &&
-      calls++ < (picks.length ? Math.min(tries, 3) : tries)
+      calls < (picks.length ? Math.min(tries, 3) : tries)
     ) {
+      calls++;
       const page = pages[source] ?? 1;
       const at = { limit: depth, ...(page > 1 ? { page } : {}) };
       const data = results.parse(
@@ -95,17 +113,29 @@ export async function matching(
           // A menu cannot be filtered by cuisine, so check it here.
           (!cuisine ||
             (p.restaurant.cuisine?.toLowerCase() ?? cuisine) === cuisine) &&
-          !skip.has(p.id),
+          !skip.has(p.id) &&
+          keep(p),
       );
-      const taken = usable.slice(0, size - picks.length);
+      const taken = usable.slice(0, wanted - picks.length);
       for (const p of taken) skip.add(p.id);
       picks.push(...taken);
       if (usable.length === taken.length)
         pages[source] = page * depth < data.total ? page + 1 : 0;
     }
   }
+  // Complete means that every match was read, so "the cheapest" is a fact.
+  const complete = Object.values(pages).every((page) => page === 0);
+  if (best)
+    return {
+      picks: picks
+        .sort((a, b) => measure(a, best) - measure(b, best))
+        .slice(0, size),
+      notice,
+      calls,
+      complete,
+    };
   if (known) known.pages = { ...known.pages, ...pages };
-  return { picks, notice };
+  return { picks, notice, calls, complete };
 }
 
 const polite = (text: string) =>

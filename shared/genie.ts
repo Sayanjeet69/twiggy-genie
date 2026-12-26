@@ -45,6 +45,8 @@ export type PickCard = {
   total: number;
   allergens: string[];
   explanation: string[];
+  rating?: number;
+  eta?: { kind: string; minutes: number | null };
 };
 /** A restaurant switch that is waiting for the user's own approval in the browser. */
 export type Change = {
@@ -68,6 +70,8 @@ export type ChatEvent =
       limits: Limits;
       orderId?: string;
       quote?: { reference: string; version: number };
+      /** What Genie just did, to stand above the browser's own review of the quote. */
+      lead?: string;
     }
   | { type: "delta" | "error"; text: string }
   // Which planner handled the turn. Rules need no model. Fallback means it failed.

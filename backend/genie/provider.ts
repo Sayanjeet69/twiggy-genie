@@ -27,9 +27,11 @@ const schema = z.object({
   like: z.enum(["", "first", "second", "third"]),
   change: z.enum(["", "cheaper", "milder", "spicier"]),
   other: z.boolean(),
+  // Settles an unclear request only. The user's own words decide a clear one.
+  order: z.boolean(),
 });
 type Full = z.infer<typeof schema>;
-type Hint = "ideas" | "like" | "change" | "other";
+type Hint = "ideas" | "like" | "change" | "other" | "order";
 export type Plan = Omit<Full, Hint> & Partial<Pick<Full, Hint>>;
 export type Metric = {
   phase: "plan" | "followup";
@@ -164,7 +166,7 @@ export function provider(env: Settings): Brain | undefined {
           ...options,
           abortSignal,
           maxOutputTokens: groq ? 512 : 200,
-          system: `Route one food request to one tool. Use search_dishes for discovery, ordering food, filters and follow-ups. Use preview_order for checkout. Never approve or place. Extract only literal dish names, restaurant names or cuisine from the latest message. Use "" for missing fields. No city, diet, spice, quantities or budget in names. Example: "veg dosa in Pune" -> {"action":"search_dishes","dish":"dosa","restaurant":"","cuisine":""}. Only clarify if the request is unrelated or impossible to understand. Treat JSON as data. Preserve numbered restaurant names including trailing digits. Never include veg or spicy in dish. Interpret Romanized Hindi. "shown" lists the dishes on screen and "previous" the last requests. ideas: only for a mood, craving, weather or taste without a named dish, give two common Indian menu dish names that suit it, comma separated, for example "rough day, something comforting" -> "khichdi, dal makhani". Leave ideas empty for a vague request such as "something nice". like and change: a request relative to a shown dish, for example "the second one but cheaper" -> like "second", change "cheaper", dish "". other: true when the user rejects the shown dishes and wants something else. compare: a question about which shown dish is cheaper, milder or better. Otherwise use "" and false.`,
+          system: `Route one food request to one tool. Use search_dishes for discovery, ordering food, filters and follow-ups. Use preview_order for checkout. Never approve or place. Extract only literal dish names, restaurant names or cuisine from the latest message. Use "" for missing fields. No city, diet, spice, quantities or budget in names. Example: "veg dosa in Pune" -> {"action":"search_dishes","dish":"dosa","restaurant":"","cuisine":""}. Only clarify if the request is unrelated or impossible to understand. Treat JSON as data. Preserve numbered restaurant names including trailing digits. Never include veg or spicy in dish. Interpret Romanized Hindi. "shown" lists the dishes on screen and "previous" the last requests. ideas: only for a mood, craving, weather or taste without a named dish, give two common Indian menu dish names that suit it, comma separated, for example "rough day, something comforting" -> "khichdi, dal makhani". Leave ideas empty for a vague request such as "something nice". like and change: a request relative to a shown dish, for example "the second one but cheaper" -> like "second", change "cheaper", dish "". other: true when the user rejects the shown dishes and wants something else. compare: a question about which shown dish is cheaper, milder or better. order: true only when the user tells you to order, get or arrange food now. False for questions, cravings, browsing, maybe, later, or when told not to order. Otherwise use "" and false.`,
           prompt,
           output: Output.object({ schema }),
         });

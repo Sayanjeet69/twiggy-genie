@@ -379,7 +379,12 @@ export async function converse(
     world.save();
     // The same user every time: accept the first dish shown, review, approve.
     const first = await say(world, attempt, request.text);
-    if (first.answer?.picks?.length) {
+    const { answer: reply } = first;
+    // An explicit order may already have stored its dish and be waiting at the review.
+    // Adding again would order it twice, so go straight to the approval.
+    if (reply?.quote && first.cart.length)
+      await note("checkout", () => approve(world, attempt, reply));
+    else if (reply?.picks?.length) {
       const added = await say(world, attempt, "add the first one");
       if (added.cart.length) {
         const { answer } = await say(world, attempt, "order this");

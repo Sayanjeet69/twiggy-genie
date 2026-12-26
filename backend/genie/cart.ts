@@ -11,11 +11,13 @@ const venue = z.object({
   available: z.boolean(),
 });
 export const venues = z.object({ items: z.array(venue), total: z.number() });
+const estimate = z.object({ kind: z.string(), minutes: z.number().nullable() });
 export const results = z.object({
   items: z.array(
     z.object({
       id: z.string(),
       name: z.string(),
+      veg_type: z.string().optional(),
       spice_level: z.number().optional(),
       price: z.number(),
       quantity: z.number(),
@@ -23,8 +25,12 @@ export const results = z.object({
       allergens: z.array(z.string()),
       restaurant: venue,
       explanation: z.array(z.string()),
+      rating: z.number().optional(),
+      eta: estimate.optional(),
     }),
   ),
+  /** What this user ordered at least twice, most often first. */
+  inferred: z.object({ dishes: z.array(z.string()) }).optional(),
   allergyNotice: z.string(),
   total: z.number().default(0),
 });
@@ -35,6 +41,7 @@ export const cart = z.object({
   warnings: z.array(z.string()).default([]),
   items: z.array(
     z.object({
+      veg_type: z.string().optional(),
       spice_level: z.number().optional(),
       dishId: z.string(),
       quantity: z.number(),
@@ -78,6 +85,14 @@ function target<T extends { name: string }>(
   );
   return hits.length === 1 ? hits[0] : undefined;
 }
+/** "Mysore Masala Dosa (Special)" is a dosa. */
+const kindOf = (name: string) =>
+  name
+    .toLowerCase()
+    .replace(/\s*\(.*?\)/g, "")
+    .trim()
+    .split(" ")
+    .at(-1)!;
 export async function cartEdit(
   state: Memory,
   text: string,
@@ -85,8 +100,17 @@ export async function cartEdit(
   saved: Preferences,
   call: Call,
   priorVersion = version,
+  /** Swap only for the same kind of dish, and name it in `missing` if there is none. */
+  alike = false,
 ): Promise<
-  string | { text: string; picks?: PickCard[]; change?: Change } | undefined
+  | string
+  | {
+      text: string;
+      picks?: PickCard[];
+      change?: Change;
+      missing?: Pick<PickCard, "price" | "spice_level">;
+    }
+  | undefined
 > {
   const swap = swapRequest(text);
   const set = text.match(/^(?:actually,? )?make (?:it|that|this) (\d+)$/);
@@ -121,12 +145,13 @@ export async function cartEdit(
       : "Which item? Use a dish ID from " +
           (adding ? "your latest results." : "your cart.");
   const budget = state.filters.maxTotal ?? Infinity;
-  const result = (value: unknown) => {
+  const result = (value: unknown, note = "") => {
     const view = cart.parse(value);
     // Only this verified step moves the list. One that was already stale stays stale.
     if (state.pickVersion === version && view.version === version + 1)
       state.pickVersion = view.version;
     state.focus = "cart";
+    state.edited = { version: view.version, empty: !view.items.length };
     if (!view.items.length) state.venue = undefined;
     return (
       "Cart updated. " +
@@ -135,7 +160,7 @@ export async function cartEdit(
           view.items.map((i) => i.quantity + " × " + i.name).join(", ") +
           ". "
         : "It is empty now. ") +
-      ["Subtotal ₹" + view.subtotal + ".", ...view.warnings].join(" ")
+      [note + "Subtotal ₹" + view.subtotal + ".", ...view.warnings].join(" ")
     );
   };
   if (swap && item) {
@@ -165,6 +190,7 @@ export async function cartEdit(
         quantity: item.quantity,
         maxPrice,
         maxSpice,
+        minSpice: state.filters.minSpice,
         limit: 20,
       }),
     );
@@ -174,14 +200,26 @@ export async function cartEdit(
         p.restaurant.available &&
         p.price <= maxPrice &&
         (p.spice_level ?? 6) <= maxSpice &&
+        // Someone who chose a vegetarian or egg dish is never moved to meat.
+        (item.veg_type === "nonveg" ||
+          p.veg_type === "veg" ||
+          p.veg_type === item.veg_type) &&
         !current.items.some((i) => i.dishId === p.id),
     );
-    // Prefer a swap that keeps the whole cart inside the saved budget.
+    // Prefer the same kind of dish, then one that keeps the cart inside the saved budget.
+    const kind = kindOf(item.name);
+    const same = eligible.filter((p) => kindOf(p.name) === kind);
+    if (alike && !same.length)
+      return {
+        text: `There is no ${swap.reason} ${kind} at this restaurant.`,
+        missing: { price: item.unitPrice, spice_level: item.spice_level },
+      };
     const others = current.subtotal - item.quantity * item.unitPrice;
+    const choices = same.length ? same : eligible;
     const alt =
-      eligible.find(
+      choices.find(
         (p) => others + item.quantity * p.price <= (saved.budget ?? Infinity),
-      ) ?? eligible[0];
+      ) ?? choices[0];
     if (!alt) return unchanged;
     return result(
       await call("update_cart", {
@@ -190,6 +228,9 @@ export async function cartEdit(
         quantity: item.quantity,
         replacement: { dishId: alt.id, reason: swap.reason, price: alt.price },
       }),
+      swap.reason === "milder"
+        ? `That is spice ${alt.spice_level} out of 5 instead of ${item.spice_level}. `
+        : `That is ₹${alt.price} each instead of ₹${item.unitPrice}. `,
     );
   }
   const dishId = pick?.id ?? item!.dishId;
@@ -264,7 +305,13 @@ export async function cartEdit(
   const { id, name, city } = pick.restaurant;
   state.venue = { id, name, city };
   // After the first dish, choices from the same restaurant are the useful ones.
-  if (current.items.length || state.pickVersion !== version + 1) return done;
+  // On the way to a review, the shown list already holds the other choices.
+  if (
+    current.items.length ||
+    state.checkout ||
+    state.pickVersion !== version + 1
+  )
+    return done;
   const near = await matching(
     { ...state, list: undefined, menu: id },
     call,

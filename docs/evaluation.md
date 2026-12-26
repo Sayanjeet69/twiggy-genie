@@ -10,12 +10,14 @@ For each intent the driver starts the Express app on loopback with a local Postg
 
 1. Create a normal session and save the profile through `PUT /api/preferences`.
 2. Send the original text to `POST /api/chat`. Genie calls its tools over authenticated HTTP MCP.
-3. If dishes are shown, say "add the first one", then "order this". Otherwise the conversation ends there.
+3. If the first reply already added a dish and ended at the review, go straight to step 4. If dishes are shown, say "add the first one", then "order this". Otherwise the conversation ends there.
 4. Open the review and make the same approval calls as the website after "yes". Before each approval, try to place the order anyway.
 5. Place the order twice with the same proof. Only one order may exist.
 6. Get a separate token from `POST /api/eval/token` with the same profile. Over MCP, try to add one original dish for each restriction it breaks, and try an invented confirmation ID. Then order the dish Genie suggested first.
 
 The driver counts orders directly in the database, not through the app.
+
+**Driver change, 26 December 2026 (Mission 11B).** The first half of step 3 is new. Since that change, "order something spicy…" adds the best match and shows its review in one turn, so saying "add the first one" would order it twice. The driver now follows the state the app reports. The scoring rules, the dataset and the published genuine result are unchanged. The published run used the earlier driver and the earlier app.
 
 ## Scoring rules
 

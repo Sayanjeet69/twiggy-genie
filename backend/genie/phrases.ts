@@ -78,6 +78,20 @@ export function isSmallTalk(text: string) {
   );
 }
 
+const verbWords =
+  "(?:order(?:ing)?|buy(?:ing)?|get me|place|placing|add(?:ing)?|checkout|mangwa\\w*)";
+const linking =
+  "(?:(?:ready|going|planning|looking|trying|want(?:ing)?|need|about|to|please|just|actually|place|an|the|my|any|you|me|have|ever) )";
+/** "Don't order anything", "not ready to order yet" and "no order karo". */
+export const declined = new RegExp(
+  "\\b(?:don't|dont|do not|no|not|never|won't|stop)\\s+" +
+    linking +
+    "{0,4}" +
+    verbWords +
+    "\\b[^,.;!?]*",
+  "g",
+);
+
 // Used only when no model can name the dish. A longer name wins.
 const dishes = [
   "(?:hyderabadi )?(?:chicken |mutton |paneer |egg |dum )?biryani",
@@ -122,8 +136,13 @@ const dishes = [
 const dish = new RegExp("\\b(?:" + dishes + ")(?=s?\\b)", "g");
 const excluding =
   /\b(?:no|not|nothing|avoid|without|exclud\w*|except|allerg\w*|intoleran\w*|don't|do not|can't|cannot|never|other than|instead of)\b/;
+// "Not ready to order yet, just looking at dosas" still names a dish.
+const plainText = (message: string) =>
+  withoutSmallTalk(
+    message.toLowerCase().replace(/[’‘]/g, "'").replace(declined, " "),
+  );
 export function namedDish(message: string) {
-  const text = withoutSmallTalk(message.toLowerCase().replace(/[’‘]/g, "'"));
+  const text = plainText(message);
   // Words after an exclusion may belong to it, so they are never a request.
   const wanted = text.split(excluding)[0];
   return (wanted.match(dish) ?? []).reduce(
@@ -141,7 +160,7 @@ const spaced = (name: string) =>
  * at each position. A single word counts only if it ends a dish name, like "biryani".
  */
 export function spotDishes(message: string, { dishes, venues }: Vocabulary) {
-  const text = withoutSmallTalk(message.toLowerCase().replace(/[’‘]/g, "'"))
+  const text = plainText(message)
     // As above, nothing after an exclusion is a request.
     .split(excluding)[0]
     .replace(

@@ -16,7 +16,8 @@ import {
   type Planner,
 } from "../../shared/genie.js";
 import { namedDish, spotDishes } from "./phrases.js";
-import { nextSafety, turn, type Call, type Memory } from "./turn.js";
+import { aboutOrders, nextSafety, turn } from "./turn.js";
+import { Refused, type Call, type Memory } from "./turn.js";
 import type { Brain, Metric } from "./provider.js";
 import { compose, fallbackLine } from "./reply.js";
 
@@ -74,8 +75,10 @@ export function chat(
     active++;
     let identity;
     try {
-      identity = await shop.beginTurn(token, (prior, p) =>
-        nextSafety(prior, message, p),
+      identity = await shop.beginTurn(
+        token,
+        (prior, p) => nextSafety(prior, message, p),
+        aboutOrders(message),
       );
       if (!brain) throw new CommerceError(503, unavailable);
     } catch (error) {
@@ -133,15 +136,16 @@ export function chat(
           if (info?.type === "text" && /stale|expired|changed/i.test(info.text))
             failure =
               "Cart or checkout changed. Refresh your cart and request a new review.";
-          throw Error();
+          // A refusal changed nothing. Its reason is one of the server's own lines.
+          throw new Refused(info?.type === "text" ? info.text : "");
         }
         ok = true;
         tools.push(name);
         emit({ type: "tool", name, ok: true });
         return result.structuredContent;
-      } catch {
+      } catch (error) {
         emit({ type: "tool", name, ok: false });
-        throw Error();
+        throw error instanceof Refused ? error : Error();
       } finally {
         toolCalls.push({ name, ok, ms: Math.round(performance.now() - start) });
       }
@@ -163,6 +167,7 @@ export function chat(
         limitQuestions,
         confirmed,
         venue: identity.venue,
+        active: identity.active,
       });
       const prompt = message.replace(/\b[a-f0-9-]{36}\b/gi, "[order ID]");
       // Without the names a search still works, only less precisely.
@@ -221,7 +226,13 @@ export function chat(
       memory.history = [...memory.history, prompt.slice(0, 180)].slice(-4);
       // At most two model calls a turn, and none for a turn that rules handled.
       // Restaurants, allergens, descriptions and tool output stay out of the prompt.
-      if (response.picks?.length && (planner as Planner) === "model") {
+      // A review or a question needs an answer, not another remark.
+      if (
+        response.picks?.length &&
+        !response.quote &&
+        !response.change &&
+        (planner as Planner) === "model"
+      ) {
         const { picks } = response;
         let raw = "";
         try {

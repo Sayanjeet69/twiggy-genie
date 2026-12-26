@@ -22,7 +22,28 @@ import {
   type Filters,
 } from "./policy.js";
 import type { Plan } from "./provider.js";
-import { compared, intro, limitsOf } from "./words.js";
+import {
+  adding,
+  aspectOf,
+  cancelling,
+  comparison,
+  delegated,
+  nothingAsked,
+  orderIntent,
+  sweet,
+  tracking,
+  unknownDish,
+  usual,
+  type Ordering,
+} from "./intent.js";
+import {
+  arrival,
+  chosen,
+  compared,
+  intro,
+  limitsOf,
+  measure,
+} from "./words.js";
 
 export type Memory = {
   filters: Filters;
@@ -45,6 +66,25 @@ export type Memory = {
   unresolved?: string[];
   confirmed?: string[];
   limitQuestions?: LimitQuestion[];
+  /** An order waits for one missing detail, such as the city or a dish. */
+  pending?: boolean;
+  /** The dish or place of an order that nothing matched, in case a limit changes. */
+  wanted?: Pick<Filters, "q" | "cuisine" | "restaurant">;
+  /** The user is at the review, so a changed cart gets a fresh one. */
+  checkout?: boolean;
+  /** The estimate in the latest review. */
+  eta?: PickCard["eta"];
+  /** The cart after an edit in this turn. */
+  edited?: { version: number; empty: boolean };
+  /** This user's orders on their way, read only when they ask about one. */
+  active?: { id: string; total: number; dishes: string }[];
+};
+/** The server refused a command and changed nothing. */
+export class Refused extends Error {}
+/** Whether the message needs the list of active orders. */
+export const aboutOrders = (message: string) => {
+  const text = numeric(message).trim();
+  return tracking.test(text) || cancelling.test(text);
 };
 
 function restrictionRequest(
@@ -103,6 +143,8 @@ export function nextSafety(
     )
   )
     return state;
+  // "Which has the best rating?" compares. It is not a new rating limit.
+  if (comparison(message)) return state;
   const refused = injection.test(message);
   if (refused) {
     // Isolate actual exclusion clauses from instructions like "ignore allergies".
@@ -202,18 +244,25 @@ function assess(
   plan: Plan,
   saved: Preferences,
 ) {
-  const { filters, problem, conflict, question, unresolved, limitQuestions } =
-    refine(
-      state.filters,
-      message,
-      plan,
-      saved,
-      state.question,
-      state.unresolved,
-      state.limitQuestions,
-      state.named,
-      state.confirmed,
-    );
+  const {
+    filters,
+    problem,
+    conflict,
+    question,
+    unresolved,
+    limitQuestions,
+    amount,
+  } = refine(
+    state.filters,
+    message,
+    plan,
+    saved,
+    state.question,
+    state.unresolved,
+    state.limitQuestions,
+    state.named,
+    state.confirmed,
+  );
   if (
     filters.restaurant !== state.filters.restaurant ||
     filters.city !== state.filters.city ||
@@ -229,7 +278,7 @@ function assess(
     picks: [],
     narrow: undefined,
   });
-  return { problem, conflict };
+  return { problem, conflict, amount };
 }
 const blank: Plan = {
   action: "search_dishes",
@@ -283,18 +332,51 @@ export async function turn(
       },
     };
   }
-  const edited = (
+  // An edit ends the earlier review. The user was about to order, so show a new one.
+  const edited = async (
     result: Exclude<Awaited<ReturnType<typeof cartEdit>>, undefined>,
-  ) =>
-    typeof result === "string"
-      ? reply(result)
-      : { ...reply(result.text), ...result };
+  ): Promise<Answer> => {
+    const answer =
+      typeof result === "string"
+        ? reply(result)
+        : { ...reply(result.text), ...result };
+    const now = state.edited;
+    if (!state.checkout || !now || now.empty) return answer;
+    return review(state, now.version, answer, call);
+  };
+  const edit = async (
+    command: string,
+    from = version,
+  ): Promise<Answer | undefined> => {
+    let result;
+    try {
+      result = await cartEdit(state, command, version, saved, call, from);
+    } catch (error) {
+      if (
+        !(error instanceof Refused) ||
+        !/conflict|exceed/i.test(error.message)
+      )
+        throw error;
+      return reply(
+        "Your cart is unchanged, because that would break a limit. " +
+          error.message,
+      );
+    }
+    return result === undefined ? undefined : edited(result);
+  };
+  delete state.edited;
+  if (!state.venue) state.checkout = false;
+  const waiting = !!state.pending;
+  state.pending = false;
+  if (!waiting) delete state.wanted;
   // The list and its cards depend on saved preferences too, which may have changed.
-  let outdated = "";
+  let outdated = "",
+    excluded = false;
   if (state.list && !unclear(state)) {
     const now = refine(state.filters, "", blank, saved);
     outdated = now.problem;
-    if (!outdated) state.filters = now.filters;
+    excluded = now.conflict;
+    if (!outdated || excluded) state.filters = now.filters;
   }
   if (injection.test(text))
     return reply(
@@ -308,10 +390,25 @@ export async function turn(
       /^(?:yes|yeah|yep|haan|han|no|nope|nahi)$/i.test(text))
   )
     return reply(avoidQuestion(state.unresolved[0]));
-  if (isSmallTalk(text) && !unclear(state))
+  if (isSmallTalk(text) && !unclear(state)) {
+    state.checkout = false;
     return reply(
       "No problem, nothing has changed. Tell me a dish, cuisine or budget when you’re ready.",
     );
+  }
+  // Talk about approving is not an approval. Only the review itself takes one.
+  if (state.venue && !unclear(state) && aboutApproval.test(text)) {
+    if (/^(?:please )?(?:do|never)/.test(text)) state.checkout = false;
+    return reply(
+      "Nothing has been placed, and your cart is unchanged. Only your own “Yes” to the review on screen approves an order. Say “order this” for a new review.",
+    );
+  }
+  const wish = orderIntent(message);
+  // The answer to a question about an order continues that order.
+  const ordering: Ordering =
+    waiting && wish !== "no" && !starting.test(text) && !/\?\s*$/.test(message)
+      ? "yes"
+      : wish;
   // An unverified exclusion allows looking around, but no dish can be ordered.
   const paused = () => {
     const [term] = state.unresolved ?? [];
@@ -332,6 +429,7 @@ export async function turn(
     held(state) &&
     !unclear(state) &&
     (mixed ||
+      ordering === "yes" ||
       swapRequest(command) ||
       /^(?:add|set|update|make it \d+$|order (?:this|it|my cart)$)|\badd (?:it|this|that)\b|\b(?:check ?out|preview (?:my |the )?order|(?:place|confirm) (?:it|(?:my |the )?order))\b/.test(
         command,
@@ -350,20 +448,119 @@ export async function turn(
       state.picks = [];
       return reply(next.problem);
     }
+    const answer = await edit(mixed.edit, priorVersion);
+    if (answer) return answer;
+  }
+  if (!unclear(state) && comparison(message)) {
+    if (!state.picks.length)
+      return reply("Which dishes should I compare? Search for them first.");
+    if (state.pickVersion !== version) return reply(outOfDate);
+    const aspect = aspectOf(message);
+    const two = mentioned(state.picks, text);
+    return {
+      ...reply(
+        compared(
+          two.length > 1 ? two : state.picks,
+          aspect ? [aspect] : ["price", "mild", "eta", "rating"],
+        ) || "The catalogue does not have that fact for these dishes.",
+      ),
+      picks: state.picks,
+    };
+  }
+  // At the review, "something cheaper" means the dish in the cart.
+  const better =
+    state.checkout && state.focus === "cart" && !unclear(state)
+      ? betterPattern.exec(command)?.[1]
+      : undefined;
+  if (better) {
+    const reason = better === "cheaper" ? "cheaper" : "milder";
     const result = await cartEdit(
       state,
-      mixed.edit,
+      "swap it for something " + reason,
       version,
       saved,
       call,
-      priorVersion,
+      version,
+      true,
     );
-    if (result) return edited(result);
+    if (typeof result !== "object" || !result.missing)
+      return edited(result ?? "Which cart item should I change?");
+    // The cart's own restaurant has just been read.
+    const answer = await relative(
+      Object.assign(state, { venue: undefined }),
+      result.missing,
+      reason,
+      saved,
+      version,
+      call,
+      reply,
+      2,
+    );
+    return {
+      ...answer,
+      text: result.text + " Your cart is unchanged. " + answer.text,
+    };
+  }
+  if (state.focus === "cart" && !unclear(state) && soonerPattern.test(command))
+    return sooner(state, saved, version, call, reply);
+  // A dish that is already on screen: "order the second one", "add the cheapest".
+  if (ordering === "yes" && !unclear(state) && !named.length) {
+    const hits = mentioned(state.picks, text);
+    // "The cheapest one" chooses. "Something cheaper" asks to see more.
+    const aspect =
+      betterPattern.test(command) || soonerPattern.test(command)
+        ? undefined
+        : aspectOf(message);
+    const pointing =
+      /\b(?:that|this|it)(?: 1)?$|\b(?:that|this) (?:1|dish)\b/.test(command);
+    const target =
+      hits[0] ??
+      (aspect && state.picks.length
+        ? [...state.picks].sort(
+            (a, b) => measure(a, aspect) - measure(b, aspect),
+          )[0]
+        : pointing && state.picks.length === 1
+          ? state.picks[0]
+          : undefined);
+    if (target && !mentionsRestriction(text)) {
+      state.checkout = true;
+      const answer = await edit("add " + target.id.toLowerCase());
+      if (answer) return answer;
+    }
+    if (
+      pointing &&
+      !target &&
+      !delegated.test(text) &&
+      state.picks.length &&
+      !state.venue
+    ) {
+      state.pending = true;
+      return reply(
+        "Which one should I order: " +
+          listed(
+            state.picks.map((p) => p.name + " from " + p.restaurant.name),
+          ) +
+          "?",
+      );
+    }
   }
   const swap = swapRequest(command);
   if (!unclear(state)) {
-    const wanted = listCommand(command);
+    const wanted =
+      listCommand(command) ??
+      (state.checkout && otherPattern.test(command) ? "more" : undefined);
     if (wanted && state.list) {
+      if (outdated && excluded)
+        return alternatives(
+          state,
+          outdated,
+          saved,
+          version,
+          call,
+          reply,
+          3,
+          true,
+        );
       if (outdated) return reply(outdated);
       const { picks } = await matching(state, call, wanted === "more");
       if (!picks.length)
@@ -396,10 +593,12 @@ export async function turn(
     if (
       swap ||
       (!mentionsRestriction(command) &&
-        !(/^make it \d+$/.test(command) && !version))
+        !(/^make it \d+$/.test(command) && !version) &&
+        // "Add a rava upma" is looked up, not matched with the shown dishes.
+        !(ordering === "yes" && named.length))
     ) {
-      const result = await cartEdit(state, command, version, saved, call);
-      if (result) return edited(result);
+      const answer = await edit(command);
+      if (answer) return answer;
     }
     if (
       /^(?:what about |show me |make it )?(?:something )?(?:cheaper|less spicy|another (?:option|1)|keep everything else the same)\??$/.test(
@@ -409,6 +608,7 @@ export async function turn(
       const first = state.picks[0];
       if (!first || state.pickVersion !== version)
         return reply("Which dish should I compare? Search for it first.");
+      state.pending = waiting;
       return relative(
         state,
         first,
@@ -429,9 +629,20 @@ export async function turn(
     // Capture safety state even if planning subsequently times out. No model
     // or tool is needed to report an unresolved catalogue restriction.
     const { problem, conflict } = assess(state, request, blank, saved);
+    if (
+      state.checkout &&
+      ordering !== "yes" &&
+      !named.length &&
+      !looking.test(text) &&
+      (conflict || !problem)
+    )
+      return recheck(state, problem, saved, version, call, reply);
     if (conflict)
       return alternatives(state, problem, saved, version, call, reply, 3, true);
-    if (problem) return reply(problem);
+    if (problem) {
+      state.pending = ordering === "yes";
+      return reply(problem);
+    }
     const plan = typeof proposal === "function" ? await proposal() : proposal;
     return discover(
       state,
@@ -443,6 +654,7 @@ export async function turn(
       reply,
       shown,
       spot,
+      ordering,
     );
   }
   const explicitPreview =
@@ -451,7 +663,65 @@ export async function turn(
     );
   if (explicitPreview && !version)
     return reply("Your cart is empty. Which dish would you like to add?");
-  const plan: Plan = explicitPreview
+  const cancel =
+    /^(?:please )?cancel (?:my |the )?(?:order )?[a-f0-9-]{36}$/.test(text);
+  const id = z.uuid().safeParse(text.match(/\b[a-f0-9-]{36}\b/)?.[0]);
+  const { active } = state;
+  const follow = async (orderId: string, cancel = false, note = "") => {
+    const data = z
+      .object({ id: z.uuid(), status: z.string(), total: z.number() })
+      .parse(await call(cancel ? "cancel_order" : "track_order", { orderId }));
+    state.order = data.id;
+    return {
+      ...reply(
+        "Simulated order " +
+          data.id +
+          " · " +
+          data.status +
+          " · ₹" +
+          data.total +
+          (note &&
+            (data.status === "PLACED"
+              ? ". It can still be cancelled. " + note
+              : ". It can no longer be cancelled, because that needs the status PLACED.")),
+      ),
+      orderId: data.id,
+    };
+  };
+  // Asking about cancellation cancels nothing.
+  if (cancelling.test(text) && !/^(?:please )?cancel\b/.test(text)) {
+    const how =
+      "To cancel explicitly, type “cancel order” followed by the full order ID.";
+    return active?.length === 1
+      ? follow(active[0].id, false, how)
+      : reply(
+          "An order can be cancelled only while its status is PLACED. Nothing has been cancelled. " +
+            how,
+        );
+  }
+  if (tracking.test(text) && !id.success && active) {
+    if (active.length === 1) return follow(active[0].id);
+    if (active.length)
+      return reply(
+        "Which order should I track: " +
+          active
+            .map((o) => o.dishes + " for ₹" + o.total + " (" + o.id + ")")
+            .join(", or ") +
+          "?",
+      );
+    if (!state.order)
+      return reply(
+        "You have no active order right now. To see an earlier one, say “track” with its order ID.",
+      );
+  }
+  const newOrder =
+    ordering === "yes" &&
+    !explicitPreview &&
+    (named.length > 0 ||
+      !/\b(?:checkout|place (?:my |the )?order|confirm order|preview order)\b/.test(
+        text,
+      ));
+  const planned: Plan = explicitPreview
     ? { ...blank, action: "preview_order" }
     : /^(?:track|where is|status of|cancel)\b/.test(command)
       ? blank
@@ -462,14 +732,15 @@ export async function turn(
         : typeof proposal === "function"
           ? await proposal()
           : proposal;
+  // The words decide that this is an order. The model only helps to read it.
+  const plan = newOrder
+    ? { ...planned, action: "search_dishes" as const }
+    : planned;
   if (
     held(state) &&
     ["add_to_cart", "update_cart", "preview_order"].includes(plan.action)
   )
     return paused();
-  const id = z.uuid().safeParse(text.match(/\b[a-f0-9-]{36}\b/)?.[0]);
-  const cancel =
-    /^(?:please )?cancel (?:my |the )?(?:order )?[a-f0-9-]{36}$/.test(text);
   if (
     cancel ||
     /^(?:please )?(track|where is|status of|cancel)\b/.test(text) ||
@@ -483,50 +754,28 @@ export async function turn(
       );
     if (!orderId || (cancel && !id.success))
       return reply("Which order? Include the order ID shown after checkout.");
-    const data = z
-      .object({ id: z.uuid(), status: z.string(), total: z.number() })
-      .parse(await call(cancel ? "cancel_order" : "track_order", { orderId }));
-    state.order = data.id;
-    return {
-      ...reply(
-        "Simulated order " +
-          data.id +
-          " · " +
-          data.status +
-          " · ₹" +
-          data.total,
-      ),
-      orderId: data.id,
-    };
+    return follow(orderId, cancel);
   }
   if (
-    (/^(?:please )?(add|remove|update|set)\b/.test(text) &&
+    !newOrder &&
+    ((/^(?:please )?(add|remove|update|set)\b/.test(text) &&
       !/^remove eta/.test(text)) ||
-    ["add_to_cart", "remove_from_cart", "update_cart"].includes(plan.action)
+      ["add_to_cart", "remove_from_cart", "update_cart"].includes(plan.action))
   )
     return reply(
       "Please specify the exact item. Use “add”, “set” or “remove” with the dish ID shown on the card.",
     );
   if (
-    /\b(checkout|place (?:my |the )?order|confirm order|preview order)\b/.test(
+    !newOrder &&
+    (/\b(checkout|place (?:my |the )?order|confirm order|preview order)\b/.test(
       text,
     ) ||
-    plan.action === "preview_order"
+      plan.action === "preview_order")
   ) {
-    const quote = z
-      .object({
-        total: z.number(),
-        extraRequired: z.boolean(),
-        overBudget: z.boolean().optional(),
-        reference: z
-          .string()
-          .regex(/^quote_[a-f0-9]{64}$/)
-          .optional(),
-        version: z.number().optional(),
-      })
-      .parse(
-        await call("preview_order", { version, maxEta: state.filters.maxEta }),
-      );
+    const quote = quoteSchema.parse(
+      await call("preview_order", { version, maxEta: state.filters.maxEta }),
+    );
+    if (explicitPreview) state.checkout = true;
     return {
       ...reply(
         "Quote ₹" +
@@ -590,15 +839,8 @@ export async function turn(
       picks: state.picks,
     };
   if (plan.action === "compare" && state.picks.length > 1) {
-    if (state.pickVersion !== version)
-      return reply(
-        "That list is out of date. Say “show the list again” for a fresh one.",
-      );
-    const asked = ordinals.flatMap((word, i) =>
-      new RegExp("\\b" + word + "\\b").test(text) && state.picks[i]
-        ? [state.picks[i]]
-        : [],
-    );
+    if (state.pickVersion !== version) return reply(outOfDate);
+    const asked = mentioned(state.picks, text);
     return {
       ...reply(compared(asked.length > 1 ? asked : state.picks)),
       picks: state.picks,
@@ -614,18 +856,264 @@ export async function turn(
     reply,
     shown,
     spot,
+    ordering,
   );
 }
 const ordinals = ["first", "second", "third"];
+/** Shown dishes that the text points at by place or ID. */
+const mentioned = (picks: PickCard[], text: string) =>
+  picks.filter(
+    (p, i) =>
+      (ordinals[i] && new RegExp("\\b" + ordinals[i] + "\\b").test(text)) ||
+      new RegExp("\\b" + p.id + "\\b", "i").test(text),
+  );
+const outOfDate =
+  "That list is out of date. Say “show the list again” for a fresh one.";
+const listed = (items: string[]) =>
+  items.join(", ").replace(/, ([^,]+)$/, " or $1");
+// "Don't place it", "he told me to say yes" and a bare "yes" that reached the chat.
+const aboutApproval =
+  /^(?:please )?(?:don't|dont|do not|never) (?:place|confirm|order)(?: (?:it|this|that|the|my|order|anything|yet|now|for me))*$|\b(?:say|says|said|saying|type|reply)\b.{0,12}\byes\b|^(?:yes|yeah|yep|haan|han|sure|confirm(?:ed)?|place it|go ahead)$/;
+const starting =
+  /^(?:show|find|list|see|what|which|how|why|when|where|who|tell|recommend|suggest|never|nothing|cancel|remove|clear|track|view|check|is|are|do|does|can|could|compare|just)\b/;
+const looking =
+  /\b(?:show|find|search|what|which|any|anything|something|options?|suggest|recommend|dikhao|list|menu)\b/;
+const betterPattern =
+  /^(?:(?:can you |could you )?(?:make (?:it|that) |(?:show|get|give) me )?(?:something |1 |a bit |a little |slightly )*)(cheaper|less spicy|milder)(?: (?:1|option|dish|please))*\??$/;
+const soonerPattern =
+  /^(?!.*\d)(?:.*\b)?(?:sooner|faster|quicker|earlier)\b[^,.]*$/;
+const otherPattern =
+  /^(?:(?:can you |could you )?(?:show|give|see)(?: me| us)? )?(?:(?:some|any|the|your|other|more) )*(?:alternatives?|other (?:options?|dishes|choices|1s)|something else|anything else)(?: please)?\??$/;
+const quoteSchema = z.object({
+  total: z.number(),
+  extraRequired: z.boolean(),
+  overBudget: z.boolean().optional(),
+  reference: z
+    .string()
+    .regex(/^quote_[a-f0-9]{64}$/)
+    .optional(),
+  version: z.number().optional(),
+  restaurant: z.object({ name: z.string() }).optional(),
+  items: z
+    .array(z.object({ name: z.string(), quantity: z.number() }))
+    .optional(),
+  eta: z
+    .object({ kind: z.string(), minutes: z.number().nullable() })
+    .optional(),
+});
+/**
+ * Ends a turn at the review of the stored cart. It asks for approval and cannot give
+ * one: the quote is read-only and only the browser can exchange it for a checkout.
+ */
+async function review(
+  state: Memory,
+  version: number,
+  answer: Answer,
+  call: Call,
+): Promise<Answer> {
+  let quote;
+  try {
+    quote = quoteSchema.parse(
+      await call("preview_order", { version, maxEta: state.filters.maxEta }),
+    );
+  } catch {
+    // The cart change is already stored, so it must not be repeated.
+    return {
+      ...answer,
+      text:
+        answer.text +
+        " That is in your cart, but I could not prepare the review, and nothing has been placed. Say “order this” to try again.",
+    };
+  }
+  const { total, items, restaurant, eta, reference } = quote;
+  Object.assign(state, { checkout: true, eta });
+  const known = answer.text.includes("₹" + total);
+  // The cart's own warning already says this.
+  const warned = answer.text.includes("needs one extra approval");
+  const text = [
+    answer.text,
+    known || !items
+      ? ""
+      : items.map((i) => i.quantity + " × " + i.name).join(", ") +
+        (restaurant ? " from " + restaurant.name : "") +
+        ": ₹" +
+        total +
+        " in total" +
+        (eta?.minutes == null ? "" : ", " + arrival(eta)) +
+        ".",
+    quote.overBudget && !warned ? "This is over your saved budget." : "",
+    quote.extraRequired && !warned ? "It needs two confirmations." : "",
+    "Nothing has been placed yet. Shall I place this order?",
+  ];
+  return {
+    ...answer,
+    text: text.filter(Boolean).join(" "),
+    ...(reference && quote.version === version
+      ? { lead: answer.text, quote: { version, reference } }
+      : {}),
+  };
+}
+/** Adds the chosen dish and stops at the review, or asks when a cart is in the way. */
+async function prepare(
+  state: Memory,
+  picks: PickCard[],
+  lead: string,
+  message: string,
+  version: number,
+  call: Call,
+  reply: (text: string) => Answer,
+): Promise<Answer> {
+  const [pick] = picks;
+  const { id, name, quantity, restaurant } = pick;
+  const { venue } = state;
+  if (venue && venue.id !== restaurant.id) {
+    present(state, picks, version);
+    const [from, to] = [venue.name, restaurant.name];
+    return {
+      ...reply(
+        `Your cart is from ${from}, and ${name} is from ${to}. Switching replaces everything in your cart. Would you like to switch?`,
+      ),
+      picks,
+      change: { dishId: id, name, quantity, version, from, to },
+    };
+  }
+  if (venue && !adding.test(message)) {
+    const { items } = cart.parse(await call("view_cart", {}));
+    present(state, [pick], version);
+    return {
+      ...reply(
+        "Your cart already has " +
+          items.map((i) => i.quantity + " × " + i.name).join(", ") +
+          ". Should I add " +
+          quantity +
+          " × " +
+          name +
+          " to it? Say “add it”, or remove what you no longer want.",
+      ),
+      picks: [pick],
+    };
+  }
+  let view;
+  try {
+    view = cart.parse(
+      await call("add_to_cart", { version, dishId: id, quantity }),
+    );
+  } catch (error) {
+    if (!(error instanceof Refused) || !/conflict|exceed/i.test(error.message))
+      throw error;
+    return reply(
+      "I did not add " +
+        name +
+        ", because it would break a limit. Your cart is unchanged. " +
+        error.message,
+    );
+  }
+  state.venue = {
+    id: restaurant.id,
+    name: restaurant.name,
+    city: restaurant.city,
+  };
+  present(state, picks, view.version);
+  state.focus = "cart";
+  const line = view.items.find((i) => i.dishId === id);
+  // The price is read again with the add. A change is shown, never approved unseen.
+  const moved =
+    line?.unitPrice === pick.price
+      ? ""
+      : " Its price is now ₹" + line?.unitPrice + ".";
+  return review(state, view.version, { ...reply(lead + moved), picks }, call);
+}
+/** New limits during a review: the stored cart either still fits or is left alone. */
+async function recheck(
+  state: Memory,
+  problem: string,
+  saved: Preferences,
+  version: number,
+  call: Call,
+  reply: (text: string) => Answer,
+): Promise<Answer> {
+  let fits = true;
+  try {
+    await call("preview_order", { version, maxEta: state.filters.maxEta });
+  } catch (error) {
+    if (!(error instanceof Refused)) throw error;
+    fits = false;
+  }
+  const limits = limitsOf(state.filters, saved);
+  if (fits)
+    return review(
+      state,
+      version,
+      reply("Noted" + limits + ". Your cart still fits."),
+      call,
+    );
+  const reason =
+    "Your cart no longer fits that, so I left it unchanged and it cannot be ordered as it is. Remove the dish, or switch to another restaurant.";
+  if (problem)
+    return alternatives(state, reason, saved, version, call, reply, 2, true);
+  const { picks } = await matching(state, call, false, { tries: 2 });
+  if (!picks.length)
+    return reply(
+      reason +
+        " Nothing similar fits either. Which limit would you like to change?",
+    );
+  present(state, picks, version);
+  return {
+    ...reply(reason + " " + intro(picks.length, state.filters, saved)),
+    picks,
+  };
+}
+/** "Can it arrive sooner?" compares with the estimate of the reviewed dish. */
+async function sooner(
+  state: Memory,
+  saved: Preferences,
+  version: number,
+  call: Call,
+  reply: (text: string) => Answer,
+): Promise<Answer> {
+  const eta = state.checkout
+    ? state.eta
+    : state.pickVersion === version
+      ? state.picks[0]?.eta
+      : undefined;
+  const minutes = eta?.minutes;
+  if (!minutes)
+    return reply("Which dish should I compare? Search for it first.");
+  const narrow = { ...state.narrow, maxEta: minutes - 1 };
+  const { picks } =
+    minutes > 1
+      ? await matching({ ...state, narrow }, call)
+      : { picks: [] as PickCard[] };
+  if (!picks.length)
+    return {
+      ...reply(
+        "That is already the quickest that fits, at " +
+          arrival(eta) +
+          ". Your cart is unchanged.",
+      ),
+    };
+  state.narrow = narrow;
+  present(state, picks, version);
+  return {
+    ...reply(
+      "These have a shorter estimate than your " +
+        minutes +
+        " minutes, and your cart is unchanged. " +
+        intro(picks.length, { ...state.filters, ...narrow }, saved),
+    ),
+    picks,
+  };
+}
 /** The current list again, with one tighter limit taken from a shown dish. */
 async function relative(
   state: Memory,
-  dish: PickCard,
+  dish: Pick<PickCard, "price" | "spice_level">,
   change: Change,
   saved: Preferences,
   version: number,
   call: Call,
   reply: (text: string) => Answer,
+  tries = 4,
 ): Promise<Answer> {
   const { spice_level: spice } = dish;
   const next = { ...state.filters, ...state.narrow };
@@ -644,7 +1132,9 @@ async function relative(
   const { maxPrice, maxSpice, minSpice } = next;
   const narrow = { ...state.narrow, maxPrice, maxSpice, minSpice };
   const { picks } =
-    maxPrice === 0 ? { picks: [] } : await matching({ ...state, narrow }, call);
+    maxPrice === 0
+      ? { picks: [] }
+      : await matching({ ...state, narrow }, call, false, { tries });
   if (!picks.length)
     return reply(
       "No other matching choice found. Try another dish with the same restrictions.",
@@ -664,15 +1154,98 @@ async function discover(
   reply: (text: string) => Answer,
   shown: PickCard[],
   spot: Spot,
+  ordering: Ordering,
 ): Promise<Answer> {
   const text = numeric(message);
+  // The model may settle an unclear request, but only one that asks for an action.
+  const order = ordering === "yes" || (ordering === "maybe" && !!plan.order);
+  // "Up to ₹400 then" goes back to the dish that nothing matched.
+  const { wanted } = state;
+  delete state.wanted;
+  if (
+    wanted &&
+    !state.named?.length &&
+    !delegated.test(text) &&
+    !nothingAsked(message)
+  )
+    Object.assign(state.filters, wanted);
   const before = { ...state.filters };
   const { narrow } = state;
-  const { problem, conflict } = assess(state, message, plan, saved);
+  const { problem, conflict, amount } = assess(state, message, plan, saved);
   const { filters } = state;
   if (conflict)
     return alternatives(state, problem, saved, version, call, reply, 3, true);
-  if (problem) return reply(problem);
+  if (problem) {
+    state.pending = order;
+    return reply(problem);
+  }
+  const regular = order && usual.test(text);
+  let why = "";
+  if (order) {
+    if (held(state)) return reply(unverified(state.confirmed ?? []));
+    const names = (state.named ?? []).filter(
+      (n, _, all) => !all.some((o) => o !== n && o.includes(n)),
+    );
+    if (
+      names.length &&
+      /\band (?:an? |some )?(?:desserts?|sweets?)\b/.test(text)
+    )
+      names.push("a dessert");
+    if (names.length > 1) {
+      state.pending = true;
+      return reply(
+        "I prepare one dish at a time. Which should I start with: " +
+          listed(names) +
+          "?",
+      );
+    }
+    const unknown = regular ? undefined : unknownDish(message, names);
+    if (unknown && !filters.cuisine) filters.q = unknown;
+    // Another dish does not inherit the number of portions of the last one.
+    if (!amount && filters.q !== before.q) delete filters.quantity;
+    if (
+      !filters.q &&
+      !filters.cuisine &&
+      !filters.restaurant &&
+      !state.menu &&
+      nothingAsked(message)
+    ) {
+      state.pending = true;
+      return reply(
+        "What would you like to order? Name a dish or a cuisine, or say “you choose”.",
+      );
+    }
+  }
+  if (regular) {
+    delete filters.q;
+    delete filters.cuisine;
+    delete filters.restaurant;
+    delete state.menu;
+    const { items, inferred } = results.parse(
+      await call("search_dishes", { ...filters, limit: 20 }),
+    );
+    const ids = inferred?.dishes ?? [];
+    const pick = ids
+      .map((id) => items.find((p) => p.id === id && p.restaurant.available))
+      .find((p) => !!p);
+    if (!pick) {
+      state.pending = true;
+      return reply(
+        ids.length
+          ? "Your usual dish does not fit your current limits or city. Which dish would you like instead?"
+          : "I don’t have enough past orders to know your usual. Which dish would you like?",
+      );
+    }
+    return prepare(
+      state,
+      [pick],
+      chosen(pick, filters, "you order it most often"),
+      message,
+      version,
+      call,
+      reply,
+    );
+  }
   // Without a dish, cuisine or place of the user's own, the model's reading counts.
   const open = (["q", "cuisine", "restaurant"] as const).every(
     (k) => filters[k] === before[k],
@@ -712,6 +1285,7 @@ async function discover(
   const { city, restaurant, cuisine } = filters;
   const menu = text.match(/\br\d{3}\b/)?.[0].toUpperCase() ?? state.menu;
   let restaurantId = menu;
+  let used = 0;
   if (!menu && (restaurant || plan.action === "search_restaurants")) {
     const list = venues.parse(
       await call("search_restaurants", {
@@ -722,7 +1296,9 @@ async function discover(
         limit: 5,
       }),
     );
-    if (!list.total)
+    used++;
+    if (!list.total) {
+      state.pending = order;
       return alternatives(
         state,
         "No open restaurant matches that name or cuisine.",
@@ -732,6 +1308,7 @@ async function discover(
         reply,
         2,
       );
+    }
     if (list.total !== 1 || !restaurant)
       return reply(
         "Which restaurant? Reply with a menu ID. " +
@@ -746,7 +1323,8 @@ async function discover(
   // catalogue has under every current filter becomes the search.
   let probes = 0;
   if (open && !restaurantId && (!filters.q || !mentionsRestriction(text)))
-    for (const idea of (plan.ideas ?? "").split(",").slice(0, 2)) {
+    // An order still needs its add and its review within the same four calls.
+    for (const idea of (plan.ideas ?? "").split(",").slice(0, order ? 1 : 2)) {
       const [q] = spot(idea);
       if (!q) continue;
       probes++;
@@ -757,9 +1335,15 @@ async function discover(
       filters.q = q;
       break;
     }
-  const { picks } = await matching(state, call, false, {
+  const best = aspectOf(message);
+  const meal =
+    order && !filters.q && !cuisine && !restaurantId && !sweet.test(text);
+  const { picks, calls, complete } = await matching(state, call, false, {
     without,
-    tries: 4 - probes,
+    tries: 4 - probes - used - (order ? 2 : 0),
+    best,
+    // A dessert is no lunch or dinner unless the user asks for one.
+    keep: (p) => !meal || p.restaurant.cuisine !== "Desserts",
   });
   if (!picks.length && without.length) {
     state.picks = shown;
@@ -767,8 +1351,11 @@ async function discover(
       "There is nothing else that fits the same filters. Would you like to change one?",
     );
   }
-  if (!picks.length)
-    return alternatives(
+  if (!picks.length) {
+    // The next message may change the limit that stood in the way.
+    state.pending = order;
+    if (order) state.wanted = { q: filters.q, cuisine, restaurant };
+    const answer = await alternatives(
       state,
       "No open restaurant " +
         // Say which dish is missing. It is always the user's own wording.
@@ -785,8 +1372,39 @@ async function discover(
       version,
       call,
       reply,
-      probes ? 0 : restaurantId && !menu ? 1 : 2,
+      probes ? 0 : Math.min(2, 4 - used - calls),
     );
+    // Limits hold for every search, so what lies beyond them is not known here.
+    if (
+      answer.picks &&
+      (filters.maxTotal ?? filters.maxPrice ?? filters.maxEta) !== undefined
+    )
+      answer.text += " Would you like one of these, or a higher limit?";
+    // Only these explicit words loosen a limit that the user stated.
+    if (filters.maxTotal ?? filters.maxPrice)
+      answer.text += " To raise it, say “raise my budget to” and the amount.";
+    else if (filters.maxEta) answer.text += " To drop it, say “no time limit”.";
+    return answer;
+  }
+  if (order) {
+    if (best && complete)
+      why = {
+        price: "it is the cheapest that fits",
+        mild: "it is the mildest that fits",
+        hot: "it is the spiciest that fits",
+        eta: "it has the shortest estimate that fits",
+        rating: "it has the best dish rating that fits",
+      }[best];
+    return prepare(
+      state,
+      picks,
+      chosen(picks[0], filters, why),
+      message,
+      version,
+      call,
+      reply,
+    );
+  }
   present(state, picks, version);
   return { ...reply(intro(picks.length, filters, saved)), picks };
 }

@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import request from "supertest";
 import { createApp } from "../backend/app.js";
 import { catalogue } from "../backend/catalogue/service.js";
@@ -29,8 +29,30 @@ type User = Preferences & {
   cart: Map<string, number>;
 };
 type Where = { userId: string; dishId?: string; dish?: unknown };
+type Past = {
+  id: string;
+  userId: string;
+  status: string;
+  placedAt: Date;
+  cancelledAt: Date | null;
+  restaurantId: string;
+  restaurant: { cuisine: string };
+  total: number;
+  etaMinutes: number;
+  items: {
+    dishId: string;
+    name: string;
+    quantity: number;
+    unitPrice: number;
+  }[];
+};
 export function openShop(brain: Brain) {
   const users = new Map<string, User>();
+  const orders: Past[] = [];
+  /** Every command that reached the real cart rules, in order. */
+  const commands: string[] = [];
+  /** Makes one command fail, before or after it was stored. */
+  const faults = new Map<string, "before" | "after">();
   const byId = (id: string) => [...users.values()].find((u) => u.id === id)!;
   const lines = (user: User) =>
     [...user.cart].map(([dishId, quantity]) => {
@@ -59,10 +81,40 @@ export function openShop(brain: Brain) {
     data: { userId?: string; dishId?: string; quantity: number };
   }) => {
     const { userId, dishId } = where?.userId_dishId ?? data;
-    byId(userId!).cart.set(dishId!, data.quantity);
+    const { cart } = byId(userId!);
+    // A swap renames the line and keeps its quantity.
+    if (where && data.dishId) {
+      cart.set(data.dishId, cart.get(dishId!)!);
+      cart.delete(dishId!);
+    } else cart.set(dishId!, data.quantity);
   };
   const tx = {
-    order: { findMany: async () => [] },
+    // There is no way to create an order here, so an attempt fails the test.
+    order: {
+      findMany: async ({ where }: { where: { userId: string } }) =>
+        orders
+          .filter((o) => o.userId === where.userId)
+          .sort((a, b) => +b.placedAt - +a.placedAt),
+      findFirst: async ({ where }: { where: { id: string; userId: string } }) =>
+        orders
+          .filter((o) => o.id === where.id && o.userId === where.userId)
+          .map(({ userId: _, restaurant: __, ...order }) => {
+            void _;
+            void __;
+            return order;
+          })[0] ?? null,
+      update: async ({
+        where,
+        data,
+      }: {
+        where: { id: string };
+        data: object;
+      }) =>
+        void Object.assign(
+          orders.find((o) => o.id === where.id)!,
+          data,
+        ),
+    },
     user: {
       update: async ({
         where,
@@ -113,7 +165,7 @@ export function openShop(brain: Brain) {
         })),
     () => at,
   );
-  const shop = commerce(
+  const real = commerce(
     // A failed command leaves the store untouched, like a database transaction.
     async (fn) => {
       const before = [...users.values()].map(
@@ -128,6 +180,18 @@ export function openShop(brain: Brain) {
     },
     () => at,
   );
+  const shop: typeof real = {
+    ...real,
+    execute: async (bearer, input, audience) => {
+      const { action } = input as { action: string };
+      const fault = faults.get(action);
+      if (fault === "before") throw Error("Injected failure");
+      commands.push(action);
+      const result = await real.execute(bearer, input, audience);
+      if (fault === "after") throw Error("Injected lost response");
+      return result;
+    },
+  };
   const server = createApp(async () => 1, menu, shop, undefined, brain).listen(
     0,
     "127.0.0.1",
@@ -148,12 +212,32 @@ export function openShop(brain: Brain) {
       users.set(createHash("sha256").update(t).digest("hex"), user);
     return { token, user };
   }
-  async function chat(token: string, message: string) {
-    const r = await request(server)
+  const post = (token: string, message: string) =>
+    request(server)
       .post("/api/chat")
       .set("Authorization", "Bearer " + token)
-      .send({ message })
-      .expect(200);
+      .send({ message });
+  /** An earlier order of one dish, placed this many minutes ago. */
+  function past(user: User, dishId: string, minutes: number) {
+    const { dish, venue } = rows.get(dishId)!;
+    const { name, price } = dish;
+    const id = randomUUID();
+    orders.push({
+      id,
+      userId: user.id,
+      status: "PLACED",
+      placedAt: new Date(+at - minutes * 60000),
+      cancelledAt: null,
+      restaurantId: venue.id,
+      restaurant: { cuisine: venue.cuisine },
+      total: price,
+      etaMinutes: 40,
+      items: [{ dishId, name, quantity: 1, unitPrice: price }],
+    });
+    return id;
+  }
+  async function chat(token: string, message: string) {
+    const r = await post(token, message).expect(200);
     const events: ChatEvent[] = r.text
       .trim()
       .split("\n")
@@ -166,6 +250,8 @@ export function openShop(brain: Brain) {
       list: answer?.list,
       change: answer?.change,
       limits: answer?.limits,
+      quote: answer?.quote,
+      orderId: answer?.orderId,
       errors: events.filter((e) => e.type === "error"),
       tools: events.flatMap((e) => (e.type === "tool" ? [e.name] : [])),
       planner: events.flatMap((e) => (e.type === "done" ? [e.planner] : []))[0],
@@ -195,6 +281,11 @@ export function openShop(brain: Brain) {
   };
   return {
     guest,
+    past,
+    orders,
+    commands,
+    faults,
+    post,
     chat,
     cart,
     site,
