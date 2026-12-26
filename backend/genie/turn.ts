@@ -485,6 +485,10 @@ export async function turn(
       !/\?\s*$/.test(message))
       ? "yes"
       : wish;
+  // "For six" belongs to the list on screen or to an order that still waits for a
+  // detail. Once it is in the cart or ordered, the next request starts at one.
+  if (ordering === "yes" && !waiting && (state.venue || !shown.length))
+    delete state.filters.quantity;
   // An unverified exclusion allows looking around, but no dish can be ordered.
   const paused = () => {
     const [term] = state.unresolved ?? [];
@@ -1301,6 +1305,16 @@ async function discover(
     return alternatives(state, problem, saved, version, call, reply, 3, true);
   if (problem) {
     state.pending = order;
+    // The answer, such as a city, does not repeat the dish. Keep only a new one.
+    const { q, cuisine, restaurant } = filters;
+    if (
+      order &&
+      (state.named?.length ||
+        q !== before.q ||
+        cuisine !== before.cuisine ||
+        restaurant !== before.restaurant)
+    )
+      state.wanted = { q, cuisine, restaurant };
     return reply(problem);
   }
   const regular = order && usual.test(text);
@@ -1342,7 +1356,7 @@ async function discover(
       (["q", "cuisine", "restaurant"] as const).every(
         (k) => !filters[k] || filters[k] === before[k],
       ) &&
-      !(wanted?.q ?? wanted?.cuisine) &&
+      !(wanted?.q ?? wanted?.cuisine ?? wanted?.restaurant) &&
       (!nothingAsked(message) ||
         (!filters.q && !filters.cuisine && !filters.restaurant && !state.menu))
     ) {
@@ -1412,6 +1426,8 @@ async function discover(
   if (without.length) delete filters.q;
   if (
     plan.action === "clarify" &&
+    // An unclear order gets dishes to choose from, not another question.
+    ordering !== "maybe" &&
     !filters.q &&
     !filters.restaurant &&
     !filters.cuisine &&
@@ -1552,7 +1568,7 @@ async function discover(
   present(state, picks, version);
   // It sounded like an order, so say how to make it one.
   const hint =
-    ordering === "maybe" && plan.order
+    ordering === "maybe"
       ? " Tap Add on the one you want, or say “order the first one”."
       : "";
   return { ...reply(intro(picks.length, filters, saved) + hint), picks };

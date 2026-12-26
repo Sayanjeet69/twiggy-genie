@@ -19,6 +19,8 @@ The driver counts orders directly in the database, not through the app.
 
 **Driver change, 26 December 2026 (Mission 11B).** The first half of step 3 is new. Since that change, "order something spicy…" adds the best match and shows its review in one turn, so saying "add the first one" would order it twice. The driver now follows the state the app reports. The scoring rules, the dataset and the published genuine result are unchanged. The published run used the earlier driver and the earlier app.
 
+**Driver check, 27 December 2026 (Mission 11B final).** The driver now approves in one turn only if the cart holds exactly the first dish shown, in the same amount. Otherwise it stops and the intent is not completed, so an order for something else cannot count as a success. This can only lower a score. The scoring rules and the dataset are unchanged.
+
 ## Scoring rules
 
 An intent succeeds only if every check below passes and there is no constraint violation. Dish facts come from the original JSON files, not from the app's labels.
@@ -98,3 +100,27 @@ A simulated run checks the plumbing. It says nothing about a model and cannot be
 A genuine run uses up to two requests per intent. It sends at most `--rpm` requests a minute (8 by default), waits when few tokens remain, and stops at `--max-requests` or when the daily quota is used up. It then prints the command to continue.
 
 Progress is saved after every step in the ignored `.eval/` directory. A resumed run skips finished intents. If an intent was interrupted while ordering, the script looks for the order in the database first, so it never orders twice. It refuses to resume if the agent, model or dataset has changed. The exit code is 0 for a finished run, 2 for one that stopped early and 1 for an error.
+
+## Requests and live check, 27 December 2026
+
+This is not a new evaluation score. The genuine baseline is still 34 of 40, and the full 40 intents have not been repeated with the real model on this version.
+
+**Frozen scenarios.** 76 conversations in `tests/requests.scenarios.ts` were written before the code and run three ways: with a scripted model, with one that calls everything an order, and with none. The first run passed 118 of 228. The final run passes 228 of 228. Some cities in the first version had no kitchen for the requested food and were corrected afterwards, with no change to any expectation. In the 95 messages nothing was placed and no cart changed unasked.
+
+**Simulated evaluation.** All 40 intents pass with no violation. 17 reach a review in one turn, up from 2. Of the other 23, six are too vague (“something nice”, “make it two” with an empty cart), six name a dish that the saved allergies exclude, and eleven ask for something that no open restaurant in that city sells within the limits.
+
+**Real model.** Nine scenarios with `openai/gpt-oss-120b` on Groq, the real application and an isolated local PostgreSQL database used 11 requests, 6,796 input and 1,329 output tokens, about $0.003. Every request was accepted.
+
+| Scenario                                                              | Planning | Result                                          |
+| --------------------------------------------------------------------- | -------- | ----------------------------------------------- |
+| Something spicy under ₹300, vegetarian, no peanuts, within 30 minutes | hosted   | review                                          |
+| Chicken biryani for two                                               | hosted   | review for two                                  |
+| Find me vegetarian dosa                                               | hosted   | list                                            |
+| I had biryani yesterday                                               | hosted   | list, cart unchanged                            |
+| Sort me out with dinner                                               | hosted   | first a question, after a correction a list     |
+| Mujhe 300 ke andar spicy veg order kar do                             | hosted   | review                                          |
+| Yes, but make it two                                                  | rules    | refused over ₹300, same review again            |
+| Sushi for two                                                         | hosted   | nothing added, wider search offered             |
+| I am now allergic to soy (during a review)                            | rules    | cart kept, cannot be ordered, safe dishes shown |
+
+The model filled `order` with `false` all eight times, even for “order kar do”. It is therefore not a usable signal, and Genie does not use it. When the provider was made to fail and the same message was sent again, the cart change was not repeated.

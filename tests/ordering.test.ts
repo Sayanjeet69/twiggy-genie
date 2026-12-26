@@ -603,6 +603,19 @@ describe("what counts as an order", () => {
 });
 
 describe("requests found by reading new conversations", () => {
+  // The hosted model answered exactly this for the first message.
+  it.each([true, false])(
+    "shows dishes for an unclear order, whatever the model says · order %s",
+    async (order) => {
+      hint = { action: "clarify", order };
+      const { token, user } = guest({ city: "Mumbai" });
+      const reply = await chat(token, "Sort me out with dinner");
+      expect(reply.picks.length).toBeGreaterThan(0);
+      expect(reply.text).toMatch(/Tap Add/);
+      expect(reply.quote).toBeUndefined();
+      expect(user.cart.size).toBe(0);
+    },
+  );
   it.each<[string, number]>([
     ["Ek masala dosa bhej do", 1],
     ["um so yeah I want like a masala dosa you know for two people", 2],
@@ -657,6 +670,49 @@ describe("requests found by reading new conversations", () => {
     expect(user.version).toBe(0);
     expect(reply.quote).toBeUndefined();
     expect(env.commands).not.toContain("add");
+  });
+  it("does not carry the portions of a finished order into the next one", async () => {
+    const { token, user } = guest({ city: "Mumbai" });
+    await chat(token, "Masala dosa for six people");
+    expect([...user.cart.values()]).toEqual([6]);
+    // What placing the order does to the cart.
+    user.cart.clear();
+    user.version++;
+    const reply = await chat(token, "Masala dosa");
+    expect([...user.cart.values()]).toEqual([1]);
+    expect(reply.quote).toBeDefined();
+  });
+  it("offers one more portion, not the earlier number again", async () => {
+    const { token, user } = guest({ city: "Mumbai" });
+    await chat(token, "Masala dosa for six people");
+    const reply = await chat(token, "I want a masala dosa");
+    expect([...user.cart.values()]).toEqual([6]);
+    expect(reply.text).toMatch(/Should I add 1 ×/);
+  });
+  it.each([
+    ["Order two masala dosas", 2],
+    ["I want two masala dosas", 2],
+    ["Masala dosa for two", 2],
+    ["Order me a masala dosa", 1],
+  ])(
+    "keeps the dish of “%s” while it waits for the city",
+    async (say, count) => {
+      const { token, user } = guest({ city: null });
+      expect((await chat(token, say)).text).toMatch(/Which city/);
+      expect(user.cart.size).toBe(0);
+      const reply = await chat(token, "Mumbai");
+      const [[id, quantity]] = user.cart;
+      expect(rows.get(id)!.dish.name).toMatch(/masala dosa/i);
+      expect(rows.get(id)!.venue.city).toBe("Mumbai");
+      expect(quantity).toBe(count);
+      expect(reply.quote).toBeDefined();
+    },
+  );
+  it("does not order an earlier dish when only the city was missing", async () => {
+    const { token, user } = guest({ city: null });
+    await chat(token, "Show me masala dosa");
+    await chat(token, "Mumbai");
+    expect(user.cart.size).toBe(0);
   });
   it("widens to other meals, not to a side dish", async () => {
     const { token, user } = guest({ city: "Pune" });

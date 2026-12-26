@@ -46,25 +46,35 @@ The allergen notice is shown with the cards instead of in every reply, and the r
 
 ## Ordering in one turn
 
-“Order me a paneer biryani under ₹300” searches, adds the best match and ends at the review, all in one turn. Nothing is placed: the reply asks, and only the user's own typed “Yes” to the review in the browser approves it.
+“Chicken biryani for two” or “Order me a paneer biryani under ₹300” searches, adds the best match and ends at the review, all in one turn. Nothing is placed: the reply asks, and only the user's own typed “Yes” or tap in the browser approves it.
 
-How Genie decides (`backend/genie/intent.ts`, used by `turn.ts`):
+How Genie decides (`backend/genie/intent.ts` and `backend/genie/request.ts`, used by `turn.ts`):
 
-| The message                                                         | Genie                                                                                                           |
-| ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| Asks, browses or compares: “show me”, “which is cheapest?”          | Answers. The cart is never changed.                                                                             |
-| Clearly orders: “order”, “get me”, “mangwa do”                      | Acts, if the dish or an explicit “you choose” is there.                                                         |
-| Orders, but one thing is missing: a dish, the city, which of two    | Asks one short question. The answer continues the order. Saved preferences are never asked for again.           |
-| Says no, wonders or quotes someone: “don't order”, “he said order…” | Never acts.                                                                                                     |
-| Unclear, such as “sort me out with dinner”                          | Acts only if the model also reads it as an order (`order` in the plan). Without the model it only shows dishes. |
+| The message                                                                                           | Genie                                                                                                 |
+| ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Asks, browses or compares: “show me”, “options”, “which is cheapest?”                                 | Answers. The cart is never changed.                                                                   |
+| Clearly orders: “order”, “get me”, “mangwa do”                                                        | Prepares a review, if the dish or an explicit “you choose” is there.                                  |
+| Asks for food directly: “a dessert under 150”, “I want prawn curry”, “jain food, gluten free”         | The same. Other matches are shown as swaps.                                                           |
+| Orders, but one thing is missing: a dish, the city, which of two                                      | Asks one short question. The answer continues the order. Saved preferences are never asked for again. |
+| Too vague to choose by: “something nice”                                                              | Asks one question.                                                                                    |
+| Talks about food: habits, past meals, other people, cravings, “maybe”, “tomorrow”, “what if”, “…, no” | Never changes the cart.                                                                               |
+| Unclear, such as “sort me out with dinner”                                                            | Shows dishes with Add buttons and says how to order one.                                              |
 
-The rules read the sentence. The model can settle an unclear one but cannot turn a question or a “don't” into an order, and it has no way to approve one.
+A direct request counts only when code can read every word of it. One word that it does not know, such as “yesterday” or “loves”, and Genie shows dishes instead. That is why some odd but genuine requests need one more tap. The model never decides that something is an order: its `order` field is recorded in the schema and used for nothing.
+
+One order holds one dish. “Two masala dosas and one medu vada” asks which to start with, because adding several dishes in one database transaction would need a new or changed MCP tool.
 
 Diet, allergens, city, limits and opening hours filter first. The existing ranking then picks, or the cheapest, fastest, mildest, spiciest or best rated if asked. An open “dinner” or “lunch” never becomes a dessert. A named dish that is missing is never replaced: Genie says so and shows alternatives, and the user picks. If they change the limit instead, the search returns to the dish they named. Only “raise my budget to ₹400” or “no time limit” loosens a stated limit.
 
+“For six” belongs to the shown list or to an order that waits for a detail. Once those portions are in the cart or ordered, the next request starts at one.
+
 A cart that already has something is never cleared. The same restaurant needs “also” or “add”, or Genie asks. Another restaurant needs the switch button in the browser.
 
-After a review, “make it two”, “something cheaper”, “less spicy”, “no dairy” or “keep it under ₹500” ends that review, checks the whole cart again and shows a new one. A swap prefers the same kind of dish and never moves from a vegetarian or egg dish to meat. If an edit fails, the cart stays as it was. If the add worked but the review failed, the reply says so and nothing is added again.
+After a review, “make it two”, “something cheaper”, “less spicy”, “no dairy” or “keep it under ₹500” ends that review, checks the whole cart again and shows a new one. A swap prefers the same kind of dish and never moves from a vegetarian or egg dish to meat. If an edit fails, the cart stays as it was. If the add worked but the review failed, the reply says so and nothing is added again. “Order this” with a cart is always its review and never one more portion.
+
+When a swap, “something cheaper” or more portions are not possible, Genie says so and shows a fresh review of the same cart. Exchanging a fresh review for a checkout cancels any earlier approval, on the server too.
+
+The latest clear request about heat wins: “less spicy” ends an earlier “something spicy”. Diet, allergies, budget and delivery time are never loosened this way.
 
 “Where is my order?” tracks the only active order, asks when there are several and says so when there is none. Asking whether an order can be cancelled cancels nothing.
 
@@ -82,7 +92,9 @@ Every fallback writes one log line with `"planner":"fallback"` and the reason (`
 
 ## When nothing matches
 
-If no dish fits, or the requested dish contains an excluded allergen, the reply says so and shows up to three other dishes from the catalogue. Only the dish, cuisine and restaurant wording is dropped, nearest first (the same dish elsewhere, then the same kind of dish, then anything). Diet, allergens, city, prices, ETA, spice and ratings always stay. If nothing fits those, the reply says that no limit was relaxed. Nothing is offered while a restriction is unresolved.
+If no dish fits, or the requested dish contains an excluded allergen, nothing is added. The reply says why and shows up to three related dishes (`backend/genie/related.ts`), closest first: the same dish elsewhere if only the place was wrong, the same type of dish, the same main ingredient, then the same kitchen. Rice, breads and raita never stand in for a meal. Diet, allergens, city, prices, ETA, spice and ratings always stay.
+
+If nothing related fits, Genie says so and offers “widen the search”, which looks at every meal under the same limits. Nothing is offered while a restriction is unresolved.
 
 ## Context and edits
 
