@@ -2,7 +2,23 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, interactive-widget=resizes-content"
+    />
+    <script>
+      // Choose the palette before the stylesheet can paint. Only the switch writes.
+      let theme = matchMedia("(prefers-color-scheme: dark)").matches
+        ? "dark"
+        : "light";
+      try {
+        const saved = localStorage.getItem("twiggy-theme");
+        if (saved === "light" || saved === "dark") theme = saved;
+      } catch {
+        // Storage can be disabled in a private window.
+      }
+      document.documentElement.dataset.theme = theme;
+    </script>
     <title>Twiggy Genie · Food assistant</title>
     <link rel="stylesheet" href="/style.css" />
   </head>

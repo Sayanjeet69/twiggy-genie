@@ -33,7 +33,8 @@ import {
 } from "./Limits.js";
 import { Picks, SwitchPrompt } from "./Picks.js";
 import { longest, useVoice, VoiceBar } from "./Voice.js";
-import { Bowl, Icon } from "./Art.js";
+import { Icon, Mark } from "./Art.js";
+import { ThemeSwitch } from "./ThemeSwitch.js";
 
 type Turn = {
   message: string;
@@ -613,8 +614,23 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
     <>
       <header>
         <div className="bar">
-          <div className="brand">
-            <span aria-hidden="true">✦</span>Twiggy <em>Genie</em>
+          <div className="identity">
+            <div className="brand">
+              <Mark />
+              <span>
+                Twiggy <em>Genie</em>
+              </span>
+            </div>
+            <button
+              className="city-link"
+              disabled={busy || !ready}
+              onClick={account}
+              aria-haspopup="dialog"
+            >
+              <Icon name="pin" />
+              <span>{place || "Set city"}</span>
+              <Icon name="down" />
+            </button>
           </div>
           <nav aria-label="Main">
             {pages.map((p) => (
@@ -627,35 +643,45 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
               >
                 <Icon name={icon[p]} />
                 {p}
-                {p === "Cart" && <b>{count}</b>}
+                {p === "Cart" && <b key={count}>{count}</b>}
               </button>
             ))}
           </nav>
-          <button
-            className="location"
-            disabled={busy || !ready}
-            onClick={account}
-          >
-            <Icon name={place ? "pin" : "user"} />
-            <span>
-              {label}
-              {place && <small>{place}</small>}
-            </span>
-            <span aria-hidden="true">⌄</span>
-          </button>
+          <div className="utilities">
+            <ThemeSwitch />
+            <button
+              className="account-link"
+              aria-haspopup="dialog"
+              aria-label={label}
+              title={label}
+              disabled={busy || !ready}
+              onClick={account}
+            >
+              <Icon name="user" />
+              <span>{label}</span>
+            </button>
+          </div>
         </div>
       </header>
       {error && (
         <div className="banner" role="alert">
-          {error}
+          <Icon name="warning" />
+          <span>{error}</span>
           <button onClick={() => setError("")} aria-label="Dismiss">
             ×
           </button>
         </div>
       )}
       {notice && (
-        <div className="banner success" role="status">
-          {notice}
+        <div
+          className={
+            "banner " +
+            (sessionExpired || limits.blocked ? "caution" : "success")
+          }
+          role="status"
+        >
+          <Icon name={sessionExpired || limits.blocked ? "info" : "check"} />
+          <span>{notice}</span>
           {notice === "Added to cart." && (
             <button className="link" onClick={() => navigate("Cart")}>
               View cart
@@ -669,7 +695,7 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
       {!ready ? (
         <main className="startup">
           <section>
-            <Bowl />
+            <Mark />
             <h1>{busy ? "Starting your session…" : "Couldn’t start Twiggy"}</h1>
             {!busy && (
               <>
@@ -719,7 +745,7 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
                 {!history.length ? (
                   <div className="welcome">
                     <div className="intro">
-                      <Bowl />
+                      <Mark />
                       <h1>
                         What are you <em>craving?</em>
                       </h1>

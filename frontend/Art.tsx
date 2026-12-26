@@ -1,4 +1,11 @@
 const paths = {
+  moon: "M20.6 14.5A9 9 0 0 1 9.5 3.4a9 9 0 1 0 11.1 11.1Z",
+  sun: "M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5",
+  down: "m6 9 6 6 6-6",
+  warning:
+    "m10.3 4-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3l-8-14a2 2 0 0 0-3.4 0ZM12 9v4m0 4h.01",
+  info: "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM12 11v5m0-9h.01",
+  check: "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM7.5 12l3 3 6-6",
   discover:
     "M3 10h18M4 10v10h16V10M3 10l2-6h14l2 6M9 20v-6h6v6M9 4l-1 6m7-6 1 6",
   genie:
@@ -24,7 +31,7 @@ export function Icon({ name }: { name: keyof typeof paths }) {
       aria-hidden="true"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.8"
+      strokeWidth="1.65"
       strokeLinecap="round"
       strokeLinejoin="round"
     >
@@ -32,65 +39,19 @@ export function Icon({ name }: { name: keyof typeof paths }) {
     </svg>
   );
 }
-export function Bowl() {
+export function Mark() {
   return (
-    <svg aria-hidden="true" viewBox="0 0 260 183" fill="none" className="bowl">
-      <ellipse cx="126" cy="163" rx="93" ry="8" fill="#e7dec8" />
-      <g
-        stroke="#203c32"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth="3"
-      >
-        <path
-          d="M106 49Q92 41 105 29T105 9M125 37Q115 30 126 19"
-          strokeWidth="2"
-        />
-        <path d="M153 91 222 9M164 93 239 24" strokeWidth="6" />
-        <path
-          d="M153 91 222 9M164 93 239 24"
-          strokeWidth="2"
-          stroke="#e99852"
-        />
-        <ellipse cx="128" cy="94" rx="93" ry="23" fill="#fff8dd" />
-        <path
-          d="M67 91C46 89 35 58 41 48Q83 55 84 89M70 89Q61 62 77 43Q104 66 90 91"
-          fill="#73a76c"
-        />
-        <path d="m48 59 23 30M78 56l4 25" strokeWidth="2" />
-        <path
-          d="M70 98C74 64 111 58 129 70C151 50 189 68 194 96"
-          fill="#ffc852"
-        />
-        <path
-          d="M83 93Q100 63 132 86M91 97Q114 73 146 97M127 75Q155 64 178 89M147 84Q165 83 171 99"
-          strokeWidth="2"
-        />
-        <path
-          d="M120 91C121 65 143 42 170 51C199 63 183 101 155 102Z"
-          fill="#fffdf3"
-        />
-        <circle cx="156" cy="78" r="15" fill="#ffaf20" />
-        <path
-          d="M37 94Q126 118 219 94Q210 143 155 154L153 162H101L99 154Q46 142 37 94Z"
-          fill="#ff713e"
-        />
-        <path
-          d="M56 112Q122 130 202 112M74 133Q128 149 182 133"
-          stroke="#fff2cf"
-          strokeWidth="5"
-        />
-        <path
-          d="M108 63l-8-9m11 4 7-8m-21 8-4 1M187 89l13-8"
-          stroke="#41724a"
-          strokeWidth="5"
-        />
-        <path
-          d="M30 13q0 16-14 18 14 2 14 18 2-16 15-18-13-2-15-18ZM230 58q0 11-10 13 10 2 10 13 2-11 11-13-9-2-11-13Z"
-          fill="#ffc852"
-          strokeWidth="2"
-        />
-      </g>
+    <svg
+      className="mark"
+      aria-hidden="true"
+      viewBox="0 0 44 44"
+      fill="currentColor"
+    >
+      <path
+        d="M3 32h38l-4 4H8zm2-3a17 15 0 0 1 34 0Zm5.4-3.5c2-5.4 6.3-8.2 12.6-9.3-7.1-.6-13.3 3.2-14.9 9.3Z"
+        fillRule="evenodd"
+      />
+      <path d="M22 1q.5 8 8.5 8.5Q22.5 10 22 18q-.5-8-8.5-8.5Q21.5 9 22 1M33 4q0 4.5 4.5 4.5-4.5 0-4.5 4.5Q33 8.5 28.5 8.5 33 8.5 33 4" />
     </svg>
   );
 }
@@ -106,7 +67,7 @@ export function Bag() {
       strokeLinecap="round"
       strokeLinejoin="round"
     >
-      <path fill="#f7eed8" d="M19 26h42l6 40H13Z" />
+      <path fill="var(--tint)" d="M19 26h42l6 40H13Z" />
       <path d="M30 32v-9a10 10 0 0 1 20 0v9M32 47v2m16-2v2m-13 6q5 5 10 0M9 21l-5-4m9-3-2-6m56 12 5-6" />
     </svg>
   );
