@@ -45,6 +45,7 @@ const openings = {
   cheaper: "Good news, here",
   milder: "Going gentler, here",
   spicier: "Turning up the heat, here",
+  wider: "Looking wider, here",
 };
 export function intro(
   count: number,
@@ -54,7 +55,11 @@ export function intro(
 ) {
   const q = /^[a-z][a-z '-]{0,60}$/.test(filters.q ?? "") ? filters.q : "";
   const sort = [
-    kind === "more" ? "more" : kind && kind !== "again" ? kind : "",
+    kind === "more"
+      ? "more"
+      : kind && !["again", "wider"].includes(kind)
+        ? kind
+        : "",
     q || filters.cuisine,
     count === 1 ? "pick" : "picks",
   ];

@@ -374,6 +374,25 @@ if (process.send) {
       shop.execute(scoped, { action: "preview", version: 2 }, "mcp"),
       { status: 403 },
     );
+    // A fresh review replaces the earlier approval, even for the same unchanged cart.
+    for (const stage of ["REVIEW", "EXTRA", "READY"]) {
+      const { token, proof: old } = await prepare(stage);
+      const again = await api("checkout/preview", token, { version: 1 });
+      assert.equal(again.stage, "REVIEW");
+      await api("checkout/confirm", token, { ...old, approve: true }, 409);
+      await api(
+        "checkout/confirm-high",
+        token,
+        { ...old, approveAbove2000: true },
+        409,
+      );
+      await api("orders", token, old, 409);
+      await api("orders", token, proof(again), 409);
+    }
+    assert.equal(await db.order.count(), 0);
+    console.log("A fresh review cancelled every earlier approval.");
+    // These calls would otherwise use up the request limit of the later checks.
+    await restart();
     for (const stage of ["REVIEW", "EXTRA", "READY"]) {
       const { token, proof: p } = await prepare(stage);
       const path =

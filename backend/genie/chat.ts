@@ -221,6 +221,7 @@ export function chat(
         identity.priorVersion,
         vocabulary && spotDishes(message, vocabulary),
         (text) => (vocabulary ? spotDishes(text, vocabulary) : []),
+        vocabulary?.cuisines,
       );
       emit(response);
       memory.history = [...memory.history, prompt.slice(0, 180)].slice(-4);

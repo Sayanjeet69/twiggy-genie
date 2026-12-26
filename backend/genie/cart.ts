@@ -109,6 +109,8 @@ export async function cartEdit(
       picks?: PickCard[];
       change?: Change;
       missing?: Pick<PickCard, "price" | "spice_level">;
+      /** The search for something better found nothing. */
+      unchanged?: boolean;
     }
   | undefined
 > {
@@ -165,10 +167,13 @@ export async function cartEdit(
   };
   if (swap && item) {
     const { restaurantId } = current;
-    const unchanged =
-      "No eligible " +
-      swap.reason +
-      " replacement found at this restaurant. Your cart is unchanged.";
+    const unchanged = {
+      text:
+        "No eligible " +
+        swap.reason +
+        " replacement found at this restaurant. Your cart is unchanged.",
+      unchanged: true,
+    };
     if (!restaurantId || item.spice_level === undefined) return unchanged;
     const maxSpice = Math.min(
       state.filters.maxSpice ?? 5,

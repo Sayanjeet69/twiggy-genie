@@ -303,9 +303,6 @@ describe("alternatives", () => {
         exclusions: ["dairy"],
       },
     ],
-    ["dessert", { city: "Mumbai", exclusions: ["egg"] }],
-    ["dessert", { city: "Hyderabad", diet: "jain" }],
-    ["Chinese food", { city: "Pune", exclusions: ["soy"] }],
     ["dosa from Spice House 7", { city: "Bengaluru", diet: "veg" }],
   ])("%s with %j offers real eligible dishes", async (message, saved) => {
     const { answer, errors, tools } = await chat(guest(saved), message);
@@ -324,6 +321,18 @@ describe("alternatives", () => {
         expect(d.allergens).not.toContain(a);
       if (message.includes("250")) expect(p.total).toBeLessThanOrEqual(250);
     }
+  });
+  // The city has no such kitchen, or none that is safe. Another meal is no substitute.
+  it.each<[string, Partial<Preferences>]>([
+    ["dessert", { city: "Mumbai", exclusions: ["egg"] }],
+    ["dessert", { city: "Hyderabad", diet: "jain" }],
+    ["Chinese food", { city: "Pune", exclusions: ["soy"] }],
+  ])("%s with %j offers a wider search instead", async (message, saved) => {
+    const { answer, errors } = await chat(guest(saved), message);
+    expect(errors).toEqual([]);
+    expect(answer?.picks ?? []).toEqual([]);
+    expect(answer?.text).toMatch(/Nothing similar fits/);
+    expect(answer?.text).toMatch(/widen the search/);
   });
   it("prefers the nearest dish", async () => {
     const { answer } = await chat(

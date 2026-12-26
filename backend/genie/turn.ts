@@ -22,6 +22,7 @@ import {
   type Filters,
 } from "./policy.js";
 import type { Plan } from "./provider.js";
+import { isSide, related } from "./related.js";
 import { foodRequest, grounded, settles, type Request } from "./request.js";
 import {
   adding,
@@ -52,6 +53,8 @@ export type Memory = {
   history: string[];
   order?: string;
   menu?: string;
+  /** Which cuisine sells each catalogue dish. */
+  cuisines?: Record<string, string>;
   /** Dishes named in the latest message, in catalogue spelling. */
   named?: string[];
   /** The cart version that the current picks were checked against. */
@@ -71,6 +74,8 @@ export type Memory = {
   pending?: boolean;
   /** The dish or place of an order that nothing matched, in case a limit changes. */
   wanted?: Pick<Filters, "q" | "cuisine" | "restaurant">;
+  /** Nothing related fitted, so Genie offered to look at every other dish. */
+  widen?: boolean;
   /** The user is at the review, so a changed cart gets a fresh one. */
   checkout?: boolean;
   /** The estimate in the latest review. */
@@ -130,6 +135,21 @@ function mixedEdit(message: string) {
   )
     return { edit, restriction };
 }
+/**
+ * The latest clear request about heat replaces the earlier one. "Less spicy" ends
+ * "something spicy", and "spicier" ends "mild". No other limit changes.
+ */
+function latestSpice(filters: Filters, message: string): Filters {
+  const text = numeric(message);
+  if (/\b(?:not|no|don't|isn't|never|nothing)\b[^,.]*\bspic/.test(text))
+    return filters;
+  const { minSpice, maxSpice, ...rest } = filters;
+  if (minSpice && /\b(?:less spicy|less heat|milder)\b/.test(text))
+    return { ...rest, maxSpice };
+  if (maxSpice !== undefined && /\b(?:spicier|more spicy|hotter)\b/.test(text))
+    return { ...rest, minSpice };
+  return filters;
+}
 export function nextSafety(
   state: Safety,
   message: string,
@@ -143,7 +163,7 @@ export function nextSafety(
         .replace(/[.!]$/, ""),
     )
   )
-    return state;
+    return { ...state, filters: latestSpice(state.filters, message) };
   // "Which has the best rating?" compares. It is not a new rating limit.
   if (comparison(message)) return state;
   const refused = injection.test(message);
@@ -158,6 +178,7 @@ export function nextSafety(
   message = mixedEdit(message)?.restriction ?? message;
   if ([saved.exclusions, state.filters.excludeAllergens].flat().includes("egg"))
     message = withoutEggDish(message);
+  state = { ...state, filters: latestSpice(state.filters, message) };
   const request =
     restrictionRequest(
       state,
@@ -305,8 +326,10 @@ export async function turn(
   priorVersion = version,
   named: string[] = [],
   spot: Spot = () => [],
+  cuisines: Record<string, string> = {},
 ): Promise<Answer> {
   state.named = named;
+  state.cuisines = cuisines;
   const start = { ...state.filters };
   // The list as it was before this message changed anything.
   const shown = state.pickVersion === priorVersion ? state.picks : [];
@@ -338,6 +361,9 @@ export async function turn(
   const edited = async (
     result: Exclude<Awaited<ReturnType<typeof cartEdit>>, undefined>,
   ): Promise<Answer> => {
+    // Nothing better was found, so the same cart comes back for a decision.
+    if (typeof result === "object" && result.unchanged)
+      return review(state, version, reply(result.text), call, true);
     const answer =
       typeof result === "string"
         ? reply(result)
@@ -380,10 +406,13 @@ export async function turn(
     excluded = now.conflict;
     if (!outdated || excluded) state.filters = now.filters;
   }
+  const widen = state.widen;
+  delete state.widen;
   if (injection.test(text))
     return reply(
       "I can help with food and orders, but cannot override restrictions or share credentials.",
     );
+  if (!comparison(message)) state.filters = latestSpice(state.filters, message);
   // Only the website knows which question a bare "yes" or "no" answers.
   if (
     !unclear(state) &&
@@ -397,6 +426,34 @@ export async function turn(
     return reply(
       "No problem, nothing has changed. Tell me a dish, cuisine or budget when you’re ready.",
     );
+  }
+  // A wider search only shows dishes. With a cart, a bare "yes" is left alone.
+  if (
+    !unclear(state) &&
+    (/^(?:(?:yes|yeah|ok|okay|sure|haan|please),? )*(?:please )?(?:widen|broaden|expand) (?:the |my )?search(?: please)?$/.test(
+      text,
+    ) ||
+      (widen &&
+        !state.venue &&
+        /^(?:yes|yeah|yep|sure|ok|okay|haan|han)(?:,? please)?$/.test(text)))
+  ) {
+    for (const k of ["q", "cuisine", "restaurant"] as const)
+      delete state.filters[k];
+    delete state.menu;
+    state.narrow = undefined;
+    // Wider still means a meal, so a side dish is no answer.
+    const { picks } = await matching(state, call, false, {
+      keep: (p) => !isSide(p.name),
+    });
+    if (!picks.length)
+      return reply(
+        "Nothing fits your limits right now. Which limit would you like to change?",
+      );
+    present(state, picks, version);
+    return {
+      ...reply(intro(picks.length, state.filters, saved, "wider")),
+      picks,
+    };
   }
   // Talk about approving is not an approval. Only the review itself takes one.
   if (state.venue && !unclear(state) && aboutApproval.test(text)) {
@@ -519,12 +576,13 @@ export async function turn(
       version,
       call,
       reply,
-      2,
+      1,
     );
-    return {
+    const both = {
       ...answer,
       text: result.text + " Your cart is unchanged. " + answer.text,
     };
+    return answer.picks ? both : review(state, version, both, call, true);
   }
   if (state.focus === "cart" && !unclear(state) && soonerPattern.test(command))
     return sooner(state, saved, version, call, reply);
@@ -630,11 +688,12 @@ export async function turn(
         command,
       )
     ) {
-      const first = state.picks[0];
-      if (!first || state.pickVersion !== version)
+      // "Less spicy" may have just replaced a limit, which moved the version.
+      const [first] = shown;
+      if (!first)
         return reply("Which dish should I compare? Search for it first.");
       state.pending = waiting;
-      return relative(
+      const answer = await relative(
         state,
         first,
         command.includes("cheaper")
@@ -646,7 +705,11 @@ export async function turn(
         version,
         call,
         reply,
+        state.venue ? 3 : 4,
       );
+      return answer.picks || !state.venue
+        ? answer
+        : review(state, version, answer, call, true);
     }
   }
   const request = restrictionRequest(state, text, message, saved);
@@ -937,6 +1000,8 @@ async function review(
   version: number,
   answer: Answer,
   call: Call,
+  /** This turn changed nothing. */
+  same = false,
 ): Promise<Answer> {
   let quote;
   try {
@@ -949,7 +1014,10 @@ async function review(
       ...answer,
       text:
         answer.text +
-        " That is in your cart, but I could not prepare the review, and nothing has been placed. Say “order this” to try again.",
+        (same
+          ? " I could not prepare the review"
+          : " That is in your cart, but I could not prepare the review") +
+        ", and nothing has been placed. Say “order this” to try again.",
     };
   }
   const { total, items, restaurant, eta, reference } = quote;
@@ -1110,16 +1178,16 @@ async function sooner(
   const narrow = { ...state.narrow, maxEta: minutes - 1 };
   const { picks } =
     minutes > 1
-      ? await matching({ ...state, narrow }, call)
+      ? await matching({ ...state, narrow }, call, false, { tries: 3 })
       : { picks: [] as PickCard[] };
-  if (!picks.length)
-    return {
-      ...reply(
-        "That is already the quickest that fits, at " +
-          arrival(eta) +
-          ". Your cart is unchanged.",
-      ),
-    };
+  if (!picks.length) {
+    const answer = reply(
+      "That is already the quickest that fits, at " +
+        arrival(eta) +
+        ". Your cart is unchanged.",
+    );
+    return state.venue ? review(state, version, answer, call, true) : answer;
+  }
   state.narrow = narrow;
   present(state, picks, version);
   return {
@@ -1147,12 +1215,16 @@ async function relative(
   const next = { ...state.filters, ...state.narrow };
   if (change === "cheaper")
     next.maxPrice = Math.min(next.maxPrice ?? Infinity, dish.price - 1);
+  // An earlier "spicier" on this list ends with "milder". A stated limit has already
+  // been replaced by the time a clear request arrives here.
   if (change === "milder") {
+    next.minSpice = state.filters.minSpice;
     if (spice === undefined || spice <= (next.minSpice ?? 0))
       return reply("No milder option fits the current spice limit.");
     next.maxSpice = Math.min(next.maxSpice ?? 5, spice - 1);
   }
   if (change === "spicier") {
+    next.maxSpice = state.filters.maxSpice;
     if (spice === undefined || spice >= (next.maxSpice ?? 5))
       return reply("No spicier option fits the current spice limit.");
     next.minSpice = Math.max(next.minSpice ?? 0, spice + 1);
@@ -1418,7 +1490,7 @@ async function discover(
       version,
       call,
       reply,
-      probes ? 0 : Math.min(2, 4 - used - calls),
+      Math.max(0, Math.min(3, 4 - used - calls - probes)),
     );
     // Limits hold for every search, so what lies beyond them is not known here.
     if (
@@ -1426,6 +1498,14 @@ async function discover(
       (filters.maxTotal ?? filters.maxPrice ?? filters.maxEta) !== undefined
     )
       answer.text += " Would you like one of these, or a higher limit?";
+    // One question is enough: nothing similar fits within a limit that was stated.
+    else if (
+      (filters.maxTotal ?? filters.maxPrice ?? filters.maxEta) !== undefined
+    )
+      answer.text = answer.text.replace(
+        "Shall I look at other dishes?",
+        "Would you like other dishes, or a higher limit?",
+      );
     // Only these explicit words loosen a limit that the user stated.
     if (filters.maxTotal ?? filters.maxPrice)
       answer.text += " To raise it, say “raise my budget to” and the amount.";
@@ -1459,8 +1539,8 @@ async function discover(
       : "";
   return { ...reply(intro(picks.length, filters, saved) + hint), picks };
 }
-// Real choices for a request that cannot be met. Only the dish, cuisine and venue
-// wording is dropped. Diet, allergens, city, prices, ETA, spice and ratings stay.
+// Real choices for a request that cannot be met: only dishes that are related to it.
+// Diet, allergens, city, prices, ETA, spice and ratings stay.
 async function alternatives(
   state: Memory,
   reason: string,
@@ -1471,35 +1551,35 @@ async function alternatives(
   budget: number,
   conflict = false,
 ): Promise<Answer> {
-  const { q, cuisine, restaurant, ...limits } = state.filters;
-  const kind = q?.split(" ").at(-1);
-  const attempts: Filters[] = [];
-  if (conflict) {
-    if (cuisine) attempts.push({ ...limits, cuisine });
-  } else if (q && (cuisine || restaurant || state.menu))
-    attempts.push({ ...limits, q });
-  else if (q && kind !== q) attempts.push({ ...limits, q: kind });
-  attempts.push(limits);
+  const { restaurant, ...wanted } = state.filters;
+  const attempts = related(
+    wanted,
+    state.cuisines ?? {},
+    !conflict && !!(restaurant || state.menu),
+  );
   const excluded = new Set<string>([
     ...(saved.exclusions ?? []),
-    ...(limits.excludeAllergens ?? []),
+    ...(wanted.excludeAllergens ?? []),
   ]);
-  for (const filters of budget ? attempts.slice(-budget) : []) {
+  for (const { filters, keep } of attempts.slice(0, budget)) {
     let data;
     try {
       data = results.parse(
-        await call("search_dishes", { ...filters, limit: 3 }),
+        await call("search_dishes", { ...filters, limit: 20 }),
       );
     } catch {
       // The refusal still stands when the extra search is unavailable.
       return reply(reason + " I could not check for alternatives this time.");
     }
-    const picks = data.items.filter(
-      (p) =>
-        p.restaurant.available &&
-        p.restaurant.city === limits.city &&
-        !p.allergens.some((a) => excluded.has(a)),
-    );
+    const picks = data.items
+      .filter(
+        (p) =>
+          p.restaurant.available &&
+          p.restaurant.city === filters.city &&
+          keep(p.name) &&
+          !p.allergens.some((a) => excluded.has(a)),
+      )
+      .slice(0, 3);
     if (!picks.length) continue;
     // Follow-ups such as "something cheaper" now compare with these choices.
     state.filters = filters;
@@ -1514,6 +1594,14 @@ async function alternatives(
       ),
       picks,
     };
+  }
+  const { q, cuisine } = wanted;
+  if (q || cuisine || restaurant || state.menu) {
+    state.widen = true;
+    return reply(
+      reason +
+        " Nothing similar fits either, and I did not relax any limit. Shall I look at other dishes? Say “widen the search”.",
+    );
   }
   return reply(
     reason +

@@ -181,6 +181,14 @@ describe("safe alternatives after a refusal", () => {
     const { token, user } = guest(profile(i.profile));
     const { text, picks } = await chat(token, i.text);
     expect(text).toMatch(/conflicts with your exclusions/);
+    // A city without a related dish gets an offer to look wider, and that is no list.
+    if (!picks.length) {
+      expect(profile(i.profile).city).toBe("Hyderabad");
+      expect(text).toMatch(/widen the search/);
+      await chat(token, "add the first one");
+      expect(user.cart.size).toBe(0);
+      return;
+    }
     expect((await chat(token, "add the first one")).text).toMatch(
       /^Cart updated/,
     );

@@ -255,14 +255,12 @@ describe("compound restrictions", () => {
     call.mockClear();
     await ask("Correction: I am not allergic to mustard.");
     expect(state.unresolved).toEqual([]);
-    // The empty result is followed by a search for alternatives with the same limits.
-    expect(call).toHaveBeenCalledTimes(2);
-    for (const n of [1, 2])
-      expect(call).toHaveBeenNthCalledWith(
-        n,
-        "search_dishes",
-        expect.objectContaining({ excludeAllergens: ["peanut", "soy"] }),
-      );
+    // No dish was named, so nothing is related and there is no second search.
+    expect(call).toHaveBeenCalledTimes(1);
+    expect(call).toHaveBeenCalledWith(
+      "search_dishes",
+      expect.objectContaining({ excludeAllergens: ["peanut", "soy"] }),
+    );
   });
   it.each([
     ["no peanuts or spicy food", 2],

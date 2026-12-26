@@ -162,17 +162,12 @@ describe.each([
   ["a model that calls everything an order", true, false],
   ["no model", false, true],
 ])("unseen requests with %s", (_, always, offline) => {
-  // Alternatives, the latest spice and failed swaps follow in the next change.
-  const later = ["missing or unsafe", "latest spice", "nothing better"];
-  it.each(cases.filter((c) => !later.includes(c.group)))(
-    "$group · $name",
-    async (scenario) => {
-      eager = always;
-      if (offline) outage = Error("Planning failed", { cause: "429" });
-      const { token, user } = shopper(scenario);
-      await play(scenario.steps, token, user);
-    },
-  );
+  it.each(cases)("$group · $name", async (scenario) => {
+    eager = always;
+    if (offline) outage = Error("Planning failed", { cause: "429" });
+    const { token, user } = shopper(scenario);
+    await play(scenario.steps, token, user);
+  });
 });
 
 describe("the same decisions without a model", () => {
@@ -612,5 +607,13 @@ describe("requests found by reading new conversations", () => {
     expect(user.version).toBe(0);
     expect(reply.quote).toBeUndefined();
     expect(env.commands).not.toContain("add");
+  });
+  it("widens to other meals, not to a side dish", async () => {
+    const { token, user } = guest({ city: "Pune" });
+    await chat(token, "Pizza please");
+    const { picks } = await chat(token, "widen the search");
+    expect(picks.length).toBeGreaterThan(0);
+    for (const p of picks) expect(p.name).not.toMatch(/^jeera rice/i);
+    expect(user.cart.size).toBe(0);
   });
 });
