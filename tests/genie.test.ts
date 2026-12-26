@@ -976,7 +976,7 @@ it("keeps history and filters private across authenticated turns", async () => {
     restaurant: { city: "Bengaluru" },
   });
   expect(second.find((e) => e.type === "answer")?.text).toContain(
-    "peanut, dairy",
+    "no listed peanut or dairy",
   );
   expect(
     (await chat(b, "make it two")).find((e) => e.type === "answer")?.text,

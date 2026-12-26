@@ -13,6 +13,8 @@ const phrase = [
   "(?:don't|do not) (?:want|need|have) (?:anything(?: else)?|any more|anymore|that|this|it|to order(?: (?:now|yet|anything))?|(?:a |any )?" +
     modifiers +
     "preferences?)",
+  // Only about what is on screen. A named food after these words is still an exclusion.
+  "not (?:really )?(?:feeling|in the mood for) (?:this|that|it|these|those|(?:any|either) of (?:these|those))",
   "without (?:any )?(?:rush|hurry|problems?|issues?)",
 ].join("|");
 const trailing = "(?: (?:at all|for now|right now|yet|please|thanks))*";

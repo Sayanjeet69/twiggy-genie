@@ -94,6 +94,12 @@ async function shown(
 }
 
 describe("dish cards", () => {
+  it("carry the allergen notice and every listed allergen", async () => {
+    const ui = await shown([card(1), card(2)]);
+    expect(ui.text()).toContain("Cross-contact is unknown");
+    expect(ui.text()).toContain("Allergens · dairy");
+    expect(ui.text()).toContain("Allergens · None listed");
+  });
   it("adds, counts and removes with the versioned cart API and keeps the list", async () => {
     const ui = await shown();
     expect(ui.pick(1).textContent).toContain("Add");

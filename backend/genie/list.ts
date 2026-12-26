@@ -42,9 +42,14 @@ export function present(
 /**
  * The next matching dishes, from the cart's restaurant first. `more` continues after
  * everything already shown under the same filters. Prices and availability are
- * always read again.
+ * always read again. `without` leaves out dishes the user turned down.
  */
-export async function matching(state: Memory, call: Call, more = false) {
+export async function matching(
+  state: Memory,
+  call: Call,
+  more = false,
+  { without = [], tries = 4 }: { without?: string[]; tries?: number } = {},
+) {
   const { city, restaurant, cuisine, ...rest } = {
     ...state.filters,
     ...state.narrow,
@@ -52,7 +57,7 @@ export async function matching(state: Memory, call: Call, more = false) {
   const { menu, venue } = state;
   const known = state.list?.key === key(state) ? state.list : undefined;
   const pages = { ...(more ? known?.pages : undefined) };
-  const skip = new Set(more ? known?.shown : undefined);
+  const skip = new Set([...(more ? (known?.shown ?? []) : []), ...without]);
   const home =
     menu ??
     (venue && !restaurant && (!city || venue.city === city)
@@ -67,7 +72,7 @@ export async function matching(state: Memory, call: Call, more = false) {
     while (
       picks.length < size &&
       pages[source] !== 0 &&
-      calls++ < (picks.length ? 3 : 4)
+      calls++ < (picks.length ? Math.min(tries, 3) : tries)
     ) {
       const page = pages[source] ?? 1;
       const at = { limit: depth, ...(page > 1 ? { page } : {}) };

@@ -1,4 +1,9 @@
-import type { Change, ListRef, PickCard } from "../shared/genie.js";
+import {
+  allergyNotice,
+  type Change,
+  type ListRef,
+  type PickCard,
+} from "../shared/genie.js";
 import type { Cart } from "./api.js";
 
 // Dish cards of one reply. Quantities always come from the live cart.
@@ -76,6 +81,7 @@ export function Picks({
           </div>
         );
       })}
+      <small>{allergyNotice}</small>
       {current && live && fresh && (
         <button
           className="pill"

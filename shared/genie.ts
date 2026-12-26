@@ -9,6 +9,9 @@ export const unsupportedScript =
   /(?![\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}])[\p{L}\p{M}\p{N}]|\p{Script_Extensions=Devanagari}|[\u{1D400}-\u{1D7FF}\uFF10-\uFF19\uFF21-\uFF3A\uFF41-\uFF5A]/u;
 export const scriptNotice =
   "This script is not supported yet, so nothing was searched or changed. Please use English or Romanized Hindi, for example “moongfali nahi”.";
+/** Shown with every list of dishes, not in each reply. The review has its own. */
+export const allergyNotice =
+  "Allergens come from catalogue labels only. Cross-contact is unknown, so check with the restaurant if you have an allergy.";
 export type Limits = {
   blocked?: boolean;
   diet?: RequestedDiet;

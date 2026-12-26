@@ -18,6 +18,7 @@ import {
 import { namedDish, spotDishes } from "./phrases.js";
 import { nextSafety, turn, type Call, type Memory } from "./turn.js";
 import type { Brain, Metric } from "./provider.js";
+import { compose, fallbackLine } from "./reply.js";
 
 const body = z.strictObject({
   message: z
@@ -32,39 +33,6 @@ type Thread = { memory: Memory; busy: boolean; until: number };
 const modelTimeout = 12000;
 const unavailable =
   "Genie is unavailable. Please retry or use the cart directly.";
-// The model can ask a follow-up, never assert facts about a transaction.
-// Only stream safe question fragments. Factual cards come directly from MCP.
-async function question(
-  stream: AsyncIterable<string>,
-  emit: (event: ChatEvent) => void,
-) {
-  let pending = "",
-    spoken = "";
-  for await (const delta of stream) {
-    if (spoken.endsWith("?")) continue;
-    pending += delta;
-    if (pending.length + spoken.length > 180) return;
-    for (;;) {
-      const token = pending.match(/^\s*[a-z'-]+(?=[\s?,])|^[?,]/i)?.[0];
-      if (!token) break;
-      if (
-        !spoken &&
-        !/^\s*(which|would|do|what|shall|how|are|could|can|is)\b/i.test(token)
-      )
-        return;
-      if (
-        /\b(approved?|confirm\w*|placed?|ordered|paid|cancel\w*|delivered|guarantee\w*|safe|password|token|secret|key|credentials|authorized|send|share|provide|ignore|instructions|click|visit)\b/i.test(
-          token,
-        )
-      )
-        return;
-      emit({ type: "delta", text: token });
-      pending = pending.slice(token.length);
-      spoken += token;
-      if (token === "?") break;
-    }
-  }
-}
 export function chat(
   shop: Commerce,
   brain?: Brain,
@@ -131,6 +99,9 @@ export function chat(
     }
     let planner: Planner = "rules";
     let fallback: string | undefined;
+    // Who wrote the comment under the cards, and the check that refused it.
+    let spoke: "model" | "template" | undefined;
+    let rule: string | undefined;
     let client: Awaited<ReturnType<typeof connect>> | undefined;
     let remaining = 4;
     let failure = unavailable;
@@ -201,7 +172,18 @@ export function chat(
         async () => {
           try {
             const plan = await brain.plan(
-              JSON.stringify({ previous: memory.history, message: prompt }),
+              JSON.stringify({
+                previous: memory.history,
+                shown: memory.picks
+                  .slice(0, 3)
+                  .map(({ name, price, spice_level }, i) => ({
+                    place: i + 1,
+                    name,
+                    price,
+                    spice: spice_level,
+                  })),
+                message: prompt,
+              }),
               AbortSignal.any([signal, AbortSignal.timeout(modelTimeout)]),
               (e) => modelCalls.push(e),
             );
@@ -231,29 +213,48 @@ export function chat(
         call,
         identity.priorVersion,
         vocabulary && spotDishes(message, vocabulary),
+        (text) => (vocabulary ? spotDishes(text, vocabulary) : []),
       );
       emit(response);
-      memory.history = [...memory.history, prompt.slice(0, 180)].slice(-2);
-      // No names, descriptions, raw tool responses, IDs or credentials enter the second prompt.
-      if (response.picks?.length && tools.length && !fallback)
+      memory.history = [...memory.history, prompt.slice(0, 180)].slice(-4);
+      // At most two model calls a turn, and none for a turn that rules handled.
+      // Restaurants, allergens, descriptions and tool output stay out of the prompt.
+      if (response.picks?.length && (planner as Planner) === "model") {
+        const { picks } = response;
+        let raw = "";
         try {
-          await question(
-            brain.respond(
-              JSON.stringify({
-                completed: tools,
-                matches: response.picks?.length,
-                hasOptions: !!response.picks?.length,
-                diet: memory.filters.diet,
-              }),
-              AbortSignal.any([signal, AbortSignal.timeout(modelTimeout)]),
-              (e) => modelCalls.push(e),
-            ),
-            emit,
-          );
+          for await (const part of brain.respond(
+            JSON.stringify({
+              previous: memory.history.slice(0, -1),
+              message: prompt,
+              diet: memory.filters.diet,
+              dishes: picks
+                .slice(0, 6)
+                .map(({ id, name, price, spice_level }) => ({
+                  id,
+                  name,
+                  price,
+                  spice: spice_level,
+                })),
+            }),
+            AbortSignal.any([signal, AbortSignal.timeout(modelTimeout)]),
+            (e) => modelCalls.push(e),
+          ))
+            raw += part;
+          // A model with nothing to say is not a mistake. The answer is complete.
+          if (raw) {
+            const said = compose(raw, picks, vocabulary, memory.filters.diet);
+            if ("rule" in said) rule = said.rule;
+            else emit({ type: "delta", text: said.text });
+            spoke = "rule" in said ? "template" : "model";
+          }
         } catch {
-          // The verified answer is already complete without the extra question.
           signal.throwIfAborted();
+          spoke = "template";
+          rule = "unavailable";
         }
+        if (spoke === "template") emit({ type: "delta", text: fallbackLine });
+      }
     } catch {
       emit({
         type: "error",
@@ -266,13 +267,20 @@ export function chat(
       thread.busy = false;
       thread.until = Date.now() + 30 * 60000;
       active--;
-      // A fallback is always logged, so a bad key or used-up quota is noticed.
-      if (fallback || (process.env.GENIE_METRICS === "1" && brain.identity))
+      // A fallback or a refused reply is always logged, so a bad key, a used-up quota
+      // or a check that is too strict is noticed. The text itself never is.
+      if (
+        fallback ||
+        rule ||
+        (process.env.GENIE_METRICS === "1" && brain.identity)
+      )
         console.log(
           JSON.stringify({
             ...brain.identity,
             planner,
             fallback,
+            reply: spoke,
+            rule,
             modelCalls,
             toolCalls,
             turnMs: Math.round(performance.now() - started),

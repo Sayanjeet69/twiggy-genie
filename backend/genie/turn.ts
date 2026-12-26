@@ -16,6 +16,7 @@ import {
   type Filters,
 } from "./policy.js";
 import type { Plan } from "./provider.js";
+import { compared, intro, limitsOf } from "./words.js";
 
 export type Memory = {
   filters: Filters;
@@ -224,6 +225,9 @@ export type Call = (
   args: Record<string, unknown>,
 ) => Promise<unknown>;
 type Answer = Extract<ChatEvent, { type: "answer" }>;
+/** Catalogue dish names inside a text. */
+type Spot = (text: string) => string[];
+type Change = NonNullable<Plan["change"]>;
 export async function turn(
   state: Memory,
   message: string,
@@ -233,8 +237,11 @@ export async function turn(
   call: Call,
   priorVersion = version,
   named: string[] = [],
+  spot: Spot = () => [],
 ): Promise<Answer> {
   state.named = named;
+  // The list as it was before this message changed anything.
+  const shown = state.pickVersion === priorVersion ? state.picks : [];
   const text = numeric(message)
     .trim()
     .replace(/[.!]$/, "")
@@ -318,17 +325,18 @@ export async function turn(
       if (!picks.length)
         return reply(
           wanted === "more"
-            ? "There are no more dishes that fit the same filters. Would you like to change one?"
+            ? "That’s everything: there are no more dishes that fit the same filters. Would you like to change one?"
             : "Nothing fits those filters right now. Would you like to change one?",
         );
       present(state, picks, version);
       return {
         ...reply(
-          (wanted === "more"
-            ? "Here are more choices: "
-            : "Here is the list: ") +
-            active({ ...state.filters, ...state.narrow }, saved) +
-            ".",
+          intro(
+            picks.length,
+            { ...state.filters, ...state.narrow },
+            saved,
+            wanted === "more" ? "more" : "again",
+          ),
         ),
         picks,
       };
@@ -354,33 +362,22 @@ export async function turn(
         command,
       )
     ) {
-      const previous = state.picks;
-      const first = previous[0];
+      const first = state.picks[0];
       if (!first || state.pickVersion !== version)
         return reply("Which dish should I compare? Search for it first.");
-      const next = { ...state.filters, ...state.narrow };
-      if (command.includes("cheaper")) next.maxPrice = first.price - 1;
-      if (command.includes("less spicy")) {
-        if (
-          first.spice_level === undefined ||
-          first.spice_level <= (next.minSpice ?? 0)
-        )
-          return reply("No milder option fits the current spice limit.");
-        next.maxSpice = first.spice_level - 1;
-      }
-      const { maxPrice, maxSpice } = next;
-      const trial = {
-        ...state,
-        narrow: { ...state.narrow, maxPrice, maxSpice },
-      };
-      const { picks, notice } = await matching(trial, call);
-      if (!picks.length)
-        return reply(
-          "No other matching choice found. Try another dish with the same restrictions.",
-        );
-      state.narrow = trial.narrow;
-      present(state, picks, version);
-      return { ...reply(notice), picks };
+      return relative(
+        state,
+        first,
+        command.includes("cheaper")
+          ? "cheaper"
+          : command.includes("less spicy")
+            ? "milder"
+            : "",
+        saved,
+        version,
+        call,
+        reply,
+      );
     }
   }
   const request = restrictionRequest(state, text, message, saved);
@@ -400,6 +397,8 @@ export async function turn(
       version,
       call,
       reply,
+      shown,
+      spot,
     );
   }
   const explicitPreview =
@@ -541,7 +540,69 @@ export async function turn(
       ),
       picks: state.picks,
     };
-  return discover(state, message, plan, saved, version, call, reply);
+  if (plan.action === "compare" && state.picks.length > 1) {
+    if (state.pickVersion !== version)
+      return reply(
+        "That list is out of date. Say “show the list again” for a fresh one.",
+      );
+    const asked = ordinals.flatMap((word, i) =>
+      new RegExp("\\b" + word + "\\b").test(text) && state.picks[i]
+        ? [state.picks[i]]
+        : [],
+    );
+    return {
+      ...reply(compared(asked.length > 1 ? asked : state.picks)),
+      picks: state.picks,
+    };
+  }
+  return discover(
+    state,
+    message,
+    plan,
+    saved,
+    version,
+    call,
+    reply,
+    shown,
+    spot,
+  );
+}
+const ordinals = ["first", "second", "third"];
+/** The current list again, with one tighter limit taken from a shown dish. */
+async function relative(
+  state: Memory,
+  dish: PickCard,
+  change: Change,
+  saved: Preferences,
+  version: number,
+  call: Call,
+  reply: (text: string) => Answer,
+): Promise<Answer> {
+  const { spice_level: spice } = dish;
+  const next = { ...state.filters, ...state.narrow };
+  if (change === "cheaper")
+    next.maxPrice = Math.min(next.maxPrice ?? Infinity, dish.price - 1);
+  if (change === "milder") {
+    if (spice === undefined || spice <= (next.minSpice ?? 0))
+      return reply("No milder option fits the current spice limit.");
+    next.maxSpice = Math.min(next.maxSpice ?? 5, spice - 1);
+  }
+  if (change === "spicier") {
+    if (spice === undefined || spice >= (next.maxSpice ?? 5))
+      return reply("No spicier option fits the current spice limit.");
+    next.minSpice = Math.max(next.minSpice ?? 0, spice + 1);
+  }
+  const { maxPrice, maxSpice, minSpice } = next;
+  const narrow = { ...state.narrow, maxPrice, maxSpice, minSpice };
+  const { picks } =
+    maxPrice === 0 ? { picks: [] } : await matching({ ...state, narrow }, call);
+  if (!picks.length)
+    return reply(
+      "No other matching choice found. Try another dish with the same restrictions.",
+    );
+  state.narrow = narrow;
+  present(state, picks, version);
+  return { ...reply(intro(picks.length, next, saved, change)), picks };
 }
 
 async function discover(
@@ -552,13 +613,45 @@ async function discover(
   version: number,
   call: Call,
   reply: (text: string) => Answer,
+  shown: PickCard[],
+  spot: Spot,
 ): Promise<Answer> {
   const text = numeric(message);
+  const before = { ...state.filters };
+  const { narrow } = state;
   const { problem, conflict } = assess(state, message, plan, saved);
   const { filters } = state;
   if (conflict)
     return alternatives(state, problem, saved, version, call, reply, 3, true);
   if (problem) return reply(problem);
+  // Without a dish, cuisine or place of the user's own, the model's reading counts.
+  const open = (["q", "cuisine", "restaurant"] as const).every(
+    (k) => filters[k] === before[k],
+  );
+  if (open && plan.change) {
+    // The user's own word wins over the model's.
+    const place = ordinals.findIndex((word) =>
+      new RegExp("\\b" + word + "\\b").test(text),
+    );
+    const dish =
+      shown[place < 0 ? ordinals.indexOf(plan.like || "first") : place];
+    if (!dish)
+      return reply("Which dish should I compare? Search for it first.");
+    state.narrow = narrow;
+    const answer = await relative(
+      state,
+      dish,
+      plan.change,
+      saved,
+      version,
+      call,
+      reply,
+    );
+    if (!answer.picks) state.picks = shown;
+    return answer;
+  }
+  const without = open && plan.other ? (state.list?.shown ?? []) : [];
+  if (without.length) delete filters.q;
   if (
     plan.action === "clarify" &&
     !filters.q &&
@@ -600,7 +693,31 @@ async function discover(
     restaurantId = list.items[0].id;
   }
   state.menu = restaurantId;
-  const { picks, notice } = await matching(state, call);
+  // A mood has no dish name. The model may suggest some, and only one that the
+  // catalogue has under every current filter becomes the search.
+  let probes = 0;
+  if (open && !restaurantId && (!filters.q || !mentionsRestriction(text)))
+    for (const idea of (plan.ideas ?? "").split(",").slice(0, 2)) {
+      const [q] = spot(idea);
+      if (!q) continue;
+      probes++;
+      const { items } = results.parse(
+        await call("search_dishes", { ...filters, q, limit: 1 }),
+      );
+      if (!items.some((p) => p.restaurant.available)) continue;
+      filters.q = q;
+      break;
+    }
+  const { picks } = await matching(state, call, false, {
+    without,
+    tries: 4 - probes,
+  });
+  if (!picks.length && without.length) {
+    state.picks = shown;
+    return reply(
+      "There is nothing else that fits the same filters. Would you like to change one?",
+    );
+  }
   if (!picks.length)
     return alternatives(
       state,
@@ -619,36 +736,10 @@ async function discover(
       version,
       call,
       reply,
-      restaurantId && !menu ? 1 : 2,
+      probes ? 0 : restaurantId && !menu ? 1 : 2,
     );
   present(state, picks, version);
-  return {
-    ...reply(active(filters, saved) + ". " + notice),
-    picks,
-  };
-}
-function active(filters: Filters, saved: Preferences) {
-  return [
-    filters.city,
-    filters.diet,
-    filters.maxEta != null
-      ? "estimated within " +
-        filters.maxEta +
-        " min" +
-        (saved.lat === null ? " of the city centre, not your address" : "")
-      : "",
-    filters.minRestaurantRating != null
-      ? "restaurant ≥ " + filters.minRestaurantRating
-      : "",
-    filters.minDishRating != null ? "dish ≥ " + filters.minDishRating : "",
-    filters.excludeAllergens?.length
-      ? "excluding " + filters.excludeAllergens.join(", ")
-      : "",
-    filters.maxTotal != null ? "₹" + filters.maxTotal + " total limit" : "",
-    filters.maxPrice != null ? "₹" + filters.maxPrice + " each limit" : "",
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  return { ...reply(intro(picks.length, filters, saved)), picks };
 }
 // Real choices for a request that cannot be met. Only the dish, cuisine and venue
 // wording is dropped. Diet, allergens, city, prices, ETA, spice and ratings stay.
@@ -675,7 +766,7 @@ async function alternatives(
     ...(saved.exclusions ?? []),
     ...(limits.excludeAllergens ?? []),
   ]);
-  for (const filters of attempts.slice(-budget)) {
+  for (const filters of budget ? attempts.slice(-budget) : []) {
     let data;
     try {
       data = results.parse(
@@ -699,10 +790,9 @@ async function alternatives(
     return {
       ...reply(
         reason +
-          " These alternatives keep all your restrictions: " +
-          active(filters, saved) +
-          ". " +
-          data.allergyNotice,
+          " These alternatives keep all your restrictions" +
+          limitsOf(filters, saved) +
+          ".",
       ),
       picks,
     };

@@ -130,9 +130,12 @@ export async function cartEdit(
     if (!view.items.length) state.venue = undefined;
     return (
       "Cart updated. " +
-      view.items.map((i) => i.name + " × " + i.quantity).join(", ") +
-      " · Subtotal ₹" +
-      [view.subtotal + ".", ...view.warnings].join(" ")
+      (view.items.length
+        ? "You now have " +
+          view.items.map((i) => i.quantity + " × " + i.name).join(", ") +
+          ". "
+        : "It is empty now. ") +
+      ["Subtotal ₹" + view.subtotal + ".", ...view.warnings].join(" ")
     );
   };
   if (swap && item) {
