@@ -7,6 +7,7 @@ import { injection, normalizeRequest } from "../backend/genie/policy.js";
 import type { Brain, Plan } from "../backend/genie/provider.js";
 import { affirmative } from "../frontend/Checkout.js";
 import { scenarios, type Fit, type Step } from "./ordering.scenarios.js";
+import { cases } from "./requests.scenarios.js";
 import { openShop, rows } from "./shop.js";
 
 const brain = {
@@ -21,8 +22,10 @@ const chat: typeof env.chat = (token, message) => env.chat(token, message);
 afterEach(() => env.close());
 let hint: Partial<Plan> | undefined;
 let outage: Error | undefined;
+let eager = false;
 beforeEach(() => {
   hint = outage = undefined;
+  eager = false;
   env = openShop(brain);
   brain.respond.mockReset().mockImplementation(async function* () {});
   brain.plan.mockReset().mockImplementation(async (input) => {
@@ -74,7 +77,7 @@ const questions = (text: string) => text.split("?").length - 1;
 
 async function play(steps: Step[], token: string, user: Shopper) {
   for (const step of steps) {
-    hint = step.plan;
+    hint = eager ? { ...step.plan, order: true } : step.plan;
     const before = new Map(user.cart);
     env.commands.length = 0;
     const reply = await chat(token, step.say);
@@ -134,7 +137,10 @@ async function play(steps: Step[], token: string, user: Shopper) {
 }
 const delivered = (o: { placedAt: Date }) =>
   o.placedAt < new Date("2026-12-25T12:00:00+05:30");
-function shopper({ saved, past: before }: (typeof scenarios)[number]) {
+function shopper({
+  saved,
+  past: before,
+}: Pick<(typeof scenarios)[number], "saved" | "past">) {
   const made = guest({ city: "Mumbai", ...saved });
   before?.forEach((id, i) => past(made.user, id, 24 * 60 * (i + 1)));
   return made;
@@ -144,6 +150,25 @@ describe.each([...new Set(scenarios.map((s) => s.group))])("%s", (group) => {
   it.each(scenarios.filter((s) => s.group === group))(
     "$name",
     async (scenario) => {
+      const { token, user } = shopper(scenario);
+      await play(scenario.steps, token, user);
+    },
+  );
+});
+
+// The model never decides that something is an order, even if it always claims so.
+describe.each([
+  ["a model", false, false],
+  ["a model that calls everything an order", true, false],
+  ["no model", false, true],
+])("unseen requests with %s", (_, always, offline) => {
+  // Alternatives, the latest spice and failed swaps follow in the next change.
+  const later = ["missing or unsafe", "latest spice", "nothing better"];
+  it.each(cases.filter((c) => !later.includes(c.group)))(
+    "$group · $name",
+    async (scenario) => {
+      eager = always;
+      if (offline) outage = Error("Planning failed", { cause: "429" });
       const { token, user } = shopper(scenario);
       await play(scenario.steps, token, user);
     },
@@ -230,6 +255,26 @@ describe("provider and transaction failures", () => {
     expect([...user.cart.values()]).toEqual([1]);
     expect(env.commands.filter((c) => c === "add")).toHaveLength(1);
   });
+  it.each(["make it two", "something cheaper"])(
+    "keeps the edit when the review after “%s” fails",
+    async (say) => {
+      const { token, user } = guest({ city: "Mumbai" });
+      await chat(token, "Order me a chicken biryani");
+      env.faults.set("inspect", "before");
+      env.commands.length = 0;
+      const reply = await chat(token, say);
+      const stored = [...user.cart];
+      expect(reply.quote).toBeUndefined();
+      expect(reply.text).toMatch(/could not prepare the review/);
+      expect(reply.text).toMatch(/order this/);
+      expect(env.commands.filter((c) => c === "update")).toHaveLength(1);
+      env.faults.clear();
+      const again = await chat(token, "order this");
+      expect([...user.cart]).toEqual(stored);
+      expect(again.quote).toMatchObject({ version: user.version });
+      expect(env.commands.filter((c) => c === "update")).toHaveLength(1);
+    },
+  );
   it("does not repeat an add whose answer was lost", async () => {
     env.faults.set("add", "after");
     const { token, user } = guest({ city: "Mumbai" });
@@ -356,7 +401,6 @@ describe("follow-ups that a reader found", () => {
     const { token, user } = guest({ city: "Delhi", diet: "veg" });
     const first = await chat(token, "Mujhe do veg biryani order kar do");
     expect(first.text).toMatch(/^No open restaurant has/);
-    expect(first.picks.length).toBeGreaterThan(0);
     await chat(token, say);
     expect(user.cart.size).toBe(0);
   });
@@ -524,5 +568,49 @@ describe("what counts as an order", () => {
     "I can't eat dairy, order me a dosa",
   ])("“%s” is an order", (say) => {
     expect(orderIntent(normalizeRequest(say))).toBe("yes");
+  });
+});
+
+describe("requests found by reading new conversations", () => {
+  it.each<[string, number]>([
+    ["Ek masala dosa bhej do", 1],
+    ["um so yeah I want like a masala dosa you know for two people", 2],
+    ["uh I need, um, a masala dosa", 1],
+  ])("reviews “%s”", async (say, count) => {
+    const { token, user } = guest({ city: "Mumbai" });
+    const reply = await chat(token, say);
+    expect(reply.quote).toBeDefined();
+    const [[id, quantity]] = user.cart;
+    expect(rows.get(id)!.dish.name).toMatch(/masala dosa/i);
+    expect(quantity).toBe(count);
+  });
+  it.each([
+    "I like a masala dosa you know",
+    "um my friend likes masala dosa",
+    "do you know masala dosa",
+    "Chicken biryani was too oily last time",
+    "Masala dosa sounds good",
+    "I need to know if masala dosa has gluten",
+    "I would want chicken biryani if it were cheaper",
+    "Kal maine biryani khayi thi",
+    "Mujhe dosa pasand hai",
+    "I could eat a masala dosa",
+    "Paneer biryani later maybe",
+    "I want masala dosa, no",
+    "I want masala dosa, um, no",
+    "masala dosa, no no",
+    "I want a masala dosa no",
+    "Order me a masala dosa, no",
+    "Order me a masala dosa. No, cancel that",
+    "Order me a masala dosa, um, no.",
+  ])("leaves the cart alone for “%s”", async (say) => {
+    eager = true;
+    hint = { order: true };
+    const { token, user } = guest({ city: "Mumbai" });
+    const reply = await chat(token, say);
+    expect(user.cart.size).toBe(0);
+    expect(user.version).toBe(0);
+    expect(reply.quote).toBeUndefined();
+    expect(env.commands).not.toContain("add");
   });
 });

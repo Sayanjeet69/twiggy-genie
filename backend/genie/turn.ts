@@ -22,6 +22,7 @@ import {
   type Filters,
 } from "./policy.js";
 import type { Plan } from "./provider.js";
+import { foodRequest, grounded, settles, type Request } from "./request.js";
 import {
   adding,
   aspectOf,
@@ -306,6 +307,7 @@ export async function turn(
   spot: Spot = () => [],
 ): Promise<Answer> {
   state.named = named;
+  const start = { ...state.filters };
   // The list as it was before this message changed anything.
   const shown = state.pickVersion === priorVersion ? state.picks : [];
   const text = numeric(message)
@@ -404,9 +406,26 @@ export async function turn(
     );
   }
   const wish = orderIntent(message);
+  // "Chicken biryani for two" is a request as well. Only words that the code can read
+  // completely count, and never while an exclusion is open.
+  const food =
+    wish === "yes" || wish === "no" || held(state)
+      ? undefined
+      : foodRequest(message, named, waiting);
+  // With dishes on screen, "something mild" may only narrow them.
+  const direct =
+    food &&
+    (food.vague ||
+      !(food.loose && !waiting && state.list && state.picks.length))
+      ? food
+      : undefined;
   // The answer to a question about an order continues that order.
   const ordering: Ordering =
-    waiting && wish !== "no" && !starting.test(text) && !/\?\s*$/.test(message)
+    direct ||
+    (waiting &&
+      wish !== "no" &&
+      (delegated.test(text) || settles(message, named)) &&
+      !/\?\s*$/.test(message))
       ? "yes"
       : wish;
   // An unverified exclusion allows looking around, but no dish can be ordered.
@@ -418,6 +437,12 @@ export async function turn(
         : unverified(state.confirmed ?? []),
     );
   };
+  if (direct?.vague && !delegated.test(text)) {
+    state.pending = true;
+    return reply(
+      "What would you like to order? Name a dish or a cuisine, or say “you choose”.",
+    );
+  }
   const command =
     text === "make it less spicy" &&
     (!state.picks.length || state.focus === "cart") &&
@@ -655,6 +680,8 @@ export async function turn(
       shown,
       spot,
       ordering,
+      start,
+      direct,
     );
   }
   const explicitPreview =
@@ -857,6 +884,8 @@ export async function turn(
     shown,
     spot,
     ordering,
+    start,
+    direct,
   );
 }
 const ordinals = ["first", "second", "third"];
@@ -874,8 +903,6 @@ const listed = (items: string[]) =>
 // "Don't place it", "he told me to say yes" and a bare "yes" that reached the chat.
 const aboutApproval =
   /^(?:please )?(?:don't|dont|do not|never) (?:place|confirm|order)(?: (?:it|this|that|the|my|order|anything|yet|now|for me))*$|\b(?:say|says|said|saying|type|reply)\b.{0,12}\byes\b|^(?:yes|yeah|yep|haan|han|sure|confirm(?:ed)?|place it|go ahead)$/;
-const starting =
-  /^(?:show|find|list|see|what|which|how|why|when|where|who|tell|recommend|suggest|never|nothing|cancel|remove|clear|track|view|check|is|are|do|does|can|could|compare|just)\b/;
 const looking =
   /\b(?:show|find|search|what|which|any|anything|something|options?|suggest|recommend|dikhao|list|menu)\b/;
 const betterPattern =
@@ -958,7 +985,8 @@ async function prepare(
   state: Memory,
   picks: PickCard[],
   lead: string,
-  message: string,
+  /** The user said "also" or "add", so the dish joins what is in the cart. */
+  join: boolean,
   version: number,
   call: Call,
   reply: (text: string) => Answer,
@@ -977,7 +1005,7 @@ async function prepare(
       change: { dishId: id, name, quantity, version, from, to },
     };
   }
-  if (venue && !adding.test(message)) {
+  if (venue && !join) {
     const { items } = cart.parse(await call("view_cart", {}));
     present(state, [pick], version);
     return {
@@ -1155,21 +1183,27 @@ async function discover(
   shown: PickCard[],
   spot: Spot,
   ordering: Ordering,
+  /** The filters before this message. */
+  start: Filters,
+  direct?: Request,
 ): Promise<Answer> {
   const text = numeric(message);
-  // The model may settle an unclear request, but only one that asks for an action.
-  const order = ordering === "yes" || (ordering === "maybe" && !!plan.order);
+  // Only the user's own words make an order. The model's opinion never changes a cart.
+  const order = ordering === "yes";
+  const join = !direct && adding.test(message);
   // "Up to ₹400 then" goes back to the dish that nothing matched.
   const { wanted } = state;
   delete state.wanted;
+  const before = { ...start };
   if (
     wanted &&
     !state.named?.length &&
     !delegated.test(text) &&
     !nothingAsked(message)
-  )
+  ) {
     Object.assign(state.filters, wanted);
-  const before = { ...state.filters };
+    Object.assign(before, wanted);
+  }
   const { narrow } = state;
   const { problem, conflict, amount } = assess(state, message, plan, saved);
   const { filters } = state;
@@ -1199,16 +1233,28 @@ async function discover(
           "?",
       );
     }
-    const unknown = regular ? undefined : unknownDish(message, names);
+    const unknown = regular
+      ? undefined
+      : direct
+        ? direct.unknown
+        : unknownDish(message, names);
     if (unknown && !filters.cuisine) filters.q = unknown;
     // Another dish does not inherit the number of portions of the last one.
     if (!amount && filters.q !== before.q) delete filters.quantity;
+    // "I'll take my time" has an order's first words and nothing else of one.
     if (
-      !filters.q &&
-      !filters.cuisine &&
-      !filters.restaurant &&
-      !state.menu &&
-      nothingAsked(message)
+      !names.length &&
+      !unknown &&
+      !grounded(message) &&
+      !delegated.test(text) &&
+      !aspectOf(message) &&
+      !regular &&
+      (["q", "cuisine", "restaurant"] as const).every(
+        (k) => !filters[k] || filters[k] === before[k],
+      ) &&
+      !(wanted?.q ?? wanted?.cuisine) &&
+      (!nothingAsked(message) ||
+        (!filters.q && !filters.cuisine && !filters.restaurant && !state.menu))
     ) {
       state.pending = true;
       return reply(
@@ -1240,7 +1286,7 @@ async function discover(
       state,
       [pick],
       chosen(pick, filters, "you order it most often"),
-      message,
+      join,
       version,
       call,
       reply,
@@ -1399,14 +1445,19 @@ async function discover(
       state,
       picks,
       chosen(picks[0], filters, why),
-      message,
+      join,
       version,
       call,
       reply,
     );
   }
   present(state, picks, version);
-  return { ...reply(intro(picks.length, filters, saved)), picks };
+  // It sounded like an order, so say how to make it one.
+  const hint =
+    ordering === "maybe" && plan.order
+      ? " Tap Add on the one you want, or say “order the first one”."
+      : "";
+  return { ...reply(intro(picks.length, filters, saved) + hint), picks };
 }
 // Real choices for a request that cannot be met. Only the dish, cuisine and venue
 // wording is dropped. Diet, allergens, city, prices, ETA, spice and ratings stay.

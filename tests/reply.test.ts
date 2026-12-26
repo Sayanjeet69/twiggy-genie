@@ -258,7 +258,7 @@ const delta = ({ events }: Awaited<ReturnType<typeof chat>>) =>
 async function dosas(saved: Parameters<typeof guest>[0] = {}) {
   const who = guest({ city: "Pune", diet: "veg", ...saved });
   planned({ dish: "dosa" });
-  const shown = await chat(who.token, "dosa");
+  const shown = await chat(who.token, "show me dosa");
   return { ...who, shown };
 }
 
@@ -334,7 +334,7 @@ describe("understanding", () => {
   it("never goes past a spice limit to find something spicier", async () => {
     const { token } = guest({ city: "Pune" });
     planned({ dish: "dosa" });
-    const { picks } = await chat(token, "mild dosa");
+    const { picks } = await chat(token, "show me mild dosa");
     expect(picks.length).toBeGreaterThan(0);
     planned({ like: "first", change: "spicier" });
     const next = await chat(token, "like the first with more kick");
@@ -378,7 +378,7 @@ describe("understanding", () => {
     planned({ like: "second", change: "cheaper" });
     await chat(token, "the second one but cheaper");
     const sent = JSON.parse(brain.plan.mock.calls[1][0]);
-    expect(sent.previous).toEqual(["dosa"]);
+    expect(sent.previous).toEqual(["show me dosa"]);
     expect(sent.shown).toHaveLength(shown.picks.length);
     expect(sent.shown[1]).toEqual({
       place: 2,

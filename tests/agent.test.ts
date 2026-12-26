@@ -412,7 +412,7 @@ describe("provider failures", () => {
       const token = guest({ city: "Bengaluru", exclusions: ["peanut"] });
       const { answer, errors, done } = await chat(
         token,
-        "Veg dosa under ₹300, no dairy",
+        "Show me veg dosa under ₹300, no dairy",
       );
       expect(errors).toEqual([]);
       expect(answer?.picks?.length).toBeGreaterThan(0);
@@ -463,7 +463,7 @@ describe("provider failures", () => {
       aborted = signal.aborted;
       return fail("timeout")();
     });
-    const { answer } = await chat(guest({ city: "Bengaluru" }), "dosa");
+    const { answer } = await chat(guest({ city: "Bengaluru" }), "show me dosa");
     expect(answer?.picks?.length).toBeGreaterThan(0);
     expect(aborted).toBe(false);
     // The model gets a shorter limit than the whole turn.
@@ -479,7 +479,7 @@ describe("provider failures", () => {
     });
     const { answer, errors, done } = await chat(
       guest({ city: "Bengaluru" }),
-      "dosa",
+      "show me dosa",
     );
     expect(answer?.picks?.length).toBeGreaterThan(0);
     expect(errors).toEqual([]);
@@ -500,7 +500,8 @@ describe("provider failures", () => {
       max_total?: number;
     };
   }[] = JSON.parse(readFileSync("data/intents.json", "utf8"));
-  // Intents 1 and 2 need a cart. tests/ordering-intents.test.ts checks all 40.
+  // Looking only: this shop has no cart. tests/ordering-intents.test.ts checks all 40
+  // exactly as they are written.
   it.each(intents.slice(2))(
     "intent $id keeps its limits without a model · $text",
     async ({ text, profile, expect: wanted }) => {
@@ -513,7 +514,9 @@ describe("provider failures", () => {
           budget: profile.budget ?? null,
           exclusions: profile.allergens as Preferences["exclusions"],
         }),
-        text,
+        /^order\b/.test(text) || wanted.asks_clarifying_question
+          ? text
+          : "show me " + text,
       );
       expect(errors).toEqual([]);
       expect(answer).toBeDefined();

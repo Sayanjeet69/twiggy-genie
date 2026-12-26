@@ -24,7 +24,7 @@ const ids = (picks: { id: string }[]) => picks.map((p) => p.id);
 describe("the list survives cart changes", () => {
   it("keeps the list usable after an add in chat", async () => {
     const { token, user } = guest();
-    const { picks, list } = await chat(token, "veg dosa");
+    const { picks, list } = await chat(token, "show me veg dosa");
     expect(list).toMatchObject({ version: user.version });
     const added = await chat(token, "add the first one");
     expect([...user.cart]).toEqual([[picks[0].id, 1]]);
@@ -37,7 +37,7 @@ describe("the list survives cart changes", () => {
   });
   it("lists the matching dishes of that restaurant first after the first add", async () => {
     const { token } = guest({ city: "Pune", diet: "veg" });
-    const { picks } = await chat(token, "paneer");
+    const { picks } = await chat(token, "show me paneer");
     const added = await chat(token, "add the second one");
     const home = venue(picks[1].id);
     expect(added.picks.length).toBeGreaterThan(3);
@@ -52,7 +52,7 @@ describe("the list survives cart changes", () => {
   });
   it("asks only that restaurant for them", async () => {
     const { token } = guest({ city: "Pune", diet: "jain" });
-    await chat(token, "paneer");
+    await chat(token, "show me paneer");
     const added = await chat(token, "add the first one");
     expect(added.tools).toEqual([
       "view_cart",
@@ -63,7 +63,7 @@ describe("the list survives cart changes", () => {
   });
   it("follows a card button on the same page", async () => {
     const { token, user } = guest();
-    const { picks, list } = await chat(token, "veg dosa");
+    const { picks, list } = await chat(token, "show me veg dosa");
     const body = { version: user.version, dishId: picks[0].id, quantity: 1 };
     expect((await cart(token, "post", "/items", body, list!.id)).status).toBe(
       200,
@@ -77,7 +77,7 @@ describe("the list survives cart changes", () => {
     ["an unknown list", "00000000-0000-4000-8000-000000000000"],
   ])("goes stale after a change from %s", async (_, header) => {
     const { token, user } = guest();
-    const { picks } = await chat(token, "veg dosa");
+    const { picks } = await chat(token, "show me veg dosa");
     const body = { version: user.version, dishId: picks[0].id, quantity: 1 };
     await cart(token, "post", "/items", body, header);
     const r = await chat(token, "add the first one");
@@ -86,7 +86,7 @@ describe("the list survives cart changes", () => {
   });
   it("never rebinds a list that was already stale", async () => {
     const { token, user } = guest();
-    const { picks, list } = await chat(token, "veg dosa");
+    const { picks, list } = await chat(token, "show me veg dosa");
     const body = { version: user.version, dishId: picks[0].id, quantity: 1 };
     await cart(token, "post", "/items", body);
     // A later change by this page, and one in chat, must not revive it.
@@ -105,7 +105,7 @@ describe("the list survives cart changes", () => {
   });
   it("does not follow a rejected change", async () => {
     const { token, user } = guest();
-    const { picks, list } = await chat(token, "veg dosa");
+    const { picks, list } = await chat(token, "show me veg dosa");
     const body = { version: 7, dishId: picks[0].id, quantity: 1 };
     expect((await cart(token, "post", "/items", body, list!.id)).status).toBe(
       409,
@@ -124,7 +124,7 @@ describe("the list survives cart changes", () => {
   });
   it("goes stale when a restriction arrives with the add", async () => {
     const { token, user } = guest();
-    await chat(token, "veg dosa");
+    await chat(token, "show me veg dosa");
     const mixed = await chat(token, "add the first one, but no shellfish");
     expect(user.cart.size).toBe(1);
     expect(mixed.list?.version).not.toBe(user.version);
@@ -137,7 +137,7 @@ describe("the list survives cart changes", () => {
 describe("list commands", () => {
   it("leaves quantity edits to the cart", async () => {
     const { token, user } = guest();
-    const { picks } = await chat(token, "veg dosa");
+    const { picks } = await chat(token, "show me veg dosa");
     await chat(token, "add the first one");
     for (const [message, quantity] of [
       ["Add one more", 2],
@@ -154,7 +154,7 @@ describe("list commands", () => {
     "I want to add something more",
   ])("%s restores the list with the same filters", async (message) => {
     const { token, user } = guest({ diet: "veg" });
-    const { picks, limits } = await chat(token, "dosa under ₹400");
+    const { picks, limits } = await chat(token, "show me dosa under ₹400");
     await chat(token, "add the first one");
     await chat(token, "view my cart");
     brain.plan.mockClear();
@@ -171,7 +171,7 @@ describe("list commands", () => {
   });
   it("pages through every match once and then says there are no more", async () => {
     const { token } = guest({ city: "Pune" });
-    const first = await chat(token, "dosa");
+    const first = await chat(token, "show me dosa");
     const seen = ids(first.picks);
     brain.plan.mockClear();
     let last = first;
@@ -191,7 +191,7 @@ describe("list commands", () => {
   });
   it("does not repeat a dish after an add changes the order", async () => {
     const { token } = guest();
-    const first = await chat(token, "veg dosa");
+    const first = await chat(token, "show me veg dosa");
     const added = await chat(token, "add the first one");
     const more = await chat(token, "show more");
     const next = await chat(token, "show me more");
@@ -204,9 +204,9 @@ describe("list commands", () => {
   });
   it("starts again when the filters change", async () => {
     const { token } = guest();
-    await chat(token, "dosa");
+    await chat(token, "show me dosa");
     await chat(token, "show more");
-    const veg = await chat(token, "dosa under ₹350");
+    const veg = await chat(token, "show me dosa under ₹350");
     expect(veg.picks.length).toBeGreaterThan(0);
     for (const p of (await chat(token, "show more")).picks)
       expect(p.total).toBeLessThanOrEqual(350);
@@ -216,7 +216,7 @@ describe("list commands", () => {
 describe("saved preferences changed elsewhere", () => {
   it("explains a conflict instead of failing", async () => {
     const { token, user } = guest({ city: "Pune" });
-    await chat(token, "veg dosa in Pune");
+    await chat(token, "show me veg dosa in Pune");
     Object.assign(user, { city: "Delhi", version: user.version + 1 });
     for (const message of ["show more", "show the list again"]) {
       const r = await chat(token, message);
@@ -227,7 +227,7 @@ describe("saved preferences changed elsewhere", () => {
   });
   it("applies a new allergy when the list is shown again", async () => {
     const { token, user } = guest({ city: "Pune" });
-    await chat(token, "paneer");
+    await chat(token, "show me paneer");
     Object.assign(user, { exclusions: ["dairy"], version: user.version + 1 });
     const r = await chat(token, "show the list again");
     for (const p of r.picks) expect(p.allergens).not.toContain("dairy");
@@ -236,7 +236,7 @@ describe("saved preferences changed elsewhere", () => {
 
 describe("another restaurant", () => {
   async function foreign(token: string) {
-    const { picks } = await chat(token, "paneer");
+    const { picks } = await chat(token, "show me paneer");
     await chat(token, "add " + picks[0].id);
     const other = picks.find((p) => venue(p.id) !== venue(picks[0].id))!;
     return { mine: picks[0], other };

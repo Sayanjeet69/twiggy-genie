@@ -20,7 +20,7 @@ const verb = new RegExp(
       "(?:get|bring|grab|buy|fetch) (?:me|us)\\b",
       "(?:get|grab|buy|bring|fetch) (?=(?:an?|the|some|\\d+)\\b)",
       "(?:place|make|prepare|put in|start|create)(?: me| us)? (?:an?|my|the) order\\b",
-      "(?:i'll|i will|we'll|we will|let me|let us) (?:have|take|get|go with)\\b",
+      "(?:i'll|i will|we'll|we will|let me|let us) (?:have|take|get|go with)\\b(?! (?:to|back|a (?:look|think|break|moment|minute|seat))\\b)",
       "(?:i'll|i will) order\\b",
     ].join("|") +
     ")",
@@ -29,9 +29,12 @@ const add =
   /^add (?=(?:me )?(?:an?|\d+|another|some|the (?:cheapest|least|mildest|spiciest|fastest|quickest|best|top|highest))\b)/;
 // After normalization "order mat karo" already reads "no order karo".
 const hindi =
-  /\b(?:order (?:kar(?:o|do|na hai|wa do|wao)?\b(?! (?:sakta|sakti|sakte|raha|rahi|rahe|ke|ne)\b)(?: (?:do|dena|dijiye|lo|dein))?|laga do|de do)|(?:mangwa|manga|mangva)(?:o|do| do| dena| lo| dijiye)|(?:bhej|la) do)\b/;
+  /\b(?:order (?:kar(?:o|do|na hai|wa do|wao)?\b(?! (?:sakta|sakti|sakte|raha|rahi|rahe|ke|ne|di|diya|diye|li|liya|chuka|chuki|tha|thi)\b)(?: (?:do|dena|dijiye|lo|dein))?|laga do|de do)|(?:mangwa|manga|mangva)(?:o|do| do| dena| lo| dijiye)|(?:bhej|la) do)\b/;
 const hedged =
-  /\b(?:(?:i|we) (?:might|may|could)|maybe (?:i|we|later)|thinking (?:of|about)|before (?:i|we|you) order|if (?:i|we|you) (?:order|get|were)|should (?:i|we)|what if|never ?mind|on second thought|scratch that|forget it|changed my mind|(?:was|were) going to|(?:can't|cannot|how to|what (?:i|we) can) order|just (?:looking|browsing)|only (?:looking|browsing))\b/;
+  /\b(?:(?:i|we) (?:might|may|could)|maybe (?:i|we|later)|thinking (?:of|about)|before (?:i|we|you) order|if (?:i|we|you) (?:order|get|were)|should (?:i|we)|what if|never ?mind|on second thought|scratch that|forget it|changed my mind|(?:was|were) going to|(?:actually|oh),? no(?=,? (?:wait|thanks)|\s*(?:$|[.!]))|no,? wait|(?:can't|cannot|how to|what (?:i|we) can) order|just (?:looking|browsing)|only (?:looking|browsing))\b/;
+/** A last word that takes the request back: "a masala dosa, no". */
+const retracted =
+  /[,;.!]\s*(?:u+[mh]+,? )?(?:(?:no|nah|nope|cancel|stop|leave|skip|forget|scrap)(?: (?:that|this|it))?[,. !]*)+$/;
 const reported = /\b(?:said|says|say|told|tells|wrote|asked|suggested)\b/;
 const asking =
   /^(?:what|which|who|whose|how|why|when|where|is|are|do|does|did|kya|kaun|kitna|kitne)\b/;
@@ -41,13 +44,13 @@ const soft =
 const browsing =
   /\b(?:options?|ideas?|suggestions?|recommendations?|list|menu|details|choices|results|info)\b/;
 
-const clean = (message: string) =>
+export const clean = (message: string) =>
   numeric(message)
     .replace(/[’‘]/g, "'")
     .replace(quoted, " ")
     .replace(/\s+/g, " ")
     .trim();
-function clauses(text: string) {
+export function clauses(text: string) {
   return text
     .split(/[,;.!\n]+|\b(?:and then|and|then|but|so)\b|(?<=\?)/)
     .map((c) => c.trim().replace(filler, "").trim())
@@ -70,7 +73,8 @@ function requested(clause: string) {
 }
 export function orderIntent(message: string): Ordering {
   const text = clean(message);
-  if (text.search(declined) >= 0 || hedged.test(text)) return "no";
+  if (text.search(declined) >= 0 || hedged.test(text) || retracted.test(text))
+    return "no";
   const parts = clauses(text);
   for (const [i, part] of parts.entries()) {
     const object = requested(part);
@@ -91,7 +95,7 @@ export function orderIntent(message: string): Ordering {
 }
 
 const generic =
-  /^(?:veg|nonveg|vegetarian|jain|vegan|egg|spicy|mild|hot|teekha|tasty|yummy|delicious|proper|decent|classic|signature|hearty|comforting|warm|healthy|snacks?|biggest|eligible|usual|rated|rating|spiciest|mildest|cheapest|fastest|quickest|kindly|order|cart|from|dinner|lunch|breakfast|liye|plate|plates|tonight|asap|\d+)$/;
+  /^(?:veg|nonveg|vegetarian|jain|vegan|egg|spicy|mild|hot|teekha|tasty|yummy|delicious|proper|decent|classic|signature|hearty|comforting|warm|healthy|snacks?|biggest|eligible|usual|rated|rating|spiciest|mildest|cheapest|fastest|quickest|kindly|ek|teen|char|paanch|order|cart|from|dinner|lunch|breakfast|liye|plate|plates|tonight|asap|\d+)$/;
 /**
  * The dish as the user said it, when it has a word that no known name covers, such
  * as "mushroom biryani". It is searched in full, so another biryani is never

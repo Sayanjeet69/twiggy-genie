@@ -223,7 +223,7 @@ it("limits public catalogue reads per client without touching Genie or MCP", asy
     const chat = await request(local)
       .post("/api/chat")
       .set("Authorization", "Bearer " + token)
-      .send({ message: "Dosa" })
+      .send({ message: "Show me dosa" })
       .expect(200);
     expect(chat.text).toContain(
       '{"type":"tool","name":"search_dishes","ok":true}',
@@ -252,7 +252,7 @@ it("runs chat tools inside the process behind the proxy", async () => {
     const response = await request(server)
       .post("/api/chat")
       .set("Authorization", "Bearer " + token)
-      .send({ message: "Dosa" })
+      .send({ message: "Show me dosa" })
       .expect(200);
     const events = response.text
       .trim()

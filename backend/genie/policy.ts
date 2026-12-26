@@ -593,7 +593,11 @@ export function refine(
     problem = "What delivery limit should I use, in minutes from 1 to 1440?";
   const cuisine =
     cuisines.find((c) => text.includes(c)) ??
-    (/\bdessert\b/.test(text) ? "desserts" : literal(plan.cuisine, text));
+    (/\bdessert\b|(?<!\b(?:no|not|without|avoid|any) )\b(?:something sweet|sweets|sweet (?:dish|treat)(?:es|s)?|meetha|mithai)\b/.test(
+      text,
+    )
+      ? "desserts"
+      : literal(plan.cuisine, text));
   if (cuisine && cuisines.includes(cuisine)) {
     f.cuisine = cuisine;
     delete f.q;

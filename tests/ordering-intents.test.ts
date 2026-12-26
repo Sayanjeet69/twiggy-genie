@@ -28,8 +28,8 @@ beforeEach(() => {
 });
 afterEach(() => env.close());
 
-/** The texts that tell Genie to order. The rest look, ask or name a dish. */
-const orders = /^(?:order|get me)\b/;
+/** Every text asks for food, except the two that name nothing to choose by. */
+const vague = /^(?:something nice|make it two)$/;
 describe.each([
   ["with a model", false],
   ["without a model", true],
@@ -75,8 +75,9 @@ describe.each([
       );
       expect(reply.text).toContain("not your address");
     }
-    // Only an explicit order that has a match reaches the cart, and then a review.
-    const stored = orders.test(text) && !/^No open/.test(reply.text);
+    // Only a request that has a safe match reaches the cart, and then a review.
+    const stored =
+      !vague.test(text) && !/^(?:No open|That dish)/.test(reply.text);
     expect(user.cart.size).toBe(stored ? 1 : 0);
     expect(!!reply.quote).toBe(stored);
     if (stored) {

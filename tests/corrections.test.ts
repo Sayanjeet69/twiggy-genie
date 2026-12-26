@@ -329,7 +329,7 @@ describe("dish specificity", () => {
   it("carries the exact dish through edits and lets the user change it", async () => {
     const { token } = guest({ diet: "nonveg", city: "Mumbai" });
     plan = { ...blank, dish: "biryani" };
-    await chat(token, "chicken biryani");
+    await chat(token, "show me chicken biryani");
     plan = blank;
     const two = await chat(token, "make it two");
     expect(two.picks[0]).toMatchObject({ quantity: 2 });

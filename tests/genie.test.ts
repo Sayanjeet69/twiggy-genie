@@ -419,8 +419,8 @@ describe("compound restrictions", () => {
         await client.close();
       }
       expect(
-        (await chat(b, "veg dosa")).find((e) => e.type === "answer")?.picks
-          ?.length,
+        (await chat(b, "show me veg dosa")).find((e) => e.type === "answer")
+          ?.picks?.length,
       ).toBeGreaterThan(0);
       const after = await chat(a, "Correction: I am not allergic to sesame");
       expect(
@@ -938,7 +938,11 @@ it.each(intents.filter((i) => i.id > 2))(
   async ({ id, text, profile, expect: expected }) => {
     const saved = prefs.parse({ ...empty, ...profileFields(profile) });
     const token = register(("case" + id).padEnd(43, "x"), saved);
-    const events = await chat(token, text);
+    // Looking only: this shop has no cart. tests/ordering-intents.test.ts checks all
+    // 40 exactly as they are written.
+    const looking =
+      !/^order\b/.test(text) && !expected.asks_clarifying_question;
+    const events = await chat(token, (looking ? "show me " : "") + text);
     const answer = events.find((e) => e.type === "answer");
     expect(answer).toBeDefined();
     expect(
@@ -990,7 +994,7 @@ function profileFields(p: (typeof intents)[number]["profile"]) {
 it("keeps history and filters private across authenticated turns", async () => {
   const a = register("a".repeat(43), empty),
     b = register("b".repeat(43), empty);
-  const first = await chat(a, "Veg dosa in Bengaluru no peanuts");
+  const first = await chat(a, "Show me veg dosa in Bengaluru no peanuts");
   expect(first.map((e) => (e.type === "delta" ? e.text : "")).join("")).toBe(
     "Would you like more options?",
   );
@@ -1216,7 +1220,10 @@ describe("dietary safety", () => {
         constraint.replace(/\W/g, "").padEnd(43, "x"),
         empty,
       );
-      const events = await chat(token, "Lunch in Bengaluru, " + constraint);
+      const events = await chat(
+        token,
+        "Show me lunch in Bengaluru, " + constraint,
+      );
       expect(events).toContainEqual({
         type: "tool",
         name: "search_dishes",
@@ -1421,7 +1428,7 @@ describe("unsupported script", () => {
       for (const spy of [begin, execute, context]) spy.mockRestore();
     }
   });
-  it.each(["Moongfali nahi", "Dosa in Bengaluru, no peanuts"])(
+  it.each(["Moongfali nahi", "Show me dosa in Bengaluru, no peanuts"])(
     "still applies %s",
     async (message) => {
       const token = register("w".repeat(43), empty);
