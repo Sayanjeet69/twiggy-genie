@@ -5,6 +5,7 @@ import {
   type PickCard,
 } from "../shared/genie.js";
 import type { Cart } from "./api.js";
+import { Icon } from "./Art.js";
 
 // Dish cards of one reply. Quantities always come from the live cart.
 export function Picks({
@@ -36,55 +37,70 @@ export function Picks({
   const fresh = live && list?.version === cart.version;
   return (
     <>
-      {picks.map((p) => {
-        const count = cart.items.find((i) => i.dishId === p.id)?.quantity;
-        return (
-          <div className="pick" key={p.id}>
-            <div className="split">
-              <strong>{p.name}</strong>
-              <b>₹{p.total}</b>
-            </div>
-            <small>
-              {p.restaurant.name} · {p.id} · ₹{p.price} each
-            </small>
-            <div className="split">
-              <div>
-                <p>{p.explanation.join(" · ")}</p>
+      <small className="allergy-note">
+        <Icon name="warning" />
+        {allergyNotice}
+      </small>
+      <div className="recommendations">
+        {picks.map((p) => {
+          const count = cart.items.find((i) => i.dishId === p.id)?.quantity;
+          return (
+            <div className="pick" key={p.id}>
+              <div className="dish">
+                <h3>{p.name}</h3>
                 <small>
+                  {p.restaurant.name} · {p.id} · ₹{p.price} each
+                </small>
+                <p>{p.explanation.join(" · ")}</p>
+                <small className="allergens">
                   Allergens · {p.allergens.join(", ") || "None listed"}
                 </small>
               </div>
-              {live &&
-                (count ? (
-                  <div className="step">
+              <div className="price">
+                <b>₹{p.total}</b>
+                {live &&
+                  (count ? (
+                    <div className="step">
+                      <button
+                        disabled={locked || !fresh}
+                        aria-label={
+                          (count === 1 ? "Remove " : "Decrease ") + p.name
+                        }
+                        onClick={() => change(p.id, count - 1)}
+                      >
+                        −
+                      </button>
+                      <span role="status">{count}</span>
+                      <button
+                        disabled={locked || !fresh || count >= 100}
+                        aria-label={"Increase " + p.name}
+                        onClick={() => change(p.id, count + 1)}
+                      >
+                        +
+                      </button>
+                    </div>
+                  ) : (
                     <button
-                      disabled={locked || !fresh}
+                      className="add-pick"
                       aria-label={
-                        (count === 1 ? "Remove " : "Decrease ") + p.name
+                        "+ Add " +
+                        p.quantity +
+                        " " +
+                        p.name +
+                        " from " +
+                        p.restaurant.name
                       }
-                      onClick={() => change(p.id, count - 1)}
+                      disabled={locked || !fresh}
+                      onClick={() => add(p)}
                     >
-                      −
+                      + Add {p.quantity}
                     </button>
-                    <span role="status">{count}</span>
-                    <button
-                      disabled={locked || !fresh || count >= 100}
-                      aria-label={"Increase " + p.name}
-                      onClick={() => change(p.id, count + 1)}
-                    >
-                      +
-                    </button>
-                  </div>
-                ) : (
-                  <button disabled={locked || !fresh} onClick={() => add(p)}>
-                    + Add {p.quantity}
-                  </button>
-                ))}
+                  ))}
+              </div>
             </div>
-          </div>
-        );
-      })}
-      <small>{allergyNotice}</small>
+          );
+        })}
+      </div>
       {current && live && fresh && (
         <button
           className="pill"
@@ -120,6 +136,9 @@ export function SwitchPrompt({
 }) {
   return (
     <div className="hint" role="group" aria-label="Switch restaurant">
+      <strong>
+        <Icon name="info" /> Switch restaurant?
+      </strong>
       <p>
         Your cart is from {change.from}. Adding {change.quantity} ×{" "}
         {change.name} from {change.to} replaces everything in it.

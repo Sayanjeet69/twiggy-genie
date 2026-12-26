@@ -263,60 +263,63 @@ export function useVoice(draft: (text: string) => void) {
   };
 }
 
-export function VoiceBar({
-  voice,
-  busy,
-  text,
-}: {
+type VoiceProps = {
   voice: ReturnType<typeof useVoice>;
-  busy: boolean;
   text: string;
-}) {
+};
+
+export function Microphone({
+  voice,
+  text,
+  busy,
+}: VoiceProps & { busy: boolean }) {
+  if (!voice.supported) return null;
+  return (
+    <button
+      type="button"
+      className="microphone"
+      disabled={busy && !voice.recording}
+      title={voice.recording ? "Stop recording" : "Dictate in English"}
+      onClick={() => (voice.recording ? voice.stop() : voice.begin(text))}
+    >
+      <Icon name="mic" />
+      {voice.recording ? (
+        <>
+          Stop<span className="sr-only"> recording</span>
+        </>
+      ) : (
+        <span className="sr-only">Dictate</span>
+      )}
+    </button>
+  );
+}
+
+export function VoiceBar({ voice, text }: VoiceProps) {
   return (
     <>
-      <div className="voice">
-        {voice.supported ? (
-          <>
-            <button
-              type="button"
-              className="pill"
-              disabled={busy && !voice.recording}
-              onClick={() =>
-                voice.recording ? voice.stop() : voice.begin(text)
-              }
-            >
-              <Icon name="mic" />
-              {voice.recording ? "Stop recording" : "Dictate"}
-            </button>
-            {voice.recording && (
-              <button type="button" className="link" onClick={voice.discard}>
-                Discard
-              </button>
-            )}
-          </>
-        ) : (
-          <small>Dictation unavailable in this browser. Type instead.</small>
-        )}
-        {voice.speaking && (
-          <button type="button" className="pill" onClick={voice.interrupt}>
-            Stop playback
+      {voice.recording && (
+        <div className="voice">
+          <strong>
+            Recording {Math.floor(voice.seconds / 60)}:
+            {String(voice.seconds % 60).padStart(2, "0")}
+          </strong>
+          <button type="button" className="link" onClick={voice.discard}>
+            Discard
           </button>
-        )}
-        {!voice.canSpeak && <small>Speech playback unsupported.</small>}
-      </div>
-      {voice.supported && (
-        <small>
-          {voice.recording
-            ? "Recording " +
-              Math.floor(voice.seconds / 60) +
-              ":" +
-              String(voice.seconds % 60).padStart(2, "0") +
-              " · " +
-              (voice.interim || "Listening…")
-            : "English dictation. Your browser may process voice online. Avoid private details."}
+          <span>{voice.interim || "Listening…"}</span>
+        </div>
+      )}
+      {voice.speaking && (
+        <button type="button" className="pill" onClick={voice.interrupt}>
+          <Icon name="stop" /> Stop playback
+        </button>
+      )}
+      {voice.notice && (
+        <small className="voice-notice" role="status">
+          <Icon name="info" />
+          {voice.notice}
         </small>
       )}
-      {voice.notice && <small role="status">{voice.notice}</small>}
       {text.length > longest && (
         <small role="status">
           {text.length} of {longest} characters. Nothing was removed. Shorten it

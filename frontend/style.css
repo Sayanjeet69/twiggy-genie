@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "./tokens.css";
 @import "./shell.css";
+@import "./genie.css";
 @source './';
 
 body {
@@ -30,7 +31,6 @@ body::before {
 header,
 aside,
 dialog,
-.composer,
 .pick,
 .limits,
 nav {
@@ -140,13 +140,11 @@ em,
 .tracking,
 .checkoutLink,
 .listen,
-.voice,
 .city,
 .menuLink,
 .searchrow,
 .searchrow label,
 .step,
-.composer,
 .ideas,
 .segments {
   display: flex;
@@ -163,7 +161,7 @@ em,
   min-width: 0;
 }
 .primary:enabled:hover,
-.composer button:enabled:hover {
+.composer .send:enabled:hover {
   background: var(--hover);
   color: var(--on-action);
 }
@@ -176,43 +174,19 @@ main {
   min-height: 0;
 }
 .workspace,
-.chat,
-.dock {
+.chat {
   display: flex;
   flex-direction: column;
   min-height: 0;
   min-width: 0;
 }
-.workspace {
-  padding-left: 1vw;
-}
-.limits {
-  display: flex;
-  gap: 5px 20px;
-  flex-wrap: wrap;
-  font-size: var(--caption);
-  color: var(--muted);
-  padding: 6px 3px 13px;
-  border-bottom: var(--rule);
-  overflow: auto;
-  max-height: 22%;
-  flex: none;
-  overflow-wrap: anywhere;
-}
-.limits b {
-  color: var(--ink);
-  margin-right: 4px;
-}
+
 .limits strong,
 .closed,
 [role="alert"] {
   color: var(--error);
 }
-.chat {
-  flex: 1;
-}
-.welcome,
-.messages,
+
 .panel,
 aside,
 dialog {
@@ -220,35 +194,13 @@ dialog {
   scrollbar-width: thin;
   overscroll-behavior: contain;
 }
-.welcome,
-.messages,
 .panel {
   flex: 1;
   min-height: 0;
 }
-.welcome {
-  display: flex;
-  padding: 12px 4px;
-}
-.intro {
-  margin: auto;
-  text-align: center;
-  display: grid;
-  justify-items: center;
-  gap: 14px;
-}
-.intro .mark,
 .startup .mark {
-  width: clamp(100px, 18vh, 146px);
-  max-width: 60%;
+  width: 100px;
   margin: auto;
-}
-.intro h1 {
-  font-size: clamp(36px, 4vw, 62px);
-}
-.intro p {
-  font-size: 17px;
-  color: var(--muted);
 }
 .ideas {
   flex-wrap: wrap;
@@ -278,36 +230,6 @@ dialog {
   border-color: var(--brand-ink);
 }
 
-.dock {
-  flex: none;
-  padding: 12px 2px 0;
-  gap: 5px;
-}
-.voice {
-  gap: 6px 12px;
-  flex-wrap: wrap;
-}
-.voice .pill {
-  font-size: var(--caption);
-  padding: 6px 12px;
-  min-height: 36px;
-}
-.voice select {
-  font-size: var(--label);
-  padding: 6px 0;
-  max-width: 50%;
-}
-.dock small {
-  font-size: var(--caption);
-}
-.composer {
-  background: var(--paper);
-  border: 1px solid var(--edge);
-  padding: 9px 11px 9px 21px;
-  border-radius: 22px;
-  box-shadow: var(--lift);
-  margin: 4px 0;
-}
 .composer input,
 .searchrow input {
   flex: 1;
@@ -317,56 +239,19 @@ dialog {
   font-size: 16px;
   width: 100%;
 }
-.composer:focus-within,
 .searchrow label:focus-within {
   border-color: var(--brand-ink);
   box-shadow: 0 0 0 3px var(--tint);
 }
-.primary,
-.composer button {
+.primary {
   border-radius: 14px;
   background: var(--action);
   color: var(--on-action);
   min-height: 46px;
   padding: 10px 16px;
-}
-.primary {
   width: 100%;
 }
-.composer button {
-  min-width: 46px;
-  display: grid;
-  place-items: center;
-  padding: 8px;
-}
-.composer button svg {
-  width: 23px;
-  height: 23px;
-}
-.note {
-  text-align: center;
-}
-.messages {
-  padding: 4px 10px 10px 3px;
-  overflow-wrap: anywhere;
-}
-.messages article {
-  margin: 15px 0;
-}
-.mine {
-  margin: 14px 0 22px auto;
-  background: var(--tint);
-  padding: 12px 20px;
-  width: fit-content;
-  max-width: 85%;
-  border-radius: 20px 20px 4px 20px;
-}
-.tools {
-  margin: 6px 0;
-  color: var(--muted);
-  font-size: var(--caption);
-}
-.pick,
+
 .catalogue article,
 .orders article {
   background: var(--paper);
@@ -374,14 +259,6 @@ dialog {
   border-radius: var(--panel);
   padding: 17px 19px;
 }
-.pick {
-  margin: 10px 0;
-}
-.pick p {
-  font-size: var(--label);
-  margin: 7px 0;
-}
-.pick button,
 .addLine .pill {
   flex-shrink: 0;
   color: var(--brand-ink);
@@ -392,29 +269,16 @@ dialog {
   padding: 10px 14px;
   min-height: var(--target);
 }
-.pick b,
 .addLine strong,
 .line .split strong:last-child {
   white-space: nowrap;
   flex-shrink: 0;
 }
-.listen,
 .menuLink {
   font-size: var(--label);
   color: var(--ink);
   padding: 8px 0;
   margin-top: 6px;
-}
-.tracking,
-.checkoutLink {
-  padding: 6px 12px;
-  font-size: var(--caption);
-  background: var(--tint);
-  border-radius: var(--rounded);
-  margin-top: 4px;
-}
-.checkoutLink {
-  background: var(--review-bg);
 }
 aside,
 dialog {
@@ -438,7 +302,7 @@ aside > * {
   text-decoration: underline;
   text-underline-offset: 4px;
   font-size: var(--label);
-  min-height: 38px;
+  min-height: var(--target);
 }
 .empty {
   text-align: center;
@@ -476,13 +340,14 @@ footer {
   margin: 5px 0;
 }
 .step {
-  padding: 0 3px;
-  gap: 6px;
+  padding: 0;
+  gap: var(--unit);
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 .step button {
-  width: 38px;
-  height: 38px;
+  width: var(--target);
+  height: var(--target);
   font-size: 19px;
   border-radius: 30px;
 }
@@ -744,9 +609,6 @@ dialog::backdrop {
   main {
     gap: 18px;
   }
-  .workspace {
-    padding-left: 0;
-  }
 }
 @media (max-width: 890px) {
   main:not(.startup) {
@@ -767,66 +629,7 @@ dialog::backdrop {
   .panel {
     padding: 12px 4px;
   }
-  .limits {
-    font-size: var(--caption);
-    gap: 3px 12px;
-    padding: 0 2px 8px;
-    max-height: 17%;
-  }
-  .intro {
-    gap: 11px;
-  }
-  .intro h1 {
-    font-size: clamp(30px, 6vw, 40px);
-  }
-  .intro p {
-    font-size: 15px;
-    max-width: 34ch;
-  }
-  .intro .mark,
-  .startup .mark {
-    width: clamp(76px, 12vh, 105px);
-  }
-  .ideas {
-    margin: 4px 0;
-    gap: 6px;
-  }
-  .ideas button {
-    padding: 8px 12px;
-    font-size: var(--caption);
-    min-height: 38px;
-  }
-  .composer {
-    padding: 4px 6px 4px 14px;
-    border-radius: 18px;
-  }
-  .composer button {
-    min-height: var(--target);
-    min-width: 42px;
-  }
-  .dock {
-    padding-top: 6px;
-    gap: 3px;
-  }
-  .dock small {
-    line-height: 1.25;
-  }
-  .voice {
-    gap: 4px 8px;
-  }
-  .pick {
-    padding: 13px;
-  }
-  .pick button {
-    padding: 8px 12px;
-  }
-  .pick .split:last-child {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-  .messages {
-    padding-right: 3px;
-  }
+
   .empty {
     margin: 32px auto;
   }
@@ -840,26 +643,6 @@ dialog::backdrop {
   }
   .fields {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .welcome {
-    padding-block: 8px;
-  }
-}
-
-@media (max-height: 640px) {
-  .intro .mark,
-  .startup .mark {
-    width: 72px;
-  }
-
-  .intro {
-    gap: 6px;
-  }
-  .limits {
-    max-height: 14%;
-  }
-  .intro h1 {
-    font-size: 30px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -6,6 +6,7 @@ import {
   type Restriction,
 } from "../shared/genie.js";
 import type { ActiveLimits, Profile } from "./api.js";
+import { Icon } from "./Art.js";
 
 const diet: Record<string, string> = {
   veg: "Vegetarian",
@@ -48,9 +49,11 @@ export function active(f: ActiveLimits) {
 export function Restrictions({
   profile,
   limits,
+  session,
 }: {
   profile: Profile;
   limits: ActiveLimits;
+  session?: string;
 }) {
   const settings = saved(profile);
   const chat = active(limits);
@@ -69,6 +72,7 @@ export function Restrictions({
           </strong>
         )}
       </div>
+      {session && <div className="session">{session}</div>}
     </div>
   );
 }
@@ -93,7 +97,14 @@ export function RestrictionPrompt({
   );
   const kept = removing && confirmed.includes(removing) ? removing : undefined;
   return (
-    <div className="hint" role="group" aria-label="Unverified exclusion">
+    <div
+      className="hint restriction"
+      role="group"
+      aria-label="Unverified exclusion"
+    >
+      <strong>
+        <Icon name="warning" /> Ingredient check
+      </strong>
       <p role="status">
         {term
           ? avoidQuestion(term) + " Adding dishes and checkout are paused."
