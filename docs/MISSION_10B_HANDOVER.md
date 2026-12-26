@@ -2,10 +2,10 @@
 
 ## Stop at the Phase 1 visual gate
 
-- Started 26 Dec 2026 around 13:24 IST. Phase 1 complete within 60 minutes. Overall maximum 3 hours. No work in progress. **Wait for explicit user approval before any Phase 2 redesign.**
-- Baseline `d0459f00f1ca3c33ad2ede88fc6137abb40961a7` on main, initially clean and four ahead. Shell `1207e39683a16e29c862fc56ac2576eb433e5376`. Latest verified implementation is the local checkpoint “Compose Genie's welcome, conversation and voice controls around the live catalogue”.
+- Started 26 Dec 2026 around 13:24 IST. Phase 1 took about 40 minutes of the overall 3-hour timebox. No work in progress. **Wait for explicit user approval before any Phase 2 redesign.**
+- Baseline `d0459f00f1ca3c33ad2ede88fc6137abb40961a7` on main, initially clean and four ahead. Shell `1207e39683a16e29c862fc56ac2576eb433e5376`. Latest verified implementation commit `efbd757a92a216d9928de93156bf1214d43ebbe8` (Genie). The following checkpoint only records this handover.
 - The user authorized the two palettes, theme switching, shell, Genie and required primitives. The specific treatment below awaits approval. Keep the feature freeze, simulated inference only, zero Groq, no production Neon, no push or deploy. Do not change backend, authorization, safety, commerce, original 34/40 baseline or scoring.
-- One editor at a time. Before changes read this handover and the full mission including §24. Inspect Git log/status/diff, existing implementation and tokens. Continue this direction. Never discard, overwrite, stash or reset uncommitted work. Update this file after every milestone. On interruption mark unverified work incomplete and report Git status and next action. Only checkpoint coherent, fully checked work.
+- One editor at a time. Before changes read this handover and the original brief including §24 in `C:\Users\KIIT\Desktop\twiggy-10b-review\mission.md`. Inspect Git log/status/diff, existing implementation and tokens. Continue this direction. Never discard, overwrite, stash or reset uncommitted work. Update this file after every milestone. On interruption mark unverified work incomplete and report Git status and next action. Only checkpoint coherent, fully checked work.
 
 ## Implemented and proposed for approval
 
@@ -16,11 +16,11 @@
 
 ## New evidence
 
-- Local gallery `C:\Users\KIIT\Desktop\twiggy-10b-review\index.html`. Before images in `before/` at 1440×900 and 390×844. After images in `phase-1/{light,dark}-WIDTH-{welcome,chat}.png`. Additional states in `verification/`. See responsive.json, contrast.json and local-timing.json beside the gallery.
+- Local gallery `C:\Users\KIIT\Desktop\twiggy-10b-review\index.html`. All 36 comparison choices loaded in Chrome. Before images in `before/` at 1440×900 and 390×844. After images in `phase-1/{light,dark}-WIDTH-{welcome,chat}.png`. Additional states in `verification/`. See responsive.json, contrast.json and local-timing.json beside the gallery.
 - Chrome 159, real catalogue with stub planner. Welcome and conversation at 360×800, 390×844, 768×1024, 1280×800, 1440×900, 1920×1080 in both themes. No horizontal overflow, overlap or axe 4.14.1 violations across the 24 captures. Reviewed flagged symbols and computed contrast including cart count, follow-up and Listen. Minimum across 48 pairs 4.78 to 1. Checked system, reload, blocked storage, reduced motion, tab order, dialog focus, errors, long names/chat, switch refusal, pending/confirmed/removal, guest reset and ₹2176 separate approval. At 360×440 the context scrolls separately from the fixed entry.
-- At both implementation checkpoints 1184 tests passed (1182 original), typecheck, lint, format, build, validate:data (four source warnings), test:safety including React, test:mcp and --accounts, simulated 40/40 with zero violations and zero provider requests, Git whitespace and redacted Gitleaks 8.30.1. Use separate disposable loopback databases. Initial MCP attempt on the tiny safety fixture failed, full-catalogue rerun passed. Evaluation labels mission10b-shell and mission10b-genie. Original evaluation unchanged.
+- Both implementation checkpoints and the handover rerun passed 1184 tests (1182 original), typecheck, lint, format, build, validate:data (four source warnings), test:safety including React, test:mcp and --accounts, simulated 40/40 with zero violations and zero provider requests, Git whitespace and redacted Gitleaks 8.30.1. Use separate disposable loopback databases. Initial MCP attempt on the tiny safety fixture failed, full-catalogue rerun passed. Evaluation labels mission10b-shell, mission10b-genie and mission10b-handover. Original evaluation unchanged.
 - Built HTML+JS+CSS 286164 → 305368 bytes, summed per-file Node gzip 89954 → 95783. Local production preview first contentful paint 328/68/52ms over three navigations. No field performance claim. Browser emulation only, no physical keyboard/device or live voice test. Recognition and permission cases used a test double. No known blocking Phase 1 defect.
 
 ## Next action
 
-Present the gallery and wait. After explicit approval, first review these files and the signed-off design. Extend cards beyond chat, then cart and checkout, shell refinements, orders, discovery and account. Keep other screens intact until each can be completed. Repeat all checks and capture every remaining surface in Phase 3.
+Wait for the user's decision on the gallery. After explicit approval, first review these files and the approved design. Extend cards beyond chat, then cart and checkout, shell refinements, orders, discovery and account. Keep other screens intact until each can be completed. Repeat all checks and capture every remaining surface in Phase 3.
