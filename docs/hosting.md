@@ -24,8 +24,21 @@ Without `MCP_PUBLIC_ORIGIN` the server listens on `127.0.0.1` only, as in develo
 - Install with dev dependencies. `prisma`, `typescript` and `vite` are dev dependencies used by `postinstall` and the build. Do not set `RAILPACK_PRUNE_DEPS`.
 - Build: `npm run build`. Start: `node dist/server/backend/index.js`, from the repository root.
 - Node 22 is pinned in `package.json`.
-- Health check path: `/api/ready`. It answers 200 only when the database responds. `/api/health` checks the process alone.
+- Health check path: `/api/health`, which checks the process alone. Railway [repeats the check](https://docs.railway.com/deployments/healthchecks) while the service runs and restarts one that keeps failing. `/api/ready` queries PostgreSQL, so it would keep a Neon Free compute awake past its 100 CU-hours a month and turn a brief database fault into a restart. Open `/api/ready` yourself after each deployment instead: it answers 200 only when the database responds.
+- Set `PORT` to `3000` and use the same target port for the public domain.
 - Railway's `railway.json` is deprecated, so these are dashboard settings and no such file is committed.
+
+## Plan and cost
+
+Checked on 26 December 2026 against Railway's [plans](https://docs.railway.com/pricing/plans) and [trial](https://docs.railway.com/pricing/free-trial) pages.
+
+| Plan  | Price                       | Suitable                                                                                                                 |
+| ----- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Free  | $0, $5 of usage a month     | No. Services sleep after 5 to 10 minutes without outbound traffic, which loses chat threads                              |
+| Trial | $5 once, expires in 30 days | Yes, while it lasts. Needs GitHub verification: an unverified trial has restricted outbound ports and may not reach Neon |
+| Hobby | $5 a month, card required   | Yes. Always on, with $5 of usage included. RAM is $10 per GB and CPU $20 per vCPU each month                             |
+
+The production build peaked at 170 MB in a local acceptance run, so one replica should stay within the included $5. Choose the Singapore region, next to the database.
 
 ## Trusted proxy
 
@@ -42,7 +55,7 @@ Genie calls `/mcp` over loopback inside the process when this mode is on. It doe
 3. Streams are not buffered. Chat events and tracking updates must appear one at a time.
 4. Nothing bypasses the edge. Do not enable a TCP proxy for this service. Another service in the same Railway project could reach it over private networking and send its own headers, so keep the project to this one service.
 
-Railway closes a request after 5 minutes without data. Tracking sends a heartbeat every 10 seconds and a chat turn is limited to 45 seconds.
+Railway closes a request after 5 minutes without data, or after 15 minutes in total. Tracking sends a heartbeat every 10 seconds and a chat turn is limited to 45 seconds.
 
 ### Another host
 
