@@ -72,9 +72,7 @@
   },
   "overrides": {
     "flat-cache": "6.1.13",
-    "prisma": {
-      "effect": "3.22.6",
-      "mysql2": "3.27.0"
-    }
+    "effect": "3.22.6",
+    "mysql2": "3.27.0"
   }
 }
