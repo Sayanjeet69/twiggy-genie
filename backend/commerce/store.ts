@@ -6,7 +6,7 @@ import {
   type Address,
   type Preferences,
 } from "./input.js";
-import { safetySchema, type Safety } from "./safety.js";
+import { repaired, safetySchema, type Safety } from "./safety.js";
 import type { Line } from "./rules.js";
 export type Tx = Prisma.TransactionClient;
 export type Run = <T>(fn: (tx: Tx) => Promise<T>) => Promise<T>;
@@ -63,16 +63,20 @@ export async function lockOwner(
     addresses,
     ...rest
   } = session;
-  return {
+  const stored = safetySchema.parse(safety);
+  const owner = {
     userId,
     version,
     expiresAt,
     email,
     displayName,
     addresses: addressBook.parse(addresses),
-    safety: safetySchema.parse(safety),
+    safety: repaired(stored),
     preferences: prefs.parse(rest),
   };
+  if (owner.safety === stored) return owner;
+  // An approval given before the repair carries the old version.
+  return { ...owner, version: await saveSafety(tx, owner, owner.safety) };
 }
 export async function linesFor(tx: Tx, userId: string) {
   // Lock catalogue inputs through checkout and bind row versions to the preview.
@@ -91,6 +95,10 @@ export async function bump(tx: Tx, { userId, version }: Owner) {
     data: { version: { increment: 1 } },
   });
   return version + 1;
+}
+export async function saveSafety(tx: Tx, owner: Owner, safety: Safety) {
+  await tx.user.update({ where: { id: owner.userId }, data: { safety } });
+  return bump(tx, owner);
 }
 export const orderFields = {
   id: true,

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { Allergen } from "../../database/generated/enums.js";
 import { city, dishDiet, type Search } from "../catalogue/query.js";
+import { isAllergen, isFragment } from "../genie/exclusions.js";
 import { CommerceError } from "./input.js";
 import { mergedDiet } from "../mcp/policy.js";
 
@@ -22,6 +23,8 @@ export const safetySchema = z.strictObject({
     })
     .default({}),
   unresolved: z.array(z.string().min(1)).max(65).default([]),
+  // Unverifiable exclusions the user confirmed. Only an explicit removal ends one.
+  confirmed: z.array(z.string().min(1)).max(65).optional(),
   question: z.enum(["meat", "choice", "nonvegExcluded"]).optional(),
   limitQuestions: z
     .array(z.enum(["budget", "spice", "eta", "rating"]))
@@ -29,12 +32,56 @@ export const safetySchema = z.strictObject({
     .default([]),
 });
 export type Safety = z.infer<typeof safetySchema>;
-export function held(state: Partial<Safety>) {
-  return !!(
-    state.question ||
-    state.unresolved?.length ||
-    state.limitQuestions?.length
-  );
+/** The filters themselves are unclear, so not even a search is possible. */
+export const unclear = (state: Partial<Safety>) =>
+  !!(state.question || state.limitQuestions?.length);
+/** Nothing may be added or ordered. */
+export const held = (state: Partial<Safety>) =>
+  unclear(state) || !!state.unresolved?.length || !!state.confirmed?.length;
+export const limitsFor = (state: Partial<Safety>) => ({
+  blocked: held(state),
+  ...(state.unresolved?.length || state.confirmed?.length
+    ? {
+        restriction: {
+          pending: state.unresolved ?? [],
+          confirmed: state.confirmed ?? [],
+        },
+      }
+    : {}),
+});
+/** Drops fragments that cannot name food. Safe to repeat. */
+export function repaired(state: Safety): Safety {
+  const unresolved = state.unresolved.filter((t) => !isFragment(t));
+  return unresolved.length === state.unresolved.length
+    ? state
+    : { ...state, unresolved };
+}
+/** The answer to one exact question, or undefined when it is out of date. */
+export function answered(
+  state: Safety,
+  term: string,
+  answer: "yes" | "no" | "remove",
+): Safety | undefined {
+  const { unresolved, confirmed = [], filters } = state;
+  const without = (terms: string[]) => terms.filter((t) => t !== term);
+  if (answer === "remove")
+    return confirmed.includes(term)
+      ? { ...state, confirmed: without(confirmed) }
+      : undefined;
+  if (!unresolved.includes(term)) return;
+  const next = { ...state, unresolved: without(unresolved) };
+  if (answer === "no") return next;
+  if (isAllergen(term))
+    return {
+      ...next,
+      filters: {
+        ...filters,
+        excludeAllergens: [
+          ...new Set([...(filters.excludeAllergens ?? []), term]),
+        ],
+      },
+    };
+  return { ...next, confirmed: [...new Set([...confirmed, term])] };
 }
 export function restrictCity(
   requested: Search["city"],
@@ -44,11 +91,16 @@ export function restrictCity(
     throw new CommerceError(422, "City conflicts with active restrictions.");
   return requested ?? active;
 }
-export function restrictSearch(q: Search, { filters: f }: Safety) {
+export function restrictSearch(q: Search, { filters: f, unresolved }: Safety) {
   q.city = restrictCity(q.city, f.city);
   q.diet = mergedDiet(f.diet ?? null, q.diet);
   q.excludeAllergens = [
-    ...new Set([...q.excludeAllergens, ...(f.excludeAllergens ?? [])]),
+    ...new Set([
+      ...q.excludeAllergens,
+      ...(f.excludeAllergens ?? []),
+      // The safe reading applies until the user answers.
+      ...unresolved.filter(isAllergen),
+    ]),
   ];
   for (const key of ["maxTotal", "maxPrice", "maxEta", "maxSpice"] as const) {
     if (f[key] !== undefined) q[key] = Math.min(q[key] ?? Infinity, f[key]);

@@ -12,8 +12,22 @@ export const scriptNotice =
 /** Shown with every list of dishes, not in each reply. The review has its own. */
 export const allergyNotice =
   "Allergens come from catalogue labels only. Cross-contact is unknown, so check with the restaurant if you have an allergy.";
+/** Exclusions the catalogue cannot verify: still to be answered, or kept. */
+export type Restriction = { pending: string[]; confirmed: string[] };
+const spoken: Record<string, string> = {
+  peanut: "peanuts",
+  tree_nut: "tree nuts",
+};
+export const nameOf = (term: string) => spoken[term] ?? term;
+export const avoidQuestion = (term: string) =>
+  "Do you need to avoid " + nameOf(term) + "?";
+export const unverified = (terms: string[]) =>
+  "The catalogue cannot verify " +
+  terms.map(nameOf).join(", ") +
+  ", so I cannot add dishes or check out. Please ask the restaurant directly.";
 export type Limits = {
   blocked?: boolean;
+  restriction?: Restriction;
   diet?: RequestedDiet;
   excludeAllergens?: string[];
   maxTotal?: number;

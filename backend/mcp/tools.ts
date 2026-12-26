@@ -27,6 +27,7 @@ import { deliveryCity, displayPreferences, mergeSearch } from "./policy.js";
 
 import {
   held,
+  unclear,
   restrictCity,
   restrictSearch,
   type Safety,
@@ -239,16 +240,17 @@ export function toolsFor(
       async (args) => {
         try {
           if (
-            held(safety) &&
-            [
-              "search_dishes",
-              "get_menu",
-              "search_restaurants",
-              "add_to_cart",
-              "update_cart",
-              "preview_order",
-              "place_order",
-            ].includes(name)
+            (unclear(safety) &&
+              ["search_dishes", "get_menu", "search_restaurants"].includes(
+                name,
+              )) ||
+            (held(safety) &&
+              [
+                "add_to_cart",
+                "update_cart",
+                "preview_order",
+                "place_order",
+              ].includes(name))
           )
             return failure(
               "Resolve the pending restriction in chat before continuing.",

@@ -125,6 +125,21 @@ describe("dish cards", () => {
     // Buttons never go through chat.
     expect(ui.sent("chat")).toHaveLength(1);
   });
+  it("browses on, without adding, while an exclusion is unverified", async () => {
+    const ui = await shown([card(1)]);
+    const limits = {
+      blocked: true,
+      restriction: { pending: [], confirmed: ["kiwi"] },
+    };
+    // The server raises the version whenever a restriction changes.
+    ui.profile.limits = limits;
+    ui.cart.version = 2;
+    ui.reply({ picks: [card(1)], list: { id: listId, version: 2 }, limits });
+    await ui.say("dosa again");
+    await ui.see(() => ui.button("Remove this restriction"));
+    await ui.see(() => ui.button("Show more"));
+    expect(ui.button("+ Add")).toBeUndefined();
+  });
   it("follows changes made in the cart panel", async () => {
     const ui = await shown(
       [card(1)],

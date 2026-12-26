@@ -154,12 +154,14 @@ export function chat(
         question: pending,
         unresolved,
         limitQuestions,
+        confirmed,
       } = identity.safety;
       Object.assign(memory, {
         filters: { q, quantity, cuisine, restaurant, ...filters },
         question: pending,
         unresolved,
         limitQuestions,
+        confirmed,
         venue: identity.venue,
       });
       const prompt = message.replace(/\b[a-f0-9-]{36}\b/gi, "[order ID]");

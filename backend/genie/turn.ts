@@ -1,11 +1,17 @@
 import { cart, cartEdit, swapRequest, venues, results } from "./cart.js";
-import { held, type Safety } from "../commerce/safety.js";
+import { held, limitsFor, unclear, type Safety } from "../commerce/safety.js";
 import { z } from "zod";
-import type { ChatEvent, PickCard } from "../../shared/genie.js";
+import {
+  avoidQuestion,
+  unverified,
+  type ChatEvent,
+  type PickCard,
+} from "../../shared/genie.js";
 import type { Preferences } from "../commerce/input.js";
 import { listCommand, matching, present, type Listing } from "./list.js";
 import { isSmallTalk } from "./phrases.js";
 import {
+  correction,
   injection,
   mentionsRestriction,
   numeric,
@@ -37,6 +43,7 @@ export type Memory = {
   focus?: "list" | "cart";
   question?: DietQuestion;
   unresolved?: string[];
+  confirmed?: string[];
   limitQuestions?: LimitQuestion[];
 };
 
@@ -56,7 +63,7 @@ function restrictionRequest(
     (listPrefix.test(text) || listSuffix.test(text));
   return continuation
     ? "avoid " + text.replace(listPrefix, "").replace(listSuffix, "")
-    : mentionsRestriction(text) || held(state)
+    : mentionsRestriction(text) || unclear(state)
       ? message
       : undefined;
 }
@@ -132,6 +139,8 @@ export function nextSafety(
     state.question,
     state.unresolved,
     state.limitQuestions,
+    [],
+    state.confirmed,
   );
   if (refused) {
     // Preserve new exclusions even when the rest of the request is refused.
@@ -178,7 +187,13 @@ export function nextSafety(
     },
     question,
     limitQuestions,
-    unresolved,
+    // A saved allergy needs no question.
+    unresolved: unresolved.filter(
+      (t) => !(saved.exclusions as string[] | null)?.includes(t),
+    ),
+    ...(state.confirmed
+      ? { confirmed: state.confirmed.filter((t) => t !== correction(message)) }
+      : {}),
   };
 }
 function assess(
@@ -197,6 +212,7 @@ function assess(
       state.unresolved,
       state.limitQuestions,
       state.named,
+      state.confirmed,
     );
   if (
     filters.restaurant !== state.filters.restaurant ||
@@ -205,6 +221,7 @@ function assess(
   )
     delete state.menu;
   Object.assign(state, {
+    confirmed: state.confirmed?.filter((t) => t !== correction(message)),
     filters,
     question,
     unresolved,
@@ -262,7 +279,7 @@ export async function turn(
         maxTotal,
         maxPrice,
         maxEta,
-        blocked: held(state),
+        ...limitsFor(state),
       },
     };
   }
@@ -274,7 +291,7 @@ export async function turn(
       : { ...reply(result.text), ...result };
   // The list and its cards depend on saved preferences too, which may have changed.
   let outdated = "";
-  if (state.list && !held(state)) {
+  if (state.list && !unclear(state)) {
     const now = refine(state.filters, "", blank, saved);
     outdated = now.problem;
     if (!outdated) state.filters = now.filters;
@@ -283,10 +300,27 @@ export async function turn(
     return reply(
       "I can help with food and orders, but cannot override restrictions or share credentials.",
     );
-  if (isSmallTalk(text) && !held(state))
+  // Only the website knows which question a bare "yes" or "no" answers.
+  if (
+    !unclear(state) &&
+    state.unresolved?.length &&
+    (isSmallTalk(text) ||
+      /^(?:yes|yeah|yep|haan|han|no|nope|nahi)$/i.test(text))
+  )
+    return reply(avoidQuestion(state.unresolved[0]));
+  if (isSmallTalk(text) && !unclear(state))
     return reply(
       "No problem, nothing has changed. Tell me a dish, cuisine or budget when you’re ready.",
     );
+  // An unverified exclusion allows looking around, but no dish can be ordered.
+  const paused = () => {
+    const [term] = state.unresolved ?? [];
+    return reply(
+      term
+        ? "Adding dishes and checkout are paused. " + avoidQuestion(term)
+        : unverified(state.confirmed ?? []),
+    );
+  };
   const command =
     text === "make it less spicy" &&
     (!state.picks.length || state.focus === "cart") &&
@@ -294,7 +328,17 @@ export async function turn(
       ? "swap it for something less spicy"
       : text.replace(/^please /, "").replace(/^yes,? but /, "");
   const mixed = mixedEdit(message);
-  if (mixed && !held(state) && priorVersion > 0) {
+  if (
+    held(state) &&
+    !unclear(state) &&
+    (mixed ||
+      swapRequest(command) ||
+      /^(?:add|set|update|make it \d+$|order (?:this|it|my cart)$)|\badd (?:it|this|that)\b|\b(?:check ?out|preview (?:my |the )?order|(?:place|confirm) (?:it|(?:my |the )?order))\b/.test(
+        command,
+      ))
+  )
+    return paused();
+  if (mixed && !unclear(state) && priorVersion > 0) {
     const next = refine(state.filters, mixed.restriction, blank, saved);
     Object.assign(state, {
       filters: next.filters,
@@ -317,7 +361,7 @@ export async function turn(
     if (result) return edited(result);
   }
   const swap = swapRequest(command);
-  if (!held(state)) {
+  if (!unclear(state)) {
     const wanted = listCommand(command);
     if (wanted && state.list) {
       if (outdated) return reply(outdated);
@@ -418,6 +462,11 @@ export async function turn(
         : typeof proposal === "function"
           ? await proposal()
           : proposal;
+  if (
+    held(state) &&
+    ["add_to_cart", "update_cart", "preview_order"].includes(plan.action)
+  )
+    return paused();
   const id = z.uuid().safeParse(text.match(/\b[a-f0-9-]{36}\b/)?.[0]);
   const cancel =
     /^(?:please )?cancel (?:my |the )?(?:order )?[a-f0-9-]{36}$/.test(text);

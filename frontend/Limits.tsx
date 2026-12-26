@@ -1,3 +1,10 @@
+import { useState } from "react";
+import {
+  avoidQuestion,
+  nameOf,
+  unverified,
+  type Restriction,
+} from "../shared/genie.js";
 import type { ActiveLimits, Profile } from "./api.js";
 
 const diet: Record<string, string> = {
@@ -55,12 +62,65 @@ export function Restrictions({
       </div>
       <div>
         <b>Chat limits</b> {chat || "None"}
-        {limits.blocked && (
+        {limits.blocked && !limits.restriction && (
           <strong>
             {" "}
             · Checkout paused. Clarify the pending restriction in Genie.
           </strong>
         )}
+      </div>
+    </div>
+  );
+}
+
+export type RestrictionAnswer = "yes" | "no" | "remove";
+/** One question at a time, then a way out of what the catalogue cannot check. */
+export function RestrictionPrompt({
+  restriction: { pending, confirmed },
+  busy,
+  settle,
+}: {
+  restriction: Restriction;
+  busy: boolean;
+  settle: (term: string, answer: RestrictionAnswer) => void;
+}) {
+  const [removing, setRemoving] = useState<string>();
+  const [term] = pending;
+  const button = (label: string, act: () => void) => (
+    <button key={label} disabled={busy} onClick={act}>
+      {label}
+    </button>
+  );
+  const kept = removing && confirmed.includes(removing) ? removing : undefined;
+  return (
+    <div className="hint" role="group" aria-label="Unverified exclusion">
+      <p role="status">
+        {term
+          ? avoidQuestion(term) + " Adding dishes and checkout are paused."
+          : kept
+            ? "Remove the " +
+              nameOf(kept) +
+              " restriction? Dishes may then contain it."
+            : unverified(confirmed) + " You can still browse."}
+      </p>
+      <div className="ideas">
+        {term
+          ? [
+              button("Yes", () => settle(term, "yes")),
+              button("No", () => settle(term, "no")),
+            ]
+          : kept
+            ? [
+                button("Yes, remove it", () => settle(kept, "remove")),
+                button("Keep it", () => setRemoving(undefined)),
+              ]
+            : confirmed.map((t) =>
+                button(
+                  "Remove this restriction" +
+                    (confirmed.length > 1 ? ": " + nameOf(t) : ""),
+                  () => setRemoving(t),
+                ),
+              )}
       </div>
     </div>
   );

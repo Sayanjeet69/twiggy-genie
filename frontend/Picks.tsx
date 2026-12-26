@@ -13,6 +13,7 @@ export function Picks({
   current,
   list,
   cart,
+  busy,
   locked,
   add,
   change,
@@ -25,6 +26,8 @@ export function Picks({
   current: boolean;
   list?: ListRef;
   cart: Cart;
+  busy: boolean;
+  /** No cart change is possible, but looking around is. */
   locked: boolean;
   add: (pick: PickCard) => void;
   change: (dishId: string, quantity: number) => void;
@@ -85,7 +88,7 @@ export function Picks({
       {current && live && fresh && (
         <button
           className="pill"
-          disabled={locked}
+          disabled={busy}
           onClick={() => ask("show more")}
         >
           Show more
@@ -96,7 +99,7 @@ export function Picks({
           This list is out of date because your cart or preferences changed.{" "}
           <button
             className="link"
-            disabled={locked}
+            disabled={busy}
             onClick={() => ask("show the list again")}
           >
             Show the list again

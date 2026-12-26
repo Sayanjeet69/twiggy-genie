@@ -117,6 +117,15 @@ export const command = z.discriminatedUnion("action", [
   }),
   z.strictObject({ action: z.literal("remove"), dishId, version: mcpVersion }),
   z.strictObject({ action: z.literal("clear"), version }),
+  z
+    .strictObject({
+      action: z.literal("restriction"),
+      version,
+      term: z.string().min(1).max(4000),
+      answer: z.enum(["yes", "no", "remove"]),
+      confirmRemoval: z.literal(true).optional(),
+    })
+    .refine((c) => c.answer !== "remove" || c.confirmRemoval),
   z.strictObject({
     action: z.literal("preview"),
     version,

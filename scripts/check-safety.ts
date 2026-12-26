@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { verifyAccounts } from "./check-accounts.js";
+import { safetySchema } from "../backend/commerce/safety.js";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { fork, type ChildProcess } from "node:child_process";
 import { EventEmitter, once } from "node:events";
@@ -265,6 +266,56 @@ if (process.send) {
     const safety = (await shop.mcpContext(await issue(t))).safety;
     assert.deepEqual(safety.unresolved, []);
     assert.deepEqual(safety.filters.excludeAllergens, ["soy"]);
+    // A kept exclusion outlives a restart. Broken fragments are repaired once.
+    // Straight to the service, which keeps this inside the HTTP rate limit.
+    const { userId } = await db.authSession.findFirstOrThrow({
+      where: { tokenHash: createHash("sha256").update(t).digest("hex") },
+    });
+    const read = async () => {
+      const profile = await shop.execute(t, { action: "me" });
+      assert("limits" in profile);
+      const { safety } = await db.user.findUniqueOrThrow({
+        where: { id: userId },
+      });
+      return { version: profile.version!, safety: safetySchema.parse(safety) };
+    };
+    const settle = async (term: string, answer: string) =>
+      shop.execute(t, {
+        action: "restriction",
+        version: (await read()).version,
+        term,
+        answer,
+        ...(answer === "remove" ? { confirmRemoval: true } : {}),
+      });
+    await api("chat", t, { message: "allergic to kiwi and celery" });
+    await assert.rejects(settle("mustard", "no"), { status: 409 });
+    await settle("kiwi", "yes");
+    await settle("celery", "no");
+    await restart();
+    const kept = await read();
+    assert.deepEqual(kept.safety.confirmed, ["kiwi"]);
+    assert.deepEqual(kept.safety.unresolved, []);
+    await assert.rejects(
+      shop.execute(t, { action: "add", ...add, version: kept.version }),
+      { status: 409 },
+    );
+    await db.user.update({
+      where: { id: userId },
+      data: {
+        safety: {
+          ...kept.safety,
+          unresolved: ["have", "you know", "in it", "til"],
+        },
+      },
+    });
+    for (let i = 0; i < 2; i++)
+      assert.deepEqual(await read(), {
+        version: kept.version + 1,
+        safety: { ...kept.safety, unresolved: ["til"] },
+      });
+    await settle("til", "no");
+    await settle("kiwi", "remove");
+    assert.deepEqual((await read()).safety.confirmed, []);
     const revoked = await issue(t);
     await api("sessions/current", t, {}, 200, "DELETE");
     await denyMcp(revoked);

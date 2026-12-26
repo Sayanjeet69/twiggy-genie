@@ -186,10 +186,18 @@ export function openShop(brain: Brain) {
     if (list) r.set("X-Twiggy-List", list);
     return r.send(body);
   }
+  /** Any other call that the website makes, with the browser cookie. */
+  const site = (token: string, method: "get" | "post", path: string) => {
+    const agent = request(server);
+    return agent[method]("/api/" + path)
+      .set("X-Twiggy", "browser")
+      .set("Cookie", "twiggy=" + token);
+  };
   return {
     guest,
     chat,
     cart,
+    site,
     shop,
     close: () => {
       server.closeAllConnections();

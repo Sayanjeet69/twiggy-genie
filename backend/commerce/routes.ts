@@ -237,6 +237,7 @@ export function commerceRoutes(
   add("post", "/sessions/current/mcp", "mcp");
   add("post", "/sessions/current/renew", "renew");
   add("delete", "/sessions/current", "logout");
+  add("post", "/restrictions", "restriction");
   add("get", "/preferences", "preferences");
   add("put", "/preferences", "save");
   add("get", "/cart", "cart");

@@ -285,12 +285,17 @@ async function scenario(tx: Tx) {
         "Preview order",
         "Show other options",
       ]) {
-        const blocked = await message(text);
+        // Browsing goes on while the exclusion is open. Nothing can be added.
+        const browse = text === "Show other options";
+        const blocked = await message(
+          text,
+          browse ? "search_dishes" : undefined,
+        );
         assert(
           blocked.limits.blocked &&
-            !blocked.picks &&
-            blocked.text.includes("sesame") &&
-            blocked.deltas === 0,
+            blocked.limits.restriction?.pending.includes("sesame") &&
+            !!blocked.picks?.length === browse &&
+            (browse || blocked.text.includes("avoid sesame")),
         );
         assert(
           blocked.limits.excludeAllergens?.includes("soy") &&

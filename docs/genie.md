@@ -72,11 +72,17 @@ For hosting, budget for up to eight simultaneous agent turns per process, provid
 
 ## Unverified exclusions
 
-A fixed list of everyday phrases (`backend/genie/phrases.ts`), such as “no thanks”, “not now”, “I'm not sure”, “nothing else” and “no allergies”, is not read as an exclusion. They must be complete and followed by a clear break, so “no more peanuts”, “no thanks, and no sesame” and “no allergies except sesame” still count. They never remove an earlier restriction.
+`backend/genie/exclusions.ts` reads what a message needs to avoid. It works on words and their place in the sentence, not on whole phrases:
 
-Genie checks explicit restrictions before planning. It keeps recognized labels and pauses recommendations, cart additions, quantity edits and checkout if any exclusion remains unverified. MCP discovery uses the owner's current constraints. REST and MCP commerce commands recheck the database under the same owner lock as placement. You can still remove items. No chat rule can establish ingredient or cross-contact safety. If an allergy is genuine, check directly with the restaurant.
+- “Does not have”, “without”, “allergic to”, “makes me sick” and similar wording open an exclusion. Fillers, pauses and full stops from dictation do not close it before something is named.
+- Ordinary words (verbs, pronouns, connectors, fillers) can never be an exclusion. Any other leftover word is asked about, never dropped.
+- A positive mention (“I love peanuts”, “prawn curry”) adds nothing and removes nothing. A catalogue allergen with unclear intent (“what about peanuts?”) is asked about, and searches leave it out until the user answers.
 
-For a mistaken entry only, use a standalone correction such as `Correction: I am not allergic to sesame`. This retracts that exact unverified term only. Saved allergies, known labels and other pending exclusions remain. General permission and model suggestions cannot clear the block. The parser handles a bounded English vocabulary. Unusual descriptions may require restating the request. A list exceeding 64 unknown terms stays blocked for that identity.
+`User.safety` stores open questions in `unresolved` and kept ones in `confirmed`. Genie asks about one at a time: “Do you need to avoid sesame?” The buttons and a typed yes or no call `POST /api/restrictions` with the exact term and the cart version. An answer to an old version, another term or another session is refused. A dictated answer is refused too. No clears that term only. Yes keeps it, or adds the exclusion when it is a catalogue allergen. A kept term ends only with “Remove this restriction” and one confirmation, or with a standalone correction such as `Correction: I am not allergic to sesame`. Every answer raises the cart version, so it ends an earlier checkout approval and cannot give a new one.
+
+While a term is open or kept, search and menus work and a notice is shown. Adding, quantity edits, previews and orders are refused in chat, REST and MCP under the owner lock. Removing an item still works. Unclear diet, spice, price, time or rating limits also pause the search, because the filters themselves are unknown. No chat rule can establish ingredient or cross-contact safety. If an allergy is genuine, check directly with the restaurant.
+
+Earlier versions stored fragments such as “have” or “in it”. Reading a session drops open terms made only of ordinary words and raises the cart version once. Real ingredients, uncertain words, kept terms and an over-long list stay.
 
 ## The dish list
 

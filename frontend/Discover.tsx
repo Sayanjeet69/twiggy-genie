@@ -125,7 +125,9 @@ export function Discover({
       qs.set(k, v);
   }
   const path = (dishes ? "discover?" : "restaurants?") + qs;
-  const paused = dishes && (wrongCity || !!profile.limits.blocked);
+  // An unverified exclusion pauses adding. Unclear filters pause the search too.
+  const unclear = !!profile.limits.blocked && !profile.limits.restriction;
+  const paused = dishes && (wrongCity || unclear);
   useEffect(() => {
     const abort = new AbortController();
     setData(undefined);
@@ -365,7 +367,7 @@ export function Discover({
           cross-contact with the restaurant.
         </small>
       )}
-      {dishes && profile.limits.blocked && (
+      {dishes && unclear && (
         <p className="hint">
           Resolve the pending restriction in Genie before searching dishes.
         </p>

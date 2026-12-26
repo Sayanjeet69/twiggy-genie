@@ -19,6 +19,7 @@ import {
 } from "./rules.js";
 import {
   bump,
+  saveSafety,
   linesFor,
   lockOwner,
   orderFields,
@@ -29,7 +30,15 @@ import {
 
 import type { Search } from "../catalogue/query.js";
 import { canTightenDiet, mergeSearch } from "../mcp/policy.js";
-import { restrictSearch, held, safetySchema, type Safety } from "./safety.js";
+import {
+  answered,
+  held,
+  limitsFor,
+  restrictSearch,
+  safetySchema,
+  unclear,
+  type Safety,
+} from "./safety.js";
 
 // Different digest domains stop a token from crossing audiences or stages.
 const domains = {
@@ -419,7 +428,7 @@ export function commerce(run: Run, now = () => new Date(), speed = 15) {
   async function discovery(bearer: string, query: Search, menu = false) {
     return run(async (tx) => {
       const owner = await lockOwner(tx, digest(bearer), now);
-      if (held(owner.safety))
+      if (unclear(owner.safety))
         throw new CommerceError(
           409,
           "Resolve the pending restriction in chat first.",
@@ -463,11 +472,7 @@ export function commerce(run: Run, now = () => new Date(), speed = 15) {
       let version = owner.version;
       const next = safetySchema.parse(change(safety, preferences));
       if (JSON.stringify(next) !== JSON.stringify(safety)) {
-        await tx.user.update({
-          where: { id: owner.userId },
-          data: { safety: next },
-        });
-        version = await bump(tx, owner);
+        version = await saveSafety(tx, owner, next);
       }
       // The turn replays the message once against the prior state, with the new cart version.
       const [line] = await linesFor(tx, owner.userId);
@@ -545,8 +550,8 @@ export function commerce(run: Run, now = () => new Date(), speed = 15) {
       const { userId, version, preferences } = owner;
       if (c.action === "me")
         return {
-          // Restore active restrictions without exposing raw conversation or unresolved terms.
-          limits: { ...owner.safety.filters, blocked: held(owner.safety) },
+          // Only the terms the user must answer, never the conversation.
+          limits: { ...owner.safety.filters, ...limitsFor(owner.safety) },
           email: owner.email,
           displayName: owner.displayName,
           preferences,
@@ -600,6 +605,15 @@ export function commerce(run: Run, now = () => new Date(), speed = 15) {
         return checkout(tx, owner, c, now, speed);
       if (c.version !== version)
         throw new CommerceError(409, "Stale cart version. Refresh the cart.");
+      if (c.action === "restriction") {
+        const next = answered(owner.safety, c.term, c.answer);
+        if (!next)
+          throw new CommerceError(409, "That question is no longer open.");
+        return {
+          version: await saveSafety(tx, owner, next),
+          limits: { ...next.filters, ...limitsFor(next) },
+        };
+      }
       if (
         c.action === "addAddress" ||
         c.action === "editAddress" ||

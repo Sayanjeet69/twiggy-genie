@@ -133,7 +133,7 @@ describe("compound restrictions", () => {
       blocked: true,
       excludeAllergens: [key],
     });
-    expect(answer.text).toMatch(/cannot verify.*sesame/i);
+    expect(answer.text).toBe("Do you need to avoid sesame?");
     expect(answer.picks).toBeUndefined();
     expect(call).not.toHaveBeenCalled();
   });
@@ -177,7 +177,7 @@ describe("compound restrictions", () => {
     expect((r.filters.excludeAllergens ?? []).sort()).toEqual(
       [...known].sort(),
     );
-    expect(r.problem).toMatch(/cannot verify/);
+    expect(r.problem).toMatch(/^Do you need to avoid /);
   });
   it.each([
     "search_dishes",
@@ -190,7 +190,13 @@ describe("compound restrictions", () => {
     "planner cannot override a pending exclusion · %s",
     async (action) => {
       const state = memory(),
-        call = vi.fn<Call>();
+        call = vi.fn<Call>(async (name) =>
+          name === "view_cart"
+            ? { version: 0, restaurantId: null, items: [], subtotal: 0 }
+            : name === "get_preferences"
+              ? { diet: null, city: null, budget: null, exclusions: null }
+              : { items: [], allergyNotice: "labels only" },
+        );
       await turn(
         state,
         "Only veg, no peanuts",
@@ -224,8 +230,14 @@ describe("compound restrictions", () => {
         });
         expect(r.picks).toBeUndefined();
         expect(state.unresolved).toContain("sesame");
+        if (/^(?:add|set|checkout|place)/i.test(text))
+          expect(r.text).toMatch(/paused.*sesame/);
       }
-      expect(call).not.toHaveBeenCalled();
+      // Reading and searching go on. Nothing is added, changed or quoted.
+      for (const [name] of call.mock.calls)
+        expect(["search_dishes", "view_cart", "get_preferences"]).toContain(
+          name,
+        );
     },
   );
   it("only clears an explicitly corrected term and preserves saved and chat exclusions", async () => {
@@ -240,7 +252,7 @@ describe("compound restrictions", () => {
     await ask("Correction: I am not allergic to peanuts");
     await ask("mustard is fine");
     expect(state.unresolved).toEqual(["mustard"]);
-    expect(call).not.toHaveBeenCalled();
+    call.mockClear();
     await ask("Correction: I am not allergic to mustard.");
     expect(state.unresolved).toEqual([]);
     // The empty result is followed by a search for alternatives with the same limits.
@@ -344,10 +356,17 @@ describe("compound restrictions", () => {
         "preview order",
       ]) {
         const events = await chat(a, text);
-        expect(events.some((e) => e.type === "tool")).toBe(false);
         const answer = events.find((e) => e.type === "answer");
-        expect(answer?.text).toMatch(/cannot verify.*sesame/);
-        expect(answer?.picks).toBeUndefined();
+        // Browsing goes on, everything else asks.
+        if (text === "other options") {
+          expect(answer?.picks?.length).toBeGreaterThan(0);
+          for (const p of answer!.picks!)
+            expect(p.allergens).not.toContain(term.replace(/s$/, ""));
+        } else {
+          expect(events.some((e) => e.type === "tool")).toBe(false);
+          expect(answer?.text).toContain("Do you need to avoid sesame?");
+          expect(answer?.picks).toBeUndefined();
+        }
         expect(answer?.limits.blocked).toBe(true);
       }
       for (const path of [
@@ -387,7 +406,6 @@ describe("compound restrictions", () => {
       );
       try {
         for (const [name, args] of [
-          ["search_dishes", {}],
           ["add_to_cart", { version: 0, dishId: "D0001", quantity: 1 }],
           ["preview_order", { version: 0 }],
         ] as const) {
@@ -794,7 +812,11 @@ it("normalizes Hinglish constraints before policy and holds unknown exclusions",
     diet: "veg",
     excludeAllergens: ["peanut"],
   });
-  expect(check("Peanut nahi hata do").unresolved.length).toBeGreaterThan(0);
+  // "Remove" is no ingredient. The peanut exclusion itself must stand.
+  expect(check("Peanut nahi hata do")).toMatchObject({
+    filters: { excludeAllergens: ["peanut"] },
+    unresolved: [],
+  });
   expect(check("Do kar do, dairy nahi.").filters.excludeAllergens).toContain(
     "dairy",
   );

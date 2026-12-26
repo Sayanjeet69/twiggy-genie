@@ -12,9 +12,12 @@ import {
   type ActiveLimits,
 } from "./api.js";
 import {
+  avoidQuestion,
   credentialLike,
+  nameOf,
   scriptNotice,
   unsupportedScript,
+  unverified,
   type Change,
   type ListRef,
   type PickCard,
@@ -23,7 +26,11 @@ import { Checkout, useCheckout, affirmative } from "./Checkout.js";
 import { Account } from "./Account.js";
 import { Discover } from "./Discover.js";
 import { Receipt, Orders, terminal } from "./Orders.js";
-import { Restrictions } from "./Limits.js";
+import {
+  RestrictionPrompt,
+  Restrictions,
+  type RestrictionAnswer,
+} from "./Limits.js";
 import { Picks, SwitchPrompt } from "./Picks.js";
 import { longest, useVoice, VoiceBar } from "./Voice.js";
 import { Bowl, Icon } from "./Art.js";
@@ -363,6 +370,40 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
       say("New cart from " + to + ": " + quantity + " × " + name + ".");
     });
   }
+  /** Answers one exact question about this cart version. Never an approval. */
+  function settle(term: string, answer: RestrictionAnswer, said?: string) {
+    if (!cart || checkout.retry) return;
+    const { version } = cart;
+    run(async () => {
+      checkout.clear();
+      const { limits: next } = await api<Pick<Profile, "limits">>(
+        "restrictions",
+        {
+          version,
+          term,
+          answer,
+          ...(answer === "remove" && { confirmRemoval: true }),
+        },
+      );
+      const result =
+        answer === "no"
+          ? "OK, " + nameOf(term) + " is not restricted."
+          : answer === "remove"
+            ? "The " + nameOf(term) + " restriction is removed."
+            : next.restriction?.confirmed.includes(term)
+              ? unverified([term])
+              : "OK, I will leave out " + nameOf(term) + ".";
+      const more = next.restriction?.pending[0];
+      const text = result + (more ? " " + avoidQuestion(more) : "");
+      if (said)
+        setHistory((h) => [
+          ...h.slice(-9),
+          { message: said, answer: text, tools: [], question: "" },
+        ]);
+      else setNotice(text);
+      await refresh();
+    });
+  }
   function send(message: string, typed = false) {
     if (
       !cart ||
@@ -376,6 +417,24 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
     const yes = /^(?:yes|yes,? switch(?: it)?|switch(?: it)?)[.!]?$/i.test(
       message.trim(),
     );
+    const open = checkout.retry ? undefined : limits.restriction?.pending[0];
+    const reply =
+      typed && open
+        ? /^(yes|yeah|yep|yup|haan|han|ji haan|yes,? (?:please|i do))[.!]?$|^(?:no|nope|nah|nahi|no,? (?:thanks|i don['’]t))[.!]?$/i.exec(
+            message.trim(),
+          )
+        : null;
+    if (open && reply) {
+      if (dictated) {
+        setError(
+          "Voice drafts cannot answer an allergy question. Use the buttons or type your reply.",
+        );
+        return;
+      }
+      setText("");
+      settle(open, reply[1] ? "yes" : "no", message);
+      return;
+    }
     if (typed && dictated && (affirmative(message) || (change && yes))) {
       setError(
         "Voice drafts cannot approve checkout. Use the cart buttons or clear the draft and type your reply.",
@@ -626,13 +685,21 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
         <main data-view={view}>
           <div className="workspace">
             <Restrictions profile={profile} limits={limits} />
+            {limits.restriction && (
+              <RestrictionPrompt
+                key={cart.version}
+                restriction={limits.restriction}
+                busy={busy || checkout.retry}
+                settle={settle}
+              />
+            )}
             {pane === "Discover" ? (
               <Discover
                 key={JSON.stringify([profile.preferences, limits])}
                 profile={profile}
                 cart={cart}
                 busy={busy}
-                locked={checkout.retry}
+                locked={checkout.retry || !!limits.blocked}
                 onAdd={add}
                 onExpired={expired}
                 openCart={() => navigate("Cart")}
@@ -700,6 +767,11 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
                             current={i === latest}
                             list={list}
                             cart={cart}
+                            busy={
+                              busy ||
+                              checkout.retry ||
+                              (!!limits.blocked && !limits.restriction)
+                            }
                             locked={busy || checkout.retry || !!limits.blocked}
                             add={addPick}
                             change={setQuantity}
