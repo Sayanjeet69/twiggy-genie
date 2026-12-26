@@ -8,7 +8,13 @@ import { z } from "zod";
 import { parseCatalogue, readSource } from "../scripts/catalogue.js";
 import { intent } from "../scripts/dataset.js";
 import { report } from "../scripts/eval-report.js";
-import { converse, fresh, traps, type World } from "../scripts/eval-run.js";
+import {
+  converse,
+  fresh,
+  reviewed,
+  traps,
+  type World,
+} from "../scripts/eval-run.js";
 import { writeJson } from "../scripts/eval-save.js";
 import { isLocal } from "../scripts/local-database.js";
 import {
@@ -388,6 +394,26 @@ it("saves progress while another program briefly holds the file", async () => {
   } finally {
     rmSync(dir, { recursive: true });
   }
+});
+it("approves in one turn only the dish that was shown and is scored", () => {
+  const quote = { version: 1, reference: "quote_x" };
+  const picks = [{ id: good.id, quantity: 2 }] as never;
+  expect(reviewed({ quote, picks }, [line(good.id, 2)])).toBe(true);
+  // Nothing shown, another dish, another amount, extra dishes, or no review at all.
+  expect(reviewed({ quote }, [line(good.id, 2)])).toBe(false);
+  expect(reviewed({ quote, picks }, [line("D0000", 2)])).toBe(false);
+  expect(reviewed({ quote, picks }, [line(good.id, 1)])).toBe(false);
+  expect(reviewed({ quote, picks }, [line(good.id, 2), line("D0000", 1)])).toBe(
+    false,
+  );
+  expect(reviewed({ quote, picks }, [])).toBe(false);
+  expect(reviewed({ picks }, [line(good.id, 2)])).toBe(false);
+});
+it("scores an unapproved cart as an incomplete order", () => {
+  const t = ideal();
+  t.turns = [{ ...t.turns[0], cart: [line(good.id)] }];
+  t.chat = null;
+  expect(failed(t).checks).toContain("order_completed");
 });
 it("does not repeat an attempt that was already done", async () => {
   const attempt = { stage: "done" as const, transcript: ideal() };

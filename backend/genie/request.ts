@@ -55,7 +55,7 @@ const want =
 const doubtful =
   /\b(?:if|when|whenever|unless|said|says?|told|tells?|asked|wrote|think(?:ing)?|maybe|might|perhaps|sometimes|usually|always|never|imagine|suppose|pretend|later|tomorrow|used to|sure|wish|would)\b/;
 const refusal =
-  /\b(?:no|nah|nope)[,.! ]*$|\bno,? (?:thanks?|thank you|thx)\b|\bnot (?:right now|now|today|tonight|yet|hungry|interested|sure|really|anymore)\b|\bnothing (?:now|yet|today)\b/;
+  /\b(?:no|not|nah|nope|don't|dont|never)[,.! ]*$|\bhm+\b|\bno,? (?:thanks?|thank you|thx)\b|\bnot (?:right now|now|today|tonight|yet|hungry|interested|sure|really|anymore)\b|\bnothing (?:now|yet|today)\b/;
 const negative =
   /\b(?:no|not|without|avoid|except|minus|nothing|allergic|intolerant|sensitive|can't|cannot|don't|never)\b/;
 /** Real words, but nothing that a kitchen sells. */
@@ -63,7 +63,7 @@ const notFood =
   /^(?:refund|support|receipt|invoice|password|reservation|booking|human|agent|hello|test|help)s?$/;
 /** Sounds of dictated speech. "Like" counts only after "I want", never in "I like". */
 const hesitation =
-  /,\s*(?:u+m+|u+h+|erm|hm+|you know)\s*,|\b(?:u+m+|u+h+|erm|hm+)\b,?|(?<!\bdo )\byou know\b,?|\b(want|need|have|get) like\b/g;
+  /,\s*(?:u+m+|u+h+|erm|you know)\s*,|\b(?:u+m+|u+h+|erm)\b,?|(?<!\bdo )\byou know\b,?|\b(want|need|have|get) like\b/g;
 const pointed =
   /^(?:the )?(?:(?:first|second|third|cheapest|mildest|spiciest|fastest|quickest)(?: (?:1|dish|option))?|d\d{4}|(?:that|this)(?: (?:1|dish))?)$/;
 

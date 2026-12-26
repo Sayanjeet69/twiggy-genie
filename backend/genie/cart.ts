@@ -109,7 +109,7 @@ export async function cartEdit(
       picks?: PickCard[];
       change?: Change;
       missing?: Pick<PickCard, "price" | "spice_level">;
-      /** The search for something better found nothing. */
+      /** Nothing better was found, or a limit stood in the way. */
       unchanged?: boolean;
     }
   | undefined
@@ -263,10 +263,11 @@ export async function cartEdit(
   const total = pick
     ? (elsewhere ? 0 : current.subtotal) + quantity * pick.price
     : current.subtotal + (quantity - item!.quantity) * item!.unitPrice;
-  if (total > budget)
-    return (
-      "That exceeds the ₹" + budget + " limit you set. Try a smaller quantity."
-    );
+  if (total > budget) {
+    const text =
+      "That exceeds the ₹" + budget + " limit you set. Try a smaller quantity.";
+    return state.checkout ? { text, unchanged: true } : text;
+  }
   if (pick) {
     if (state.pickVersion !== priorVersion)
       return "That list is out of date. Say “show the list again” for a fresh one.";

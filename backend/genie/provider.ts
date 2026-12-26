@@ -27,7 +27,7 @@ const schema = z.object({
   like: z.enum(["", "first", "second", "third"]),
   change: z.enum(["", "cheaper", "milder", "spicier"]),
   other: z.boolean(),
-  // Settles an unclear request only. The user's own words decide a clear one.
+  // Only adds a line on how to order. The user's own words decide what is an order.
   order: z.boolean(),
 });
 type Full = z.infer<typeof schema>;

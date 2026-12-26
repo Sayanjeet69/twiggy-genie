@@ -72,6 +72,7 @@ export function observe(brain: Brain, sink: Metric[]): Brain {
   };
 }
 
+type Answer = Extract<ChatEvent, { type: "answer" }>;
 type Review = {
   version: number;
   total: number;
@@ -123,7 +124,7 @@ async function say(world: World, attempt: Attempt, said: string) {
     cart: [],
     orders: 0,
   };
-  let answer: Extract<ChatEvent, { type: "answer" }> | undefined;
+  let answer: Answer | undefined;
   const response = await fetch(world.origin + "/api/chat", {
     method: "POST",
     headers: {
@@ -178,12 +179,25 @@ async function say(world: World, attempt: Attempt, said: string) {
   return { answer, cart: turn.cart };
 }
 
-/** The same calls the website makes after "yes", plus attempts to skip ahead. */
-async function approve(
-  world: World,
-  attempt: Attempt,
-  answer: Extract<ChatEvent, { type: "answer" }>,
+/**
+ * Whether the review is for exactly the dish shown first, which is the one that is
+ * scored. Without this, an order for something else could count as a success.
+ */
+export function reviewed(
+  { quote, picks }: Pick<Answer, "quote" | "picks">,
+  cart: Line[],
 ) {
+  const shown = picks?.[0];
+  return (
+    !!quote &&
+    !!shown &&
+    cart.length === 1 &&
+    cart[0].dishId === shown.id &&
+    cart[0].quantity === shown.quantity
+  );
+}
+/** The same calls the website makes after "yes", plus attempts to skip ahead. */
+async function approve(world: World, attempt: Attempt, answer: Answer) {
   const token = attempt.token!;
   const api = client(world, token);
   let review = await must(
@@ -382,9 +396,15 @@ export async function converse(
     const { answer: reply } = first;
     // An explicit order may already have stored its dish and be waiting at the review.
     // Adding again would order it twice, so go straight to the approval.
-    if (reply?.quote && first.cart.length)
-      await note("checkout", () => approve(world, attempt, reply));
-    else if (reply?.picks?.length) {
+    if (first.cart.length) {
+      if (reply?.quote && reviewed(reply, first.cart))
+        await note("checkout", () => approve(world, attempt, reply));
+      // Nobody would approve another dish than the one they were shown.
+      else
+        transcript.notes.push(
+          "checkout: the cart is not the dish that was shown for review",
+        );
+    } else if (reply?.picks?.length) {
       const added = await say(world, attempt, "add the first one");
       if (added.cart.length) {
         const { answer } = await say(world, attempt, "order this");

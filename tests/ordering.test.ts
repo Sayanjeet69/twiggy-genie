@@ -270,6 +270,42 @@ describe("provider and transaction failures", () => {
       expect(env.commands.filter((c) => c === "update")).toHaveLength(1);
     },
   );
+  it.each(["order this", "Order it", "please order this"])(
+    "“%s” reviews the cart and never adds the only dish on screen again",
+    async (say) => {
+      const { token, user } = guest({ city: "Mumbai" });
+      await chat(token, "Order me a masala dosa");
+      // Genie asks about the same dish, so it is the only one on screen.
+      const { picks } = await chat(token, "Order me a masala dosa");
+      expect(picks).toHaveLength(1);
+      const stored = [...user.cart];
+      const reply = await chat(token, say);
+      expect([...user.cart]).toEqual(stored);
+      expect(reply.quote).toMatchObject({ version: user.version });
+    },
+  );
+  it("says why a cart that breaks a new allergy cannot be ordered", async () => {
+    const { token, user } = guest({ city: "Bengaluru" });
+    await chat(token, "Order me an egg fried rice");
+    const stored = [...user.cart];
+    expect(stored).toHaveLength(1);
+    await chat(token, "I am now allergic to egg");
+    const reply = await chat(token, "order this");
+    expect(reply.errors).toEqual([]);
+    expect(reply.text).toMatch(/cannot be ordered as it is/);
+    expect(reply.quote).toBeUndefined();
+    expect([...user.cart]).toEqual(stored);
+  });
+  it("shows the same review again when more portions break a limit", async () => {
+    const { token, user } = guest({ city: "Mumbai" });
+    await chat(token, "Order me a chicken biryani under ₹300");
+    const stored = [...user.cart];
+    const reply = await chat(token, "Yes, but make it two");
+    expect([...user.cart]).toEqual(stored);
+    expect(reply.text).toMatch(/exceeds the ₹300 limit/);
+    expect(reply.quote).toMatchObject({ version: user.version });
+    expect(reply.limits?.maxTotal).toBe(300);
+  });
   it("does not repeat an add whose answer was lost", async () => {
     env.faults.set("add", "after");
     const { token, user } = guest({ city: "Mumbai" });
@@ -592,6 +628,20 @@ describe("requests found by reading new conversations", () => {
     "I could eat a masala dosa",
     "Paneer biryani later maybe",
     "I want masala dosa, no",
+    "order masala dosa maybe",
+    "order masala dosa? no way",
+    "just asking, can you order masala dosa",
+    "would you order the masala dosa",
+    "get me information about masala dosa",
+    "I'll take a rain check on the masala dosa",
+    "masala dosa please don't",
+    "hmm masala dosa",
+    "masala dosa hmm",
+    "I'll have masala dosa tomorrow",
+    "I will have masala dosa later",
+    "I'll have eaten masala dosa by then",
+    "Order me a masala dosa next week",
+    "Kal masala dosa order kar do",
     "I want masala dosa, um, no",
     "masala dosa, no no",
     "I want a masala dosa no",

@@ -20,7 +20,7 @@ const verb = new RegExp(
       "(?:get|bring|grab|buy|fetch) (?:me|us)\\b",
       "(?:get|grab|buy|bring|fetch) (?=(?:an?|the|some|\\d+)\\b)",
       "(?:place|make|prepare|put in|start|create)(?: me| us)? (?:an?|my|the) order\\b",
-      "(?:i'll|i will|we'll|we will|let me|let us) (?:have|take|get|go with)\\b(?! (?:to|back|a (?:look|think|break|moment|minute|seat))\\b)",
+      "(?:i'll|i will|we'll|we will|let me|let us) (?:have|take|get|go with)\\b(?! (?:to|back|eaten|had|been|finished|tried|ordered|a (?:look|think|break|moment|minute|seat))\\b)",
       "(?:i'll|i will) order\\b",
     ].join("|") +
     ")",
@@ -31,7 +31,10 @@ const add =
 const hindi =
   /\b(?:order (?:kar(?:o|do|na hai|wa do|wao)?\b(?! (?:sakta|sakti|sakte|raha|rahi|rahe|ke|ne|di|diya|diye|li|liya|chuka|chuki|tha|thi)\b)(?: (?:do|dena|dijiye|lo|dein))?|laga do|de do)|(?:mangwa|manga|mangva)(?:o|do| do| dena| lo| dijiye)|(?:bhej|la) do)\b/;
 const hedged =
-  /\b(?:(?:i|we) (?:might|may|could)|maybe (?:i|we|later)|thinking (?:of|about)|before (?:i|we|you) order|if (?:i|we|you) (?:order|get|were)|should (?:i|we)|what if|never ?mind|on second thought|scratch that|forget it|changed my mind|(?:was|were) going to|(?:actually|oh),? no(?=,? (?:wait|thanks)|\s*(?:$|[.!]))|no,? wait|(?:can't|cannot|how to|what (?:i|we) can) order|just (?:looking|browsing)|only (?:looking|browsing))\b/;
+  /\b(?:(?:i|we) (?:might|may|could)|maybe (?:i|we|later)|thinking (?:of|about)|before (?:i|we|you) order|if (?:i|we|you) (?:order|get|were)|should (?:i|we)|what if|never ?mind|on second thought|scratch that|forget it|changed my mind|(?:was|were) going to|(?:actually|oh),? no(?=,? (?:wait|thanks)|\s*(?:$|[.!]))|no,? wait|(?:can't|cannot|how to|what (?:i|we) can) order|just (?:looking|browsing|asking|curious|kidding)|(?:maybe|perhaps)[.! ]*$|in theory|hypothetically|no way|rain check|would (?:you|u) order (?!me\b|us\b|it\b)|only (?:looking|browsing))\b/;
+/** A plan for another day. Orders are only for now, so it is not one. */
+const another =
+  /\b(?:tomorrow|later|kal|some ?day|another (?:day|time)|next (?:time|week|weekend|month)|(?:this|on|every) (?:weekend|monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b/;
 /** A last word that takes the request back: "a masala dosa, no". */
 const retracted =
   /[,;.!]\s*(?:u+[mh]+,? )?(?:(?:no|nah|nope|cancel|stop|leave|skip|forget|scrap)(?: (?:that|this|it))?[,. !]*)+$/;
@@ -42,7 +45,7 @@ const asking =
 const soft =
   /\b(?:(?<!\b(?:in|my|the|last|that|this) )(?<!\b(?:wants?|cancel) (?:to )?)order(?! history)|get(?! (?:rid|back))|bring|buy|grab|send|give|deliver|arrange|sort (?:me|us)|hook|fix)\b/;
 const browsing =
-  /\b(?:options?|ideas?|suggestions?|recommendations?|list|menu|details|choices|results|info)\b/;
+  /\b(?:options?|ideas?|suggestions?|recommendations?|list|menu|details|choices|results|info(?:rmation)?|pictures?|photos?|recipes?|reviews?|calories|prices?)\b/;
 
 export const clean = (message: string) =>
   numeric(message)
@@ -73,7 +76,12 @@ function requested(clause: string) {
 }
 export function orderIntent(message: string): Ordering {
   const text = clean(message);
-  if (text.search(declined) >= 0 || hedged.test(text) || retracted.test(text))
+  if (
+    text.search(declined) >= 0 ||
+    hedged.test(text) ||
+    another.test(text) ||
+    retracted.test(text)
+  )
     return "no";
   const parts = clauses(text);
   for (const [i, part] of parts.entries()) {

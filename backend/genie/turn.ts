@@ -361,7 +361,7 @@ export async function turn(
   const edited = async (
     result: Exclude<Awaited<ReturnType<typeof cartEdit>>, undefined>,
   ): Promise<Answer> => {
-    // Nothing better was found, so the same cart comes back for a decision.
+    // Nothing was changed, so the same cart comes back for a decision.
     if (typeof result === "object" && result.unchanged)
       return review(state, version, reply(result.text), call, true);
     const answer =
@@ -587,7 +587,9 @@ export async function turn(
   if (state.focus === "cart" && !unclear(state) && soonerPattern.test(command))
     return sooner(state, saved, version, call, reply);
   // A dish that is already on screen: "order the second one", "add the cheapest".
-  if (ordering === "yes" && !unclear(state) && !named.length) {
+  // With a cart, "order this" is always its review and never one more portion.
+  const reviewing = !!state.venue && /^order (?:this|it)$/.test(command);
+  if (ordering === "yes" && !unclear(state) && !named.length && !reviewing) {
     const hits = mentioned(state.picks, text);
     // "The cheapest one" chooses. "Something cheaper" asks to see more.
     const aspect =
@@ -862,9 +864,25 @@ export async function turn(
     ) ||
       plan.action === "preview_order")
   ) {
-    const quote = quoteSchema.parse(
-      await call("preview_order", { version, maxEta: state.filters.maxEta }),
-    );
+    let preview;
+    try {
+      preview = await call("preview_order", {
+        version,
+        maxEta: state.filters.maxEta,
+      });
+    } catch (error) {
+      if (
+        !(error instanceof Refused) ||
+        !/conflict|exceed/i.test(error.message)
+      )
+        throw error;
+      return reply(
+        "Your cart no longer fits your limits, so it cannot be ordered as it is. " +
+          error.message +
+          " It is unchanged. Remove the dish, or ask for another one.",
+      );
+    }
+    const quote = quoteSchema.parse(preview);
     if (explicitPreview) state.checkout = true;
     return {
       ...reply(
