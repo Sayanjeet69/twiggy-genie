@@ -106,6 +106,7 @@ export const command = z.discriminatedUnion("action", [
     dishId,
     quantity,
     version: mcpVersion,
+    switchRestaurant: z.literal(true).optional(),
   }),
   z.strictObject({
     action: z.literal("update"),

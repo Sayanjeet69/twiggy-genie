@@ -29,12 +29,25 @@ export type PickCard = {
   allergens: string[];
   explanation: string[];
 };
+/** A restaurant switch that is waiting for the user's own approval in the browser. */
+export type Change = {
+  dishId: string;
+  name: string;
+  quantity: number;
+  version: number;
+  from: string;
+  to: string;
+};
+/** Names the shown dishes and the cart version that they were checked against. */
+export type ListRef = { id: string; version: number };
 export type ChatEvent =
   | { type: "tool"; name: string; ok: boolean }
   | {
       type: "answer";
       text: string;
       picks?: PickCard[];
+      list?: ListRef;
+      change?: Change;
       limits: Limits;
       orderId?: string;
       quote?: { reference: string; version: number };

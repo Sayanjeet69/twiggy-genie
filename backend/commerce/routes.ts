@@ -30,7 +30,10 @@ export function limiter() {
 }
 export function commerceRoutes(
   service: Commerce,
-  chat?: RequestHandler,
+  chat?: {
+    handler: RequestHandler;
+    follow(token: string, list: string, from: unknown, result: object): void;
+  },
   origin?: string,
   catalogue?: Catalogue,
   shutdown?: AbortSignal,
@@ -158,7 +161,7 @@ export function commerceRoutes(
         throw new CommerceError(422, "Menu outside your delivery city.");
       res.json(result);
     });
-  if (chat) router.post("/chat", protect, json, chat);
+  if (chat) router.post("/chat", protect, json, chat.handler);
   router.post("/eval/token", protect, json, async (req, res) => {
     if (req.headers.authorization !== undefined)
       throw new CommerceError(403, "Anonymous creation only.");
@@ -204,6 +207,13 @@ export function commerceRoutes(
         ...req.params,
         action,
       });
+      const list = req.get("X-Twiggy-List");
+      if (
+        list &&
+        res.locals.browser &&
+        ["add", "update", "remove", "clear"].includes(action)
+      )
+        chat?.follow(token, list, data.version, result);
       if (action === "logout" && res.locals.browser)
         res.clearCookie(name, options);
       res.status(action === "addAddress" ? 201 : 200).json(result);

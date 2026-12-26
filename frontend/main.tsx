@@ -15,6 +15,8 @@ import {
   credentialLike,
   scriptNotice,
   unsupportedScript,
+  type Change,
+  type ListRef,
   type PickCard,
 } from "../shared/genie.js";
 import { Checkout, useCheckout, affirmative } from "./Checkout.js";
@@ -22,6 +24,7 @@ import { Account } from "./Account.js";
 import { Discover } from "./Discover.js";
 import { Receipt, Orders, terminal } from "./Orders.js";
 import { Restrictions } from "./Limits.js";
+import { Picks, SwitchPrompt } from "./Picks.js";
 import { useVoice, VoiceBar } from "./Voice.js";
 import { Bowl, Icon } from "./Art.js";
 
@@ -30,6 +33,7 @@ type Turn = {
   answer: string;
   tools: string[];
   picks?: PickCard[];
+  list?: string;
   question: string;
   spoken?: string;
   failed?: boolean;
@@ -68,6 +72,10 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
     setText(t);
     setDictated(true);
   });
+  const [list, setList] = useState<ListRef>();
+  const [asked, setAsked] = useState<Change>();
+  // The question is about this exact cart. After any change it no longer applies.
+  const change = asked?.version === cart?.version ? asked : undefined;
   const dialog = useRef<HTMLDialogElement>(null);
   const bottom = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -268,13 +276,89 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
       if (same()) dialog.current?.showModal();
     });
   }
+  /** Every cart edit on this page, so that the shown list can follow it. */
+  async function edit(path: string, body: object, method?: string) {
+    const from = cart!.version;
+    const next = await api<Cart>(
+      path,
+      { version: from, ...body },
+      method,
+      undefined,
+      list?.id,
+    );
+    // One unbroken step from the version the list was checked against. A list that
+    // was already stale, or a change made elsewhere, never becomes current here.
+    setList((l) =>
+      l?.version === from && next.version === from + 1
+        ? { ...l, version: next.version }
+        : l,
+    );
+    await refresh();
+    return next;
+  }
   function add(dishId: string) {
     if (!cart || checkout.retry) return;
     run(async () => {
       checkout.clear();
-      await api("cart/items", { version: cart.version, dishId, quantity: 1 });
-      await refresh();
+      await edit("cart/items", { dishId, quantity: 1 });
       setNotice("Added to cart.");
+    });
+  }
+  function setQuantity(dishId: string, quantity: number) {
+    if (!cart || checkout.retry) return;
+    run(async () => {
+      checkout.clear();
+      await edit(
+        "cart/items/" + dishId,
+        quantity ? { quantity } : {},
+        quantity ? "PUT" : "DELETE",
+      );
+    });
+  }
+  function addPick(p: PickCard) {
+    if (!cart || checkout.retry) return;
+    if (cart.restaurantId && cart.restaurantId !== p.restaurant.id) {
+      checkout.clear();
+      setAsked({
+        dishId: p.id,
+        name: p.name,
+        quantity: p.quantity,
+        version: cart.version,
+        from: restaurant || "another restaurant",
+        to: p.restaurant.name,
+      });
+      return;
+    }
+    run(async () => {
+      checkout.clear();
+      const next = await edit("cart/items", {
+        dishId: p.id,
+        quantity: p.quantity,
+      });
+      const price = next.items.find((i) => i.dishId === p.id)?.unitPrice;
+      if (price !== undefined && price !== p.price)
+        setNotice(p.name + " now costs ₹" + price + ".");
+    });
+  }
+  function decide(yes: boolean, said?: string) {
+    if (!change || (yes && running.current)) return;
+    const { dishId, name, quantity, to } = change;
+    setAsked(undefined);
+    const say = (answer: string) => {
+      if (said)
+        setHistory((h) => [
+          ...h.slice(-9),
+          { message: said, answer, tools: [], question: "" },
+        ]);
+      else setNotice(answer);
+    };
+    if (!yes) {
+      say("Your cart is exactly as it was.");
+      return;
+    }
+    run(async () => {
+      await edit("cart/items", { dishId, quantity, switchRestaurant: true });
+      say("New cart from " + to + ": " + quantity + " × " + name + ".");
     });
   }
   function send(message: string, typed = false) {
@@ -286,7 +370,10 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
       !message.trim()
     )
       return;
-    if (typed && dictated && affirmative(message)) {
+    const yes = /^(?:yes|yes,? switch(?: it)?|switch(?: it)?)[.!]?$/i.test(
+      message.trim(),
+    );
+    if (typed && dictated && (affirmative(message) || (change && yes))) {
       setError(
         "Voice drafts cannot approve checkout. Use the cart buttons or clear the draft and type your reply.",
       );
@@ -305,6 +392,20 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
       setError(scriptNotice);
       return;
     }
+    if (
+      change &&
+      typed &&
+      (yes ||
+        /^(?:no|nope|no,? thanks|(?:no,? )?keep (?:it|my cart|the cart))[.!]?$/i.test(
+          message.trim(),
+        ))
+    ) {
+      setText("");
+      setDictated(false);
+      decide(yes, message);
+      return;
+    }
+    setAsked(undefined);
     const item: Turn = { message, answer: "", tools: [], question: "" };
     const earlier = history.slice(-9);
     function render() {
@@ -370,6 +471,9 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
             if (event.type === "answer") {
               item.answer = event.text;
               item.picks = event.picks;
+              item.list = event.list?.id;
+              setList(event.list);
+              setAsked(event.change);
               // Speak only the server's verified answer, never streamed model prose.
               if (!event.quote)
                 item.spoken = [
@@ -438,6 +542,7 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
       ]
     : ideas;
   const ready = !!cart && !!profile;
+  const latest = history.findLastIndex((t) => t.picks?.length);
   const pane = view === "Cart" ? "Genie" : view;
   return (
     <>
@@ -582,36 +687,19 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
                         <p className={t.failed ? "closed" : ""}>
                           {t.answer || (busy ? "Checking…" : "")}
                         </p>
-                        {t.picks?.map((p) => (
-                          <div className="pick" key={p.id}>
-                            <div className="split">
-                              <strong>{p.name}</strong>
-                              <b>₹{p.total}</b>
-                            </div>
-                            <small>
-                              {p.restaurant.name} · {p.id} · ₹{p.price} each
-                            </small>
-                            <div className="split">
-                              <div>
-                                <p>{p.explanation.join(" · ")}</p>
-                                <small>
-                                  Allergens ·{" "}
-                                  {p.allergens.join(", ") || "None listed"}
-                                </small>
-                              </div>
-                              {i === history.length - 1 && (
-                                <button
-                                  disabled={busy}
-                                  onClick={() =>
-                                    send("Add " + p.quantity + " " + p.id)
-                                  }
-                                >
-                                  + Add {p.quantity}
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        ))}
+                        {!!t.picks?.length && (
+                          <Picks
+                            picks={t.picks}
+                            live={!!list && t.list === list.id}
+                            current={i === latest}
+                            list={list}
+                            cart={cart}
+                            locked={busy || checkout.retry || !!limits.blocked}
+                            add={addPick}
+                            change={setQuantity}
+                            ask={send}
+                          />
+                        )}
                         <p>{t.question}</p>
                         {voice.canSpeak && t.spoken && !busy && (
                           <button
@@ -624,6 +712,13 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
                         )}
                       </article>
                     ))}
+                    {change && (
+                      <SwitchPrompt
+                        change={change}
+                        busy={busy}
+                        decide={decide}
+                      />
+                    )}
                     <div ref={bottom} />
                   </div>
                 )}
@@ -718,6 +813,7 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
             receipt={pane === "Orders" ? null : receipt}
             browse={() => navigate("Discover")}
             refresh={refresh}
+            change={setQuantity}
             run={run}
             busy={busy}
             controller={checkout}

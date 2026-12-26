@@ -132,7 +132,7 @@ export function chat(
     let planner: Planner = "rules";
     let fallback: string | undefined;
     let client: Awaited<ReturnType<typeof connect>> | undefined;
-    let remaining = 3;
+    let remaining = 4;
     let failure = unavailable;
     const tools: string[] = [];
     const call: Call = async (name: string, args) => {
@@ -189,6 +189,7 @@ export function chat(
         question: pending,
         unresolved,
         limitQuestions,
+        venue: identity.venue,
       });
       const prompt = message.replace(/\b[a-f0-9-]{36}\b/gi, "[order ID]");
       // Without the names a search still works, only less precisely.
@@ -281,5 +282,25 @@ export function chat(
       res.end();
     }
   };
-  return { handler };
+  /**
+   * A cart button on the page that shows this list. The list moves on only from the
+   * exact version it was checked against, and only after the change was stored.
+   */
+  function follow(
+    token: string,
+    list: string,
+    from: unknown,
+    result: { version?: unknown },
+  ) {
+    const thread = threads.get(digest(token));
+    if (!thread || thread.busy) return;
+    const { memory } = thread;
+    if (
+      memory.list?.id === list &&
+      memory.pickVersion === from &&
+      result.version === memory.pickVersion! + 1
+    )
+      memory.pickVersion = result.version;
+  }
+  return { handler, follow };
 }

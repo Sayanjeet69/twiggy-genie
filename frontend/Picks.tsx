@@ -1,0 +1,128 @@
+import type { Change, ListRef, PickCard } from "../shared/genie.js";
+import type { Cart } from "./api.js";
+
+// Dish cards of one reply. Quantities always come from the live cart.
+export function Picks({
+  picks,
+  live,
+  current,
+  list,
+  cart,
+  locked,
+  add,
+  change,
+  ask,
+}: {
+  picks: PickCard[];
+  /** These cards belong to the list Genie is using now. */
+  live: boolean;
+  /** This is the latest reply with cards, so it carries the list buttons. */
+  current: boolean;
+  list?: ListRef;
+  cart: Cart;
+  locked: boolean;
+  add: (pick: PickCard) => void;
+  change: (dishId: string, quantity: number) => void;
+  ask: (message: string) => void;
+}) {
+  const fresh = live && list?.version === cart.version;
+  return (
+    <>
+      {picks.map((p) => {
+        const count = cart.items.find((i) => i.dishId === p.id)?.quantity;
+        return (
+          <div className="pick" key={p.id}>
+            <div className="split">
+              <strong>{p.name}</strong>
+              <b>₹{p.total}</b>
+            </div>
+            <small>
+              {p.restaurant.name} · {p.id} · ₹{p.price} each
+            </small>
+            <div className="split">
+              <div>
+                <p>{p.explanation.join(" · ")}</p>
+                <small>
+                  Allergens · {p.allergens.join(", ") || "None listed"}
+                </small>
+              </div>
+              {live &&
+                (count ? (
+                  <div className="step">
+                    <button
+                      disabled={locked || !fresh}
+                      aria-label={
+                        (count === 1 ? "Remove " : "Decrease ") + p.name
+                      }
+                      onClick={() => change(p.id, count - 1)}
+                    >
+                      −
+                    </button>
+                    <span role="status">{count}</span>
+                    <button
+                      disabled={locked || !fresh || count >= 100}
+                      aria-label={"Increase " + p.name}
+                      onClick={() => change(p.id, count + 1)}
+                    >
+                      +
+                    </button>
+                  </div>
+                ) : (
+                  <button disabled={locked || !fresh} onClick={() => add(p)}>
+                    + Add {p.quantity}
+                  </button>
+                ))}
+            </div>
+          </div>
+        );
+      })}
+      {current && live && fresh && (
+        <button
+          className="pill"
+          disabled={locked}
+          onClick={() => ask("show more")}
+        >
+          Show more
+        </button>
+      )}
+      {current && !fresh && (
+        <p className="hint">
+          This list is out of date because your cart or preferences changed.{" "}
+          <button
+            className="link"
+            disabled={locked}
+            onClick={() => ask("show the list again")}
+          >
+            Show the list again
+          </button>
+        </p>
+      )}
+    </>
+  );
+}
+export function SwitchPrompt({
+  change,
+  busy,
+  decide,
+}: {
+  change: Change;
+  busy: boolean;
+  decide: (yes: boolean) => void;
+}) {
+  return (
+    <div className="hint" role="group" aria-label="Switch restaurant">
+      <p>
+        Your cart is from {change.from}. Adding {change.quantity} ×{" "}
+        {change.name} from {change.to} replaces everything in it.
+      </p>
+      <div className="ideas">
+        <button disabled={busy} onClick={() => decide(true)}>
+          Yes, switch to {change.to}
+        </button>
+        <button disabled={busy} onClick={() => decide(false)}>
+          Keep my cart
+        </button>
+      </div>
+    </div>
+  );
+}

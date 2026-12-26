@@ -3,6 +3,7 @@ import { held, type Safety } from "../commerce/safety.js";
 import { z } from "zod";
 import type { ChatEvent, PickCard } from "../../shared/genie.js";
 import type { Preferences } from "../commerce/input.js";
+import { listCommand, matching, present, type Listing } from "./list.js";
 import { isSmallTalk } from "./phrases.js";
 import {
   injection,
@@ -24,7 +25,15 @@ export type Memory = {
   menu?: string;
   /** Dishes named in the latest message, in catalogue spelling. */
   named?: string[];
+  /** The cart version that the current picks were checked against. */
   pickVersion?: number;
+  list?: Listing;
+  /** Extra limits of the current list, such as "something cheaper". */
+  narrow?: Partial<Filters>;
+  /** Restaurant of the live cart. */
+  venue?: { id: string; name: string; city: string };
+  /** What "it" means: the shown dishes, or the cart that was just edited. */
+  focus?: "list" | "cart";
   question?: DietQuestion;
   unresolved?: string[];
   limitQuestions?: LimitQuestion[];
@@ -200,9 +209,16 @@ function assess(
     unresolved,
     limitQuestions,
     picks: [],
+    narrow: undefined,
   });
   return { problem, conflict };
 }
+const blank: Plan = {
+  action: "search_dishes",
+  dish: "",
+  cuisine: "",
+  restaurant: "",
+};
 export type Call = (
   name: Plan["action"] | "get_menu",
   args: Record<string, unknown>,
@@ -229,6 +245,9 @@ export async function turn(
     return {
       type: "answer",
       text,
+      ...(state.picks.length && state.list
+        ? { list: { id: state.list.id, version: state.pickVersion! } }
+        : {}),
       limits: {
         city,
         diet,
@@ -240,6 +259,19 @@ export async function turn(
       },
     };
   }
+  const edited = (
+    result: Exclude<Awaited<ReturnType<typeof cartEdit>>, undefined>,
+  ) =>
+    typeof result === "string"
+      ? reply(result)
+      : { ...reply(result.text), ...result };
+  // The list and its cards depend on saved preferences too, which may have changed.
+  let outdated = "";
+  if (state.list && !held(state)) {
+    const now = refine(state.filters, "", blank, saved);
+    outdated = now.problem;
+    if (!outdated) state.filters = now.filters;
+  }
   if (injection.test(text))
     return reply(
       "I can help with food and orders, but cannot override restrictions or share credentials.",
@@ -249,15 +281,11 @@ export async function turn(
       "No problem, nothing has changed. Tell me a dish, cuisine or budget when you’re ready.",
     );
   const command =
-    text === "make it less spicy" && !state.picks.length && version > 0
+    text === "make it less spicy" &&
+    (!state.picks.length || state.focus === "cart") &&
+    version > 0
       ? "swap it for something less spicy"
       : text.replace(/^please /, "").replace(/^yes,? but /, "");
-  const blank: Plan = {
-    action: "search_dishes",
-    dish: "",
-    cuisine: "",
-    restaurant: "",
-  };
   const mixed = mixedEdit(message);
   if (mixed && !held(state) && priorVersion > 0) {
     const next = refine(state.filters, mixed.restriction, blank, saved);
@@ -279,10 +307,32 @@ export async function turn(
       call,
       priorVersion,
     );
-    if (result) return reply(result);
+    if (result) return edited(result);
   }
   const swap = swapRequest(command);
   if (!held(state)) {
+    const wanted = listCommand(command);
+    if (wanted && state.list) {
+      if (outdated) return reply(outdated);
+      const { picks } = await matching(state, call, wanted === "more");
+      if (!picks.length)
+        return reply(
+          wanted === "more"
+            ? "There are no more dishes that fit the same filters. Would you like to change one?"
+            : "Nothing fits those filters right now. Would you like to change one?",
+        );
+      present(state, picks, version);
+      return {
+        ...reply(
+          (wanted === "more"
+            ? "Here are more choices: "
+            : "Here is the list: ") +
+            active({ ...state.filters, ...state.narrow }, saved) +
+            ".",
+        ),
+        picks,
+      };
+    }
     if (
       /^(swap|replace)\b/.test(command) &&
       !swap &&
@@ -297,7 +347,7 @@ export async function turn(
         !(/^make it \d+$/.test(command) && !version))
     ) {
       const result = await cartEdit(state, command, version, saved, call);
-      if (result) return reply(result);
+      if (result) return edited(result);
     }
     if (
       /^(?:what about |show me |make it )?(?:something )?(?:cheaper|less spicy|another (?:option|1)|keep everything else the same)\??$/.test(
@@ -308,7 +358,7 @@ export async function turn(
       const first = previous[0];
       if (!first || state.pickVersion !== version)
         return reply("Which dish should I compare? Search for it first.");
-      const next = { ...state.filters };
+      const next = { ...state.filters, ...state.narrow };
       if (command.includes("cheaper")) next.maxPrice = first.price - 1;
       if (command.includes("less spicy")) {
         if (
@@ -318,33 +368,19 @@ export async function turn(
           return reply("No milder option fits the current spice limit.");
         next.maxSpice = first.spice_level - 1;
       }
-      const { city, ...rest } = next;
-      delete rest.restaurant;
-      delete rest.cuisine;
-      const data = results.parse(
-        state.menu
-          ? await call("get_menu", {
-              ...rest,
-              restaurantId: state.menu,
-              limit: 8,
-            })
-          : await call("search_dishes", { ...next, limit: 8 }),
-      );
-      const picks = data.items
-        .filter(
-          (p) =>
-            p.restaurant.available &&
-            p.restaurant.city === city &&
-            (!command.includes("another") ||
-              !previous.some((x) => x.id === p.id)),
-        )
-        .slice(0, 3);
+      const { maxPrice, maxSpice } = next;
+      const trial = {
+        ...state,
+        narrow: { ...state.narrow, maxPrice, maxSpice },
+      };
+      const { picks, notice } = await matching(trial, call);
       if (!picks.length)
         return reply(
           "No other matching choice found. Try another dish with the same restrictions.",
         );
-      state.picks = picks;
-      return { ...reply(data.allergyNotice), picks };
+      state.narrow = trial.narrow;
+      present(state, picks, version);
+      return { ...reply(notice), picks };
     }
   }
   const request = restrictionRequest(state, text, message, saved);
@@ -352,10 +388,8 @@ export async function turn(
     // Capture safety state even if planning subsequently times out. No model
     // or tool is needed to report an unresolved catalogue restriction.
     const { problem, conflict } = assess(state, request, blank, saved);
-    // Alternatives shown below belong to the cart version of this turn.
-    state.pickVersion = version;
     if (conflict)
-      return alternatives(state, problem, saved, call, reply, 3, true);
+      return alternatives(state, problem, saved, version, call, reply, 3, true);
     if (problem) return reply(problem);
     const plan = typeof proposal === "function" ? await proposal() : proposal;
     return discover(
@@ -363,6 +397,7 @@ export async function turn(
       request,
       { ...plan, action: "search_dishes" },
       saved,
+      version,
       call,
       reply,
     );
@@ -506,8 +541,7 @@ export async function turn(
       ),
       picks: state.picks,
     };
-  state.pickVersion = version;
-  return discover(state, message, plan, saved, call, reply);
+  return discover(state, message, plan, saved, version, call, reply);
 }
 
 async function discover(
@@ -515,6 +549,7 @@ async function discover(
   message: string,
   plan: Plan,
   saved: Preferences,
+  version: number,
   call: Call,
   reply: (text: string) => Answer,
 ): Promise<Answer> {
@@ -522,7 +557,7 @@ async function discover(
   const { problem, conflict } = assess(state, message, plan, saved);
   const { filters } = state;
   if (conflict)
-    return alternatives(state, problem, saved, call, reply, 3, true);
+    return alternatives(state, problem, saved, version, call, reply, 3, true);
   if (problem) return reply(problem);
   if (
     plan.action === "clarify" &&
@@ -532,7 +567,7 @@ async function discover(
     !state.history.length
   )
     return reply("What dish, cuisine or flavour would you like?");
-  const { city, restaurant, cuisine, ...rest } = filters;
+  const { city, restaurant, cuisine } = filters;
   const menu = text.match(/\br\d{3}\b/)?.[0].toUpperCase() ?? state.menu;
   let restaurantId = menu;
   if (!menu && (restaurant || plan.action === "search_restaurants")) {
@@ -550,6 +585,7 @@ async function discover(
         state,
         "No open restaurant matches that name or cuisine.",
         saved,
+        version,
         call,
         reply,
         2,
@@ -564,15 +600,8 @@ async function discover(
     restaurantId = list.items[0].id;
   }
   state.menu = restaurantId;
-  const data = results.parse(
-    restaurantId
-      ? await call("get_menu", { ...rest, restaurantId, limit: 3 })
-      : await call("search_dishes", { ...filters, limit: 3 }),
-  );
-  state.picks = data.items.filter(
-    (p) => p.restaurant.available && p.restaurant.city === city,
-  );
-  if (!state.picks.length)
+  const { picks, notice } = await matching(state, call);
+  if (!picks.length)
     return alternatives(
       state,
       "No open restaurant " +
@@ -587,13 +616,15 @@ async function discover(
         (filters.maxTotal ? " within ₹" + filters.maxTotal : "") +
         ".",
       saved,
+      version,
       call,
       reply,
       restaurantId && !menu ? 1 : 2,
     );
+  present(state, picks, version);
   return {
-    ...reply(active(filters, saved) + ". " + data.allergyNotice),
-    picks: state.picks,
+    ...reply(active(filters, saved) + ". " + notice),
+    picks,
   };
 }
 function active(filters: Filters, saved: Preferences) {
@@ -625,6 +656,7 @@ async function alternatives(
   state: Memory,
   reason: string,
   saved: Preferences,
+  version: number,
   call: Call,
   reply: (text: string) => Answer,
   budget: number,
@@ -663,7 +695,7 @@ async function alternatives(
     // Follow-ups such as "something cheaper" now compare with these choices.
     state.filters = filters;
     delete state.menu;
-    state.picks = picks;
+    present(state, picks, version);
     return {
       ...reply(
         reason +

@@ -54,7 +54,7 @@ Use the latest version from the server for every write, including DELETE bodies.
 | DELETE /cart/items/D0001 | `{"version":3}`                               | Remove one dish                  |
 | DELETE /cart             | `{"version":4}`                               | Clear cart                       |
 
-Each mutation returns the new cart. Quantities are 1–100 per dish. A cart is limited to one restaurant. Empty carts have zero subtotal and cannot be checked out. Amounts are integer INR. No fees, taxes or payments are simulated. The cart view alone is not permission to place an order.
+Each mutation returns the new cart. Quantities are 1–100 per dish. A cart is limited to one restaurant. Adding a dish from another restaurant fails with 409 unless the body carries `"switchRestaurant":true`, which replaces the cart in one transaction. Only the signed-in browser may send it, after the user says yes; MCP credentials get 403. Empty carts have zero subtotal and cannot be checked out. Amounts are integer INR. No fees, taxes or payments are simulated. The cart view alone is not permission to place an order.
 
 ## Checkout
 

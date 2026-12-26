@@ -84,7 +84,7 @@ export function createApp(
   if (shop)
     app.use(
       "/api",
-      commerceRoutes(shop, genie?.handler, publicOrigin, service, shutdown),
+      commerceRoutes(shop, genie, publicOrigin, service, shutdown),
     );
   if (shop && service)
     app.all("/mcp", mcpEndpoint(shop, service, publicOrigin));

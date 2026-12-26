@@ -173,6 +173,7 @@ export function Checkout({
   browse,
   run,
   refresh,
+  change,
   controller,
   busy,
 }: {
@@ -182,6 +183,7 @@ export function Checkout({
   browse: () => void;
   run: (job: () => Promise<void>) => void;
   refresh: () => Promise<void>;
+  change: (dishId: string, quantity: number) => void;
   controller: ReturnType<typeof useCheckout>;
   busy: boolean;
 }) {
@@ -194,16 +196,6 @@ export function Checkout({
   useEffect(() => {
     if (panel.current) panel.current.scrollTop = 0;
   }, [step, cart.version, retry]);
-  function change(id: string, quantity: number) {
-    run(async () => {
-      await api(
-        "cart/items/" + id,
-        { version, ...(quantity ? { quantity } : {}) },
-        quantity ? "PUT" : "DELETE",
-      );
-      await refresh();
-    });
-  }
   return (
     <aside ref={panel} tabIndex={-1} id="cart" aria-label="Shopping cart">
       <div className="split">

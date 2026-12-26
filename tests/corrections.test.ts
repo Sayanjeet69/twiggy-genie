@@ -211,7 +211,9 @@ describe("safe alternatives after a refusal", () => {
     const { token, user } = guest(profile(affected[0].profile));
     await chat(token, affected[0].text);
     change(user);
-    expect((await chat(token, "add the first one")).text).toMatch(/stale/);
+    expect((await chat(token, "add the first one")).text).toMatch(
+      /out of date/,
+    );
     expect(user.cart.size).toBe(0);
   });
   it("cannot be added after a new restriction in chat", async () => {

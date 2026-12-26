@@ -470,7 +470,17 @@ export function commerce(run: Run, now = () => new Date(), speed = 15) {
         version = await bump(tx, owner);
       }
       // The turn replays the message once against the prior state, with the new cart version.
-      return { safety, preferences, version, priorVersion: owner.version };
+      const [line] = await linesFor(tx, owner.userId);
+      const venue = line?.restaurantId
+        ? { id: line.restaurantId, name: line.restaurantName, city: line.city }
+        : undefined;
+      return {
+        safety,
+        preferences,
+        version,
+        priorVersion: owner.version,
+        venue,
+      };
     });
   }
   async function execute(
@@ -707,6 +717,17 @@ export function commerce(run: Run, now = () => new Date(), speed = 15) {
           preferences.budget,
           now(),
         );
+      }
+      // One transaction: if the new dish is refused below, the old cart stays.
+      if (c.action === "add" && c.switchRestaurant) {
+        if (mcp) throw new CommerceError(403, "Trusted session required.");
+        const [old] = await linesFor(tx, userId);
+        const next = await tx.dish.findUnique({
+          where: { id: c.dishId },
+          select: { restaurant_id: true },
+        });
+        if (next && old && old.restaurantId !== next.restaurant_id)
+          await tx.cartItem.deleteMany({ where: { userId } });
       }
       if (c.action === "clear")
         await tx.cartItem.deleteMany({ where: { userId } });

@@ -1,10 +1,13 @@
 import { z } from "zod";
+import { matching, present } from "./list.js";
 import type { Memory, Call } from "./turn.js";
+import type { Change, PickCard } from "../../shared/genie.js";
 import type { Preferences } from "../commerce/input.js";
 const venue = z.object({
   id: z.string(),
   name: z.string(),
   city: z.string(),
+  cuisine: z.string().optional(),
   available: z.boolean(),
 });
 export const venues = z.object({ items: z.array(venue), total: z.number() });
@@ -23,6 +26,7 @@ export const results = z.object({
     }),
   ),
   allergyNotice: z.string(),
+  total: z.number().default(0),
 });
 export const cart = z.object({
   version: z.number(),
@@ -81,7 +85,9 @@ export async function cartEdit(
   saved: Preferences,
   call: Call,
   priorVersion = version,
-) {
+): Promise<
+  string | { text: string; picks?: PickCard[]; change?: Change } | undefined
+> {
   const swap = swapRequest(text);
   const set = text.match(/^(?:actually,? )?make (?:it|that|this) (\d+)$/);
   const more = text.match(/^add (\d+) more$/);
@@ -117,7 +123,11 @@ export async function cartEdit(
   const budget = state.filters.maxTotal ?? Infinity;
   const result = (value: unknown) => {
     const view = cart.parse(value);
-    state.picks = [];
+    // Only this verified step moves the list. One that was already stale stays stale.
+    if (state.pickVersion === version && view.version === version + 1)
+      state.pickVersion = view.version;
+    state.focus = "cart";
+    if (!view.items.length) state.venue = undefined;
     return (
       "Cart updated. " +
       view.items.map((i) => i.name + " × " + i.quantity).join(", ") +
@@ -197,8 +207,12 @@ export async function cartEdit(
     return "That quantity is outside the cart limits. How many portions should remain?";
   if (!quantity)
     return result(await call("remove_from_cart", { version, dishId }));
+  const elsewhere =
+    !!pick &&
+    !!current.restaurantId &&
+    current.restaurantId !== pick.restaurant.id;
   const total = pick
-    ? current.subtotal + quantity * pick.price
+    ? (elsewhere ? 0 : current.subtotal) + quantity * pick.price
     : current.subtotal + (quantity - item!.quantity) * item!.unitPrice;
   if (total > budget)
     return (
@@ -206,9 +220,7 @@ export async function cartEdit(
     );
   if (pick) {
     if (state.pickVersion !== priorVersion)
-      return "Your recommendations are stale. Search again before adding.";
-    if (current.restaurantId && current.restaurantId !== pick.restaurant.id)
-      return "Your cart is from another restaurant. Keep it or clear it first?";
+      return "That list is out of date. Say “show the list again” for a fresh one.";
     const menu = results.parse(
       await call("get_menu", {
         restaurantId: pick.restaurant.id,
@@ -228,12 +240,38 @@ export async function cartEdit(
       )
     )
       return "That choice changed or is unavailable. Search again.";
+    if (elsewhere) {
+      // Only the browser can approve this, in one step. Chat never clears a cart.
+      const from = state.venue?.name ?? "another restaurant";
+      const to = pick.restaurant.name;
+      return {
+        text: `Your cart is from ${from}, and ${pick.name} is from ${to}. Switching replaces everything in your cart. Would you like to switch?`,
+        change: { dishId, name: pick.name, quantity, version, from, to },
+      };
+    }
   }
-  return result(
+  const done = result(
     await call(adding ? "add_to_cart" : "update_cart", {
       dishId,
       version,
       quantity,
     }),
   );
+  if (!pick) return done;
+  const { id, name, city } = pick.restaurant;
+  state.venue = { id, name, city };
+  // After the first dish, choices from the same restaurant are the useful ones.
+  if (current.items.length || state.pickVersion !== version + 1) return done;
+  const near = await matching(
+    { ...state, list: undefined, menu: id },
+    call,
+  ).catch(() => undefined);
+  const first = (near?.picks ?? []).filter((p) => p.restaurant.id === id);
+  present(
+    state,
+    [...first, ...state.picks.filter((p) => !first.some((x) => x.id === p.id))],
+    version + 1,
+  );
+  state.focus = "cart";
+  return { text: done, picks: state.picks };
 }

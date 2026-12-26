@@ -563,7 +563,7 @@ describe("trusted input and contextual edits", () => {
     call.mockClear().mockResolvedValueOnce({ ...current, version: 5 });
     expect(
       (await turn(choose(), "Add the first one", plan, saved, 5, call)).text,
-    ).toContain("stale");
+    ).toContain("out of date");
     expect(call).toHaveBeenCalledTimes(1);
   });
   it("asks before editing an ambiguous cart and removes only the named line", async () => {

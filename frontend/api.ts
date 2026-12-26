@@ -92,6 +92,7 @@ async function send(
   body?: object,
   method = body ? "POST" : "GET",
   signal?: AbortSignal,
+  list?: string,
 ) {
   const res = await fetch("/api/" + path, {
     method,
@@ -102,6 +103,7 @@ async function send(
       ...(body && { "Content-Type": "application/json" }),
       "X-Twiggy": "browser",
       ...(context && { "X-Twiggy-Context": context }),
+      ...(list && { "X-Twiggy-List": list }),
     },
     body: JSON.stringify(body),
   });
@@ -129,8 +131,9 @@ export async function api<T>(
   body?: object,
   method?: string,
   signal?: AbortSignal,
+  list?: string,
 ): Promise<T> {
-  return (await send(path, body, method, signal)).json();
+  return (await send(path, body, method, signal, list)).json();
 }
 export async function start() {
   context = undefined;

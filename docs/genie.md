@@ -33,7 +33,7 @@ The optional follow-up model call for recommendations receives only tool names, 
 
 Use “Veg dosa for two in Bengaluru under ₹300 each”, “₹500 total”, “no dairy or peanuts”, “other options”, “why”, “add the first one”, “set D2118 to 3” or “remove D2118” with an actual displayed ID. Choose a restaurant by replying with its R-number. An ETA needs a city. Without saved coordinates it is approximate and assumes the city centre. All estimates are simulated. A budget without “each” applies to the total. A stated budget is a hard limit. The saved profile budget is a default: dishes over it rank last with a label, and ordering them needs one extra approval. Saved diet and allergens always apply. Safety constraints persist separately from profile preferences. Search terms and result cards are temporary.
 
-The API permits 12 turns per session per minute, one active turn per session and eight process-wide. One turn permits two model calls (150 and 40 output tokens, zero retries), up to three tool calls and a 45-second abort signal. MCP HTTP requests have a 12-second timeout. Session-digest keyed memory holds two 180-character messages, filters, up to three picks and the last tracked order. At most 500 threads are retained. Idle entries expire after 30 minutes on subsequent requests. A cold start loses conversation context and displayed choices. User restrictions and pending clarifications reload from PostgreSQL before planning, even after session rotation. React retains ten turns in memory. Reloading restores the cookie session and cart while clearing visible chat turns.
+The API permits 12 turns per session per minute, one active turn per session and eight process-wide. One turn permits two model calls (150 and 40 output tokens, zero retries), up to four tool calls and a 45-second abort signal. MCP HTTP requests have a 12-second timeout. Session-digest keyed memory holds two 180-character messages, filters, the current picks, the IDs already shown and the last tracked order. At most 500 threads are retained. Idle entries expire after 30 minutes on subsequent requests. A cold start loses conversation context and displayed choices. User restrictions and pending clarifications reload from PostgreSQL before planning, even after session rotation. React retains ten turns in memory. Reloading restores the cookie session and cart while clearing visible chat turns.
 
 ## When the model fails
 
@@ -47,7 +47,7 @@ If no dish fits, or the requested dish contains an excluded allergen, the reply 
 
 ## Context and edits
 
-Ask for a missing city, conflicting diet, unverified allergen or ambiguous item. Otherwise use an explicit item ID, ordinal or unique name. Additions check the current cart version and re-read the menu for the displayed dish, restaurant and price. “Make it two” sets a line quantity, “add two more” increments, “remove one” decrements and “remove it” deletes the line. An empty cart can still refine discovery by quantity. “Another option” excludes the previous cards. “Something cheaper” compares with the leading pick. Try “restaurants rated at least 4.2, dish rating 4.5”.
+Ask for a missing city, conflicting diet, unverified allergen or ambiguous item. Otherwise use an explicit item ID, ordinal or unique name. Additions check the current cart version and re-read the menu for the displayed dish, restaurant and price. “Make it two” sets a line quantity, “add two more” increments, “remove one” decrements and “remove it” deletes the line. An empty cart can still refine discovery by quantity. “Another option” and “show more” continue the same list. “Something cheaper” compares with the leading pick. Try “restaurants rated at least 4.2, dish rating 4.5”.
 
 “Swap the paneer for something less spicy” reads the cart, searches up to 20 eligible same-venue menu items within any stated limit, preferring one that keeps the cart inside the saved budget, and submits one atomic update. A cheaper swap works similarly. No suitable result leaves the cart intact. A failed or interrupted write requires a fresh cart check. Suspicious role and override instructions are refused. The planner has no authority to execute arbitrary tools.
 
@@ -62,6 +62,16 @@ A fixed list of everyday phrases (`backend/genie/phrases.ts`), such as “no tha
 Genie checks explicit restrictions before planning. It keeps recognized labels and pauses recommendations, cart additions, quantity edits and checkout if any exclusion remains unverified. MCP discovery uses the owner's current constraints. REST and MCP commerce commands recheck the database under the same owner lock as placement. You can still remove items. No chat rule can establish ingredient or cross-contact safety. If an allergy is genuine, check directly with the restaurant.
 
 For a mistaken entry only, use a standalone correction such as `Correction: I am not allergic to sesame`. This retracts that exact unverified term only. Saved allergies, known labels and other pending exclusions remain. General permission and model suggestions cannot clear the block. The parser handles a bounded English vocabulary. Unusual descriptions may require restating the request. A list exceeding 64 unknown terms stays blocked for that identity.
+
+## The dish list
+
+A list has an ID and the cart version it was checked against. It stays usable while the cart changes in the same conversation or with the buttons on the same page. Card buttons call the versioned REST cart and send the list ID in `X-Twiggy-List`. The server moves the list to the next version only if the change was stored, started from the list's own version and named that list. Any other change, such as another tab, an MCP client, or a new diet, allergy or city, leaves it stale. A stale list cannot be added from and is never revived by a later edit. The header authorizes nothing.
+
+- “Show the list again” and “I want to add something more” search again with the same filters.
+- “Show more” reads the next page and leaves out every dish ID already shown under the same filters. It says so when nothing is left.
+- Once the cart has a dish, matching dishes from that restaurant come first.
+
+These commands use no model. Changing restaurants needs the user's own “yes” or button press in the browser. The browser then sends `switchRestaurant: true` with the cart version it asked about. The old cart is replaced and the new dish is checked in one transaction, so a refused dish leaves the old cart. MCP tools and chat cannot do this.
 
 ## Checkout boundary
 
