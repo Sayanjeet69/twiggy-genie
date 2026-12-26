@@ -25,7 +25,7 @@ import { Discover } from "./Discover.js";
 import { Receipt, Orders, terminal } from "./Orders.js";
 import { Restrictions } from "./Limits.js";
 import { Picks, SwitchPrompt } from "./Picks.js";
-import { useVoice, VoiceBar } from "./Voice.js";
+import { longest, useVoice, VoiceBar } from "./Voice.js";
 import { Bowl, Icon } from "./Art.js";
 
 type Turn = {
@@ -70,7 +70,7 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
   const [dictated, setDictated] = useState(false);
   const voice = useVoice((t) => {
     setText(t);
-    setDictated(true);
+    setDictated(!!t);
   });
   const [list, setList] = useState<ListRef>();
   const [asked, setAsked] = useState<Change>();
@@ -90,7 +90,8 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
   function run(work: () => Promise<void>) {
     if (running.current || !same()) return;
     running.current = true;
-    voice.interrupt();
+    // A cart button must not end a recording. Only playback stops here.
+    voice.silence();
     // Discard any draft consent before a new review or stage can appear.
     if (affirmative(text)) {
       setText("");
@@ -268,6 +269,7 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
     }
   }
   function account() {
+    voice.interrupt();
     run(async () => {
       const next = await api<Profile>("auth/me");
       if (next.version !== cart?.version && !checkout.retry)
@@ -367,7 +369,8 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
       busy ||
       running.current ||
       generation !== revision ||
-      !message.trim()
+      !message.trim() ||
+      (typed && message.length > longest)
     )
       return;
     const yes = /^(?:yes|yes,? switch(?: it)?|switch(?: it)?)[.!]?$/i.test(
@@ -412,8 +415,11 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
       setHistory([...earlier, { ...item }]);
     }
     render();
-    setText("");
-    setDictated(false);
+    // A list button is not the draft, so the draft stays.
+    if (typed) {
+      setText("");
+      setDictated(false);
+    }
     if (typed && affirmative(message)) {
       run(async () => {
         try {
@@ -747,7 +753,7 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
                   </button>
                 )}
                 <div className="dock">
-                  <VoiceBar voice={voice} busy={busy} hasDraft={!!text} />
+                  <VoiceBar voice={voice} busy={busy} text={text} />
                   {dictated && (
                     <small role="status">
                       Voice draft · Edit before sending. Use checkout buttons
@@ -777,7 +783,7 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
                         if (!e.currentTarget.value) setDictated(false);
                       }}
                       placeholder="Ask Genie or update your cart…"
-                      maxLength={600}
+                      maxLength={longest}
                       aria-label="Message Genie"
                       autoComplete="off"
                     />
@@ -792,7 +798,12 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
                     ) : (
                       <button
                         key="send"
-                        disabled={busy || voice.recording || !text.trim()}
+                        disabled={
+                          busy ||
+                          voice.recording ||
+                          !text.trim() ||
+                          text.length > longest
+                        }
                         aria-label="Send message"
                       >
                         <Icon name="send" />

@@ -86,7 +86,11 @@ afterEach(async () => {
 });
 type Heard = {
   lang: string;
+  continuous: boolean;
+  stopped: number;
+  aborted: number;
   onresult: (e: unknown) => void;
+  onerror: (e: { error: string }) => void;
   onend: () => void;
 };
 export async function open(w = world(), ready = "Review checkout") {
@@ -96,14 +100,22 @@ export async function open(w = world(), ready = "Review checkout") {
   const mics: Heard[] = [];
   class Recognition {
     lang = "";
+    continuous = false;
+    stopped = 0;
+    aborted = 0;
     onresult() {}
+    onerror() {}
     onend() {}
     constructor() {
       mics.push(this);
     }
     start() {}
-    stop() {}
-    abort() {}
+    stop() {
+      this.stopped++;
+    }
+    abort() {
+      this.aborted++;
+    }
   }
   Object.assign(window, {
     SpeechRecognition: Recognition,
@@ -153,18 +165,23 @@ export async function open(w = world(), ready = "Review checkout") {
     const target = button(name)!;
     for (let i = 0; i < times; i++) target.click();
   }
-  async function say(message: string) {
-    const input = document.querySelector<HTMLInputElement>(
+  const box = () =>
+    document.querySelector<HTMLInputElement>(
       'input[aria-label="Message Genie"]',
     )!;
+  async function type(message: string) {
+    const input = box();
     await see(() => !input.disabled);
-    if (message) {
-      Object.getOwnPropertyDescriptor(
-        window.HTMLInputElement.prototype,
-        "value",
-      )!.set!.call(input, message);
-      input.dispatchEvent(new window.Event("input", { bubbles: true }));
-    }
+    Object.getOwnPropertyDescriptor(
+      window.HTMLInputElement.prototype,
+      "value",
+    )!.set!.call(input, message);
+    input.dispatchEvent(new window.Event("input", { bubbles: true }));
+  }
+  async function say(message: string) {
+    const input = box();
+    await see(() => !input.disabled);
+    if (message) await type(message);
     await see(() =>
       document.querySelector(
         'button[aria-label="Send message"]:not([disabled])',
@@ -182,5 +199,19 @@ export async function open(w = world(), ready = "Review checkout") {
         document.querySelector("aside")
       : button(ready),
   );
-  return { ...w, window, document, text, button, see, click, say, sent, mics };
+  return {
+    ...w,
+    window,
+    document,
+    text,
+    button,
+    see,
+    click,
+    type,
+    say,
+    sent,
+    mics,
+    box,
+    close: () => root.unmount(),
+  };
 }

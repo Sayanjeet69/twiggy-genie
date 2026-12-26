@@ -62,6 +62,7 @@ it("dictates in English only and never lets speech approve checkout", async () =
   const mic = ui.mics.at(-1)!;
   expect(mic.lang).toBe("en-IN");
   mic.onresult({ results: [{ isFinal: true, 0: { transcript: "Yes" } }] });
+  await ui.click("Stop recording");
   mic.onend();
   await ui.say("");
   await ui.see(() => ui.text().includes("Voice drafts cannot approve"));

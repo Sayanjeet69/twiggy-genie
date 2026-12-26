@@ -7,7 +7,10 @@ type Recognition = {
   interimResults: boolean;
   continuous: boolean;
   onresult: (e: {
-    results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }>;
+    results: ArrayLike<{
+      isFinal: boolean;
+      0: { transcript: string; confidence?: number };
+    }>;
   }) => void;
   onerror: (e: { error: string }) => void;
   onend: () => void;
@@ -21,36 +24,76 @@ type VoiceWindow = Window & {
   webkitSpeechRecognition?: RecognitionConstructor;
 };
 
+/** One recording. The browser may end and restart its own sessions within it. */
+type Recording = {
+  mic?: Recognition;
+  /** The draft before recording, then with every finished browser session. */
+  start: string;
+  text: string;
+  /** Words of the current browser session, including unsettled ones. */
+  heard: string;
+  opened: number;
+  failures: number;
+  stopping: boolean;
+  deadline: number;
+  notice?: string;
+  timer: ReturnType<typeof setInterval>;
+};
+const limit = 5 * 60_000;
+export const longest = 600;
+const join = (...parts: string[]) => parts.filter(Boolean).join(" ");
+
 export function useVoice(draft: (text: string) => void) {
   const w = window as VoiceWindow;
   const Recognition = w.SpeechRecognition ?? w.webkitSpeechRecognition;
   const synth = window.speechSynthesis;
   const canSpeak =
     !!synth && typeof window.SpeechSynthesisUtterance === "function";
-  const mic = useRef<Recognition | undefined>(undefined);
+  const active = useRef<Recording | undefined>(undefined);
   const speech = useRef<SpeechSynthesisUtterance | undefined>(undefined);
   const [recording, setRecording] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const [notice, setNotice] = useState("");
   const [interim, setInterim] = useState("");
+  const [seconds, setSeconds] = useState(0);
   function silence() {
     if (!speech.current) return;
     speech.current = undefined;
     synth.cancel();
     setSpeaking(false);
   }
-  function interrupt() {
-    silence();
-    const current = mic.current;
-    mic.current = undefined;
-    current?.abort();
+  /** Ends the recording and keeps every word heard so far. */
+  function finish(message?: string) {
+    const now = active.current;
+    if (!now) return;
+    active.current = undefined;
+    clearInterval(now.timer);
+    try {
+      now.mic?.abort();
+    } catch {
+      // Already closed by the browser.
+    }
+    const text = join(now.text, now.heard);
+    if (now.heard) draft(text);
     setRecording(false);
     setInterim("");
+    setNotice(
+      message ??
+        (text === now.start
+          ? "No words heard. Try again or type your request."
+          : ""),
+    );
+  }
+  function interrupt() {
+    silence();
+    finish();
     setNotice("");
   }
   useEffect(() => {
     const pause = () => {
-      if (document.hidden) interrupt();
+      if (!document.hidden) return;
+      silence();
+      finish("Recording stopped because this tab was hidden.");
     };
     document.addEventListener("visibilitychange", pause);
     window.addEventListener("pagehide", interrupt);
@@ -60,65 +103,123 @@ export function useVoice(draft: (text: string) => void) {
       interrupt();
     };
   }, []);
-  function begin() {
-    if (!Recognition || mic.current) return;
-    interrupt();
+  function listen(now: Recording) {
+    now.opened = Date.now();
     try {
-      const active = new Recognition();
-      mic.current = active;
+      const mic = new Recognition!();
+      const current = () => active.current === now && now.mic === mic;
+      now.mic = mic;
       // Dictated restrictions must arrive in a script the policy can read.
-      active.lang = "en-IN";
-      active.interimResults = true;
-      active.continuous = false;
-      let received = false;
-      active.onresult = (e) => {
-        if (mic.current !== active) return;
-        const all = Array.from(e.results);
-        const transcript = all
-          .map((r) => r[0].transcript)
-          .join(" ")
-          .trim();
-        if (credentialLike.test(transcript) || transcript.length > 600) {
-          interrupt();
-          setNotice(
-            "Transcript blocked. Type a shorter request without credentials.",
-          );
-          return;
-        }
-        if (!transcript || !all.every((r) => r.isFinal)) {
-          setInterim(transcript);
-          return;
-        }
-        received = true;
-        setInterim("");
-        draft(transcript);
+      mic.lang = "en-IN";
+      mic.interimResults = true;
+      mic.continuous = true;
+      mic.onresult = (e) => {
+        if (current()) hear(now, Array.from(e.results));
       };
-      active.onerror = (e) => {
-        if (mic.current !== active) return;
-        interrupt();
-        setNotice(
-          e.error === "not-allowed"
-            ? "Microphone access denied. Allow access or type instead."
-            : "Could not recognize speech. Try again or type instead.",
-        );
+      // Every other error is followed by the end event, which decides.
+      mic.onerror = (e) => {
+        if (current() && /not-allowed$/.test(e.error))
+          finish("Microphone access denied. Allow access or type instead.");
       };
-      active.onend = () => {
-        if (mic.current !== active) return;
-        mic.current = undefined;
-        setRecording(false);
-        setInterim("");
-        setNotice(
-          received
-            ? ""
-            : "No final transcript. Try again or type your request.",
-        );
+      mic.onend = () => {
+        if (current()) ended(now);
       };
-      active.start();
-      setRecording(true);
+      mic.start();
     } catch {
-      interrupt();
-      setNotice("Microphone unavailable. Type your request instead.");
+      ended(now);
     }
+  }
+  function hear(
+    now: Recording,
+    results: Parameters<Recognition["onresult"]>[0]["results"][number][],
+  ) {
+    // The browser repeats the whole session each time, so nothing is appended here.
+    const finals: string[] = [];
+    const pending: string[] = [];
+    for (const result of results) {
+      const words = result[0].transcript.trim();
+      if (!words) continue;
+      if (credentialLike.test(join(now.text, ...finals, ...pending, words))) {
+        now.heard = join(...finals);
+        draft(join(now.text, now.heard));
+        finish(
+          "Recording stopped. A phrase looked like a credential and was left out.",
+        );
+        return;
+      }
+      if (!result.isFinal) {
+        pending.push(words);
+        continue;
+      }
+      // Some phones report each longer guess as a new final result.
+      const last = finals.at(-1);
+      if (last && result[0].confidence === 0 && words.startsWith(last + " "))
+        finals.pop();
+      finals.push(words);
+    }
+    now.heard = join(...finals, ...pending);
+    setInterim(join(...pending));
+    if (finals.length) draft(join(now.text, ...finals));
+  }
+  /** The browser closed its session: finish if asked, otherwise carry on quietly. */
+  function ended(now: Recording) {
+    const instant = !now.heard && Date.now() - now.opened < 2000;
+    now.failures = instant ? now.failures + 1 : 0;
+    if (now.stopping) return finish(now.notice);
+    if (now.failures === 3)
+      return finish("Microphone unavailable. Type your request instead.");
+    if (now.heard) {
+      now.text = join(now.text, now.heard);
+      now.heard = "";
+      draft(now.text);
+      setInterim("");
+    }
+    listen(now);
+  }
+  function stop(message?: string) {
+    const now = active.current;
+    if (!now) return;
+    if (now.stopping) return finish(now.notice);
+    // The last words may still arrive. Do not wait for them forever.
+    now.stopping = true;
+    now.notice = message;
+    now.deadline = Date.now() + 2000;
+    try {
+      now.mic?.stop();
+    } catch {
+      finish(message);
+    }
+  }
+  function begin(text: string) {
+    if (!Recognition || active.current) return;
+    interrupt();
+    const began = Date.now();
+    const now: Recording = {
+      start: text.trim(),
+      text: text.trim(),
+      heard: "",
+      opened: began,
+      failures: 0,
+      stopping: false,
+      deadline: began + limit,
+      timer: setInterval(() => {
+        setSeconds(Math.floor((Date.now() - began) / 1000));
+        if (Date.now() < now.deadline) return;
+        if (now.stopping) finish(now.notice);
+        else stop("Stopped after 5 minutes. Your words are kept.");
+      }, 1000),
+    };
+    active.current = now;
+    setSeconds(0);
+    setRecording(true);
+    listen(now);
+  }
+  function discard() {
+    const now = active.current;
+    if (!now) return;
+    now.heard = "";
+    draft(now.start);
+    finish("");
   }
   function speak(answer: string) {
     if (!canSpeak || !answer) return;
@@ -154,13 +255,10 @@ export function useVoice(draft: (text: string) => void) {
     speak,
     notice,
     interim,
-    stop: () => {
-      try {
-        mic.current?.stop();
-      } catch {
-        interrupt();
-      }
-    },
+    seconds,
+    silence,
+    discard,
+    stop: () => stop(),
     supported: !!Recognition,
   };
 }
@@ -168,11 +266,11 @@ export function useVoice(draft: (text: string) => void) {
 export function VoiceBar({
   voice,
   busy,
-  hasDraft,
+  text,
 }: {
   voice: ReturnType<typeof useVoice>;
   busy: boolean;
-  hasDraft: boolean;
+  text: string;
 }) {
   return (
     <>
@@ -182,14 +280,16 @@ export function VoiceBar({
             <button
               type="button"
               className="pill"
-              disabled={busy || (!voice.recording && hasDraft)}
-              onClick={voice.recording ? voice.stop : voice.begin}
+              disabled={busy && !voice.recording}
+              onClick={() =>
+                voice.recording ? voice.stop() : voice.begin(text)
+              }
             >
               <Icon name="mic" />
               {voice.recording ? "Stop recording" : "Dictate"}
             </button>
             {voice.recording && (
-              <button type="button" className="link" onClick={voice.interrupt}>
+              <button type="button" className="link" onClick={voice.discard}>
                 Discard
               </button>
             )}
@@ -207,13 +307,22 @@ export function VoiceBar({
       {voice.supported && (
         <small>
           {voice.recording
-            ? "Listening… " + voice.interim
-            : hasDraft
-              ? "Clear the message to dictate again."
-              : "English dictation. Your browser may process voice online. Avoid private details."}
+            ? "Recording " +
+              Math.floor(voice.seconds / 60) +
+              ":" +
+              String(voice.seconds % 60).padStart(2, "0") +
+              " · " +
+              (voice.interim || "Listening…")
+            : "English dictation. Your browser may process voice online. Avoid private details."}
         </small>
       )}
       {voice.notice && <small role="status">{voice.notice}</small>}
+      {text.length > longest && (
+        <small role="status">
+          {text.length} of {longest} characters. Nothing was removed. Shorten it
+          to send.
+        </small>
+      )}
     </>
   );
 }
