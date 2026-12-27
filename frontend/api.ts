@@ -136,13 +136,15 @@ export async function api<T>(
 ): Promise<T> {
   return (await send(path, body, method, signal, list)).json();
 }
-export async function start() {
+/** `created` runs when this visit made a new guest. */
+export async function start(created?: () => void) {
   context = undefined;
   try {
     return await api<Profile>("auth/me");
   } catch (e) {
     if (!(e instanceof ApiError && e.status === 401)) throw e;
     await api("auth/guest", {});
+    created?.();
     return api<Profile>("auth/me");
   }
 }

@@ -19,6 +19,7 @@ import {
   unsupportedScript,
   placedText,
   type ChatEvent,
+  type PickCard,
   type Placed,
   type Planner,
   type SavedChat,
@@ -279,6 +280,7 @@ export function chat(
             }
           : undefined;
       signal.throwIfAborted();
+      const listed = memory.list?.id;
       const response = await turn(
         memory,
         message,
@@ -345,18 +347,22 @@ export function chat(
       );
       response.text = note + response.text;
       if (response.lead) response.lead = note + response.lead;
-      // The menu of one restaurant is not the whole city.
+      // The menu of one restaurant is not the whole city. A list that is shown again
+      // keeps the lines it came with.
+      const fits = { ...memory.filters, ...memory.narrow };
       const all =
-        response.picks?.length && !memory.menu
-          ? await memory
-              .leaders?.({ ...memory.filters, ...memory.narrow })
-              .catch(() => undefined)
+        response.list && response.list.id !== listed && !memory.menu
+          ? await memory.leaders?.(fits).catch(() => undefined)
           : undefined;
-      if (all)
-        response.picks = response.picks!.map((p) => {
-          const why = whyLine(p, all, { ...memory.filters, ...memory.narrow });
-          return why ? { ...p, why } : p;
-        });
+      if (all) {
+        const reasoned = <T extends PickCard>(picks: T[]) =>
+          picks.map((p) => {
+            const why = whyLine(p, all, fits);
+            return why ? { ...p, why } : p;
+          });
+        response.picks &&= reasoned(response.picks);
+        memory.picks = reasoned(memory.picks);
+      }
       emit(response);
       answered = response;
       memory.history = [...memory.history, prompt.slice(0, 180)].slice(-4);

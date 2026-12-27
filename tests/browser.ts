@@ -93,8 +93,12 @@ type Heard = {
   onerror: (e: { error: string }) => void;
   onend: () => void;
 };
-export async function open(w = world(), ready = "Review checkout") {
-  const window = new Window({ url: "http://127.0.0.1" });
+export async function open(
+  w = world(),
+  ready = "Review checkout",
+  url = "http://127.0.0.1",
+) {
+  const window = new Window({ url });
   const { document } = window;
   document.body.innerHTML = '<div id="root"></div>';
   const mics: Heard[] = [];

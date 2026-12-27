@@ -669,6 +669,27 @@ dialog::backdrop {
 .startup .primary {
   width: auto;
 }
+.hello {
+  align-items: flex-start;
+}
+.hello form {
+  width: min(100%, 460px);
+}
+.hello .account {
+  text-align: left;
+}
+.hello .account > .primary,
+.hello .account > .link {
+  display: block;
+  width: 100%;
+  margin: 14px 0 0;
+}
+.hello .segments {
+  flex-wrap: wrap;
+}
+.hello .segments button {
+  margin: 0;
+}
 @media (max-width: 1040px) {
   main {
     gap: 18px;

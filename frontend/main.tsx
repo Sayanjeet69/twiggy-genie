@@ -58,6 +58,7 @@ import { Weather, weatherIdea } from "./Weather.js";
 import { longest, Microphone, useVoice, VoiceBar } from "./Voice.js";
 import { Icon, Mark } from "./Art.js";
 import { ThemeSwitch } from "./ThemeSwitch.js";
+import { Welcome, welcome, type Hello } from "./Welcome.js";
 import { Cloche } from "./Cloche.js";
 
 type Turn = {
@@ -117,6 +118,8 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
   const [profile, setProfile] = useState<Profile>();
   const [limits, setLimits] = useState<ActiveLimits>({});
   const [view, setView] = useState<Page>(invited() ? "Cart" : "Genie");
+  // An invitation opens its group directly.
+  const [greeting, setGreeting] = useState(() => !invited() && welcome.due());
   const [orders, setOrders] = useState<Order[]>();
   const [trackingPaused, setTrackingPaused] = useState(false);
   const [trackingRevision, setTrackingRevision] = useState(0);
@@ -222,7 +225,11 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
   }
   function init() {
     run(async () => {
-      const next = await start();
+      const direct = invited();
+      const next = await start(() => {
+        const due = welcome.begin();
+        setGreeting(due && !direct && !sessionExpired);
+      });
       if (!same()) return;
       await refresh(next);
       if (sessionExpired) setNotice(expiredNotice);
@@ -587,6 +594,29 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
       await refresh();
     });
   }
+  function greeted() {
+    welcome.done();
+    setGreeting(false);
+  }
+  function introduce({ displayName, preferences }: Hello) {
+    if (!cart || !profile) return;
+    const told = [displayName, ...Object.values(preferences)];
+    if (told.every((x) => x === null)) return greeted();
+    const { version } = cart;
+    run(async () => {
+      await api(
+        "preferences",
+        {
+          version,
+          preferences: { ...profile.preferences, ...preferences },
+          displayName,
+        },
+        "PUT",
+      );
+      await refresh();
+      greeted();
+    });
+  }
   function newChat(choice: object) {
     if (!cart || checkout.retry) return;
     const { version } = cart;
@@ -900,7 +930,16 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
         (idea && weatherIdea(idea)) || "Find a quick lunch",
       ]
     : ideas;
-  const ready = !!cart && !!profile;
+  const loaded = !!cart && !!profile;
+  // Only a guest without any saved answer is greeted.
+  const greet =
+    loaded &&
+    greeting &&
+    !group.pane &&
+    !profile.email &&
+    !profile.displayName &&
+    Object.values(profile.preferences).every((x) => x === null);
+  const ready = loaded && !greet;
   const latest = history.findLastIndex((t) => t.picks?.length);
   const caution = notice === expiredNotice || limits.blocked;
   const pane = view === "Cart" ? "Genie" : view;
@@ -988,7 +1027,9 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
           </button>
         </div>
       )}
-      {!ready ? (
+      {greet ? (
+        <Welcome busy={busy} save={introduce} skip={greeted} />
+      ) : !loaded ? (
         <main className="startup">
           <section>
             <Mark />
