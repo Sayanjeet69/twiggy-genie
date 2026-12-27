@@ -118,3 +118,25 @@ it("shows the line on its own card only", async () => {
   expect(lines).toHaveLength(1);
   expect(lines[0].closest(".pick")?.textContent).toContain("Mysore");
 });
+it("never costs the answer when a limit changes", async () => {
+  const { token } = guest();
+  await chat(token, "I eat everything. Get me something nice, non-veg");
+  const { picks, text } = await chat(
+    token,
+    "show me something spicy, vegetarian",
+  );
+  expect(text).not.toContain("Tool unavailable");
+  expect(picks.length).toBeGreaterThan(0);
+  expect(picks.every((p) => p.veg_type === "veg")).toBe(true);
+});
+it("compares with the limits as they are after the message", async () => {
+  const { token } = guest({ city: "Mumbai" });
+  await chat(token, "show me biryani under ₹200");
+  const { picks } = await chat(token, "raise my budget to ₹400");
+  const best = Math.max(
+    ...fitting("Mumbai", /biryani/i, 400).map(({ dish }) => dish.rating),
+  );
+  for (const p of picks.filter((p) => /highest rated/i.test(p.why ?? "")))
+    expect(p.rating).toBe(best);
+  expect(picks.length).toBeGreaterThan(0);
+});

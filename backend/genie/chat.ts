@@ -249,7 +249,11 @@ export function chat(
             lat: identity.preferences.lat ?? undefined,
             lng: identity.preferences.lng ?? undefined,
           }) ?? Promise.resolve(undefined),
-        leaders: ({ excludeAllergens = [], ...rest }: Memory["filters"]) =>
+        // Async, so that a limit it cannot read only costs the line and not the answer.
+        leaders: async ({
+          excludeAllergens = [],
+          ...rest
+        }: Memory["filters"]) =>
           leaders?.(
             restrictSearch(
               mergeSearch(identity.preferences, {
@@ -261,9 +265,14 @@ export function chat(
                 ...rest,
                 excludeAllergens,
               }),
-              identity.safety,
+              {
+                ...identity.safety,
+                // This message may have changed the limits.
+                filters: memory.filters,
+                unresolved: memory.unresolved ?? [],
+              },
             ),
-          ) ?? Promise.resolve(undefined),
+          ),
       });
       const prompt = message.replace(/\b[a-f0-9-]{36}\b/gi, "[order ID]");
       // A named dish needs no suggestion, so nothing is looked up for it.
