@@ -78,10 +78,10 @@ export function world() {
   };
   return { profile, review, order, calls, on };
 }
-let close: (() => Promise<void>) | undefined;
+const opened: (() => Promise<void>)[] = [];
 afterEach(async () => {
-  await close?.();
-  close = undefined;
+  // A test may open several pages, and each one has its own window to wait for.
+  for (const close of opened.splice(0)) await close();
   vi.unstubAllGlobals();
 });
 type Heard = {
@@ -143,12 +143,12 @@ export async function open(w = world(), ready = "Review checkout") {
   });
   vi.resetModules();
   const { root } = await import("../frontend/main.js");
-  close = async () => {
+  opened.push(async () => {
     root.unmount();
     // React may still have one task queued, which reads the window.
     await new Promise((done) => setImmediate(done));
     await window.happyDOM.close();
-  };
+  });
   const text = () => document.body.textContent ?? "";
   const button = (name: string) =>
     Array.from(document.querySelectorAll("button")).find(

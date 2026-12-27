@@ -1411,7 +1411,7 @@ async function others(
   let { picks, calls } = await find(
     { q, cuisine, restaurant },
     false,
-    q ? 1 : 2,
+    cuisine || restaurant ? 2 : 1,
   );
   if (!picks.length && (q || cuisine || restaurant || state.menu)) {
     // The dish itself was turned down. What replaces it is only Genie's suggestion.
@@ -1448,6 +1448,22 @@ async function others(
       state.narrow = { ...state.narrow, q: undefined, cuisine: used.cuisine };
     }
   }
+  // A wide request sorts many sizes of a few dishes first. Other kitchens have more.
+  if (!state.checkout && !q && !cuisine && !restaurant && !state.menu) {
+    const left = new Map<string, number>();
+    for (const [name, home] of Object.entries(state.cuisines ?? {}))
+      if (!unwanted.includes(sameDish(name)))
+        left.set(home, (left.get(home) ?? 0) + 1);
+    for (const [home] of [...left].sort((a, b) => b[1] - a[1])) {
+      const known = new Set(picks.map((p) => sameDish(p.name)));
+      if (known.size >= 3 || calls >= 4) break;
+      const more = await find({ cuisine: home }, true, 1);
+      calls += more.calls;
+      const fresh = more.picks.filter((p) => !picks.some((x) => x.id === p.id));
+      picks = varied([...picks, ...fresh], 9);
+    }
+    picks = picks.slice(0, 3);
+  }
   if (picks.length) {
     present(state, picks, version);
     state.list!.shown = [...new Set([...shown, ...state.list!.shown])];
@@ -1456,7 +1472,7 @@ async function others(
     return { ...reply(intro(picks.length, all, saved, "other")), picks };
   }
   return reply(
-    "That’s everything: there are no other dishes that fit your limits. Would you like to change one?",
+    "I found no other dishes that fit your limits. Would you like to change one?",
   );
 }
 

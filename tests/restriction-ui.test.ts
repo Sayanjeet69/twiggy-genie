@@ -50,6 +50,20 @@ describe("an unverified exclusion on the page", () => {
     expect(ui.sent("chat")).toHaveLength(0);
     expect(ui.orders()).toEqual([]);
   });
+  it("says what to do next at each step", async () => {
+    const ui = await start(["kiwi"]);
+    expect(ui.text()).toContain(
+      "Tap Yes or No. Until then, adding dishes and checkout are paused.",
+    );
+    await ui.click("Yes");
+    await ui.see(() =>
+      ui
+        .text()
+        .includes(
+          "so ordering is paused. You can still browse. Ask the restaurant, or remove it here if you can eat it.",
+        ),
+    );
+  });
   it("removes a kept restriction after one confirmation", async () => {
     const ui = await start([], ["kiwi"]);
     await ui.click("Remove this restriction");

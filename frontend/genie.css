@@ -300,6 +300,11 @@ main.solo {
   overflow: auto;
   max-height: min(30dvh, 38%);
   flex: none;
+  /* The list below scrolls. Without this gap its cut edge looks covered. */
+  margin-bottom: var(--sm);
+}
+.restriction p {
+  margin: 0;
 }
 .hint[role="group"] strong {
   margin-bottom: var(--unit);
@@ -309,6 +314,19 @@ main.solo {
 }
 .restriction .ideas button {
   min-width: 84px;
+}
+/* The answers stand beside the question, which leaves more room for dishes. */
+@container workspace (min-width: 751px) {
+  .restriction {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    column-gap: var(--md);
+  }
+  .restriction .ideas {
+    grid-area: 1 / 2 / 3;
+    margin: 0;
+  }
 }
 @container workspace (max-width: 830px) {
   .limits {

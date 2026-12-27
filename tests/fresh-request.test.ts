@@ -183,6 +183,23 @@ describe("another option", () => {
     expect(r.quote).toBeUndefined();
     for (const p of r.picks) expect(p.id).not.toBe(lines[0][0]);
   });
+  it.each(["Delhi", "Pune"] as const)(
+    "keeps finding other dishes in %s after a wide request",
+    async (city) => {
+      const { token } = guest({ city });
+      const seen = new Set(
+        (await chat(token, "show me food")).picks.map((p) => kind(p.name)),
+      );
+      for (const message of ["another option", "something else"]) {
+        const { picks, tools } = await chat(token, message);
+        const now = new Set(picks.map((p) => kind(p.name)));
+        expect(now.size).toBe(3);
+        for (const name of now) expect(seen.has(name)).toBe(false);
+        now.forEach((name) => seen.add(name));
+        expect(tools.length).toBeLessThanOrEqual(4);
+      }
+    },
+  );
   it("keeps every limit", async () => {
     const { token } = guest({
       city: "Bengaluru",

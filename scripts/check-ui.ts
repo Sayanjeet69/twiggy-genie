@@ -185,7 +185,9 @@ export async function verifyUI(
     );
     assert(price > 0);
     const quantity = Math.floor(2000 / price) + 1;
-    const input = document.querySelector("input")!;
+    const input = document.querySelector<HTMLInputElement>(
+      'input[aria-label="Message Genie"]',
+    )!;
     setter.call(input, "Set " + dish + " to " + quantity);
     input.dispatchEvent(new window.Event("input", { bubbles: true }));
     await until(
@@ -195,7 +197,7 @@ export async function verifyUI(
           ?.hasAttribute("disabled") === false,
     );
     document
-      .querySelector("form")!
+      .querySelector("form.composer")!
       .dispatchEvent(
         new window.Event("submit", { bubbles: true, cancelable: true }),
       );

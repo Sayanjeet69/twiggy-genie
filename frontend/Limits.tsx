@@ -1,10 +1,5 @@
 import { Fragment, useRef, useState, type ReactNode } from "react";
-import {
-  avoidQuestion,
-  nameOf,
-  unverified,
-  type Restriction,
-} from "../shared/genie.js";
+import { avoidQuestion, nameOf, type Restriction } from "../shared/genie.js";
 import type { ActiveLimits, Profile } from "./api.js";
 import { Icon } from "./Art.js";
 
@@ -216,12 +211,15 @@ export function RestrictionPrompt({
       </strong>
       <p role="status">
         {term
-          ? avoidQuestion(term) + " Adding dishes and checkout are paused."
+          ? avoidQuestion(term) +
+            " Tap Yes or No. Until then, adding dishes and checkout are paused."
           : kept
             ? "Remove the " +
               nameOf(kept) +
               " restriction? Dishes may then contain it."
-            : unverified(confirmed) + " You can still browse."}
+            : "The catalogue cannot verify " +
+              confirmed.map(nameOf).join(", ") +
+              ", so ordering is paused. You can still browse. Ask the restaurant, or remove it here if you can eat it."}
       </p>
       <div className="ideas">
         {term
