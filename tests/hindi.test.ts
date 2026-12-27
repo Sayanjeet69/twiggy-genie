@@ -18,6 +18,7 @@ it.each([
   ],
   ["मुझे दूध से एलर्जी है", "I am allergic to dairy"],
   ["मूंगफली नहीं", "without peanut"],
+  ["डोसा बिना दूध और काजू", "dosa without dairy and tree nuts"],
   ["मेरा कार्ट दिखाओ", "view my cart"],
   ["मेरा ऑर्डर कहाँ है", "where is my order?"],
 ])("maps %s without losing limits", (input, out) =>
@@ -30,7 +31,7 @@ it.each([
   "डोसा बिना तिल",
   "मुझे डोसा पसंद है",
   "डोसा नहीं",
-  "डोसा बिना दूध और काजू",
+
   "डोसा yes",
   "चिकन बिरयानी?",
   "मुझे डोसा चाहिए लेकिन मूंगफली नहीं",

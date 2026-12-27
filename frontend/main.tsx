@@ -1,4 +1,4 @@
-import { requestHindi, hindiSummary } from "./Hindi.js";
+import { requestHindi, hindiSummary, hindiReply } from "./Hindi.js";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -473,8 +473,12 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
     )
       return;
     const original = message;
+    let unknown = "";
     if (typed && /[\u0900-\u097f]/.test(message))
-      message = requestHindi(message) ?? message;
+      message =
+        requestHindi(message, (word) => {
+          unknown = word;
+        }) ?? message;
     const yes = /^(?:yes|yes,? switch(?: it)?|switch(?: it)?)[.!]?$/i.test(
       message.trim(),
     );
@@ -510,11 +514,22 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
       return;
     }
     if (unsupportedScript.test(message)) {
+      if (
+        /^(हाँ|हां|ठीक है|कन्फ़र्म|कन्फर्म|पक्का)[।.! ]*$/u.test(
+          message.trim().normalize(),
+        )
+      ) {
+        setError("ऑर्डर नहीं हुआ। पुष्टि के लिए समीक्षा में बटन दबाएँ।");
+        return;
+      }
       // The text may hold a new restriction, so an open review is no longer valid.
       if (!checkout.retry) checkout.clear();
       setError(
         /[\u0900-\u097f]/.test(original)
-          ? "पूरा अनुरोध समझ नहीं आया। कोई बदलाव नहीं किया। " + scriptNotice
+          ? "पूरा अनुरोध समझ नहीं आया। " +
+              (unknown ? "“" + unknown.slice(0, 32) + "” जाँचें। " : "") +
+              "कोई बदलाव नहीं किया। पुष्टि के लिए समीक्षा में बटन दबाएँ।" +
+              (voice.hindi ? "" : " Try English or Romanized Hindi.")
           : scriptNotice,
       );
       return;
@@ -932,8 +947,13 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
                               className="listen"
                               disabled={voice.recording}
                               onClick={() =>
-                                voice.hindi && t.picks?.length
-                                  ? voice.speak(hindiSummary(t.picks), true)
+                                voice.hindi
+                                  ? voice.speak(
+                                      t.picks?.length
+                                        ? hindiSummary(t.picks)
+                                        : hindiReply(t.spoken!),
+                                      true,
+                                    )
                                   : voice.speak(t.spoken!)
                               }
                             >
@@ -1019,6 +1039,20 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
                     aria-label="Message Genie"
                     autoComplete="off"
                   />
+                  <button
+                    type="button"
+                    className="language"
+                    aria-label="English / हिंदी"
+                    aria-pressed={voice.hindi}
+                    disabled={busy || voice.recording}
+                    onClick={voice.toggleHindi}
+                  >
+                    <span className="sr-only">Hindi</span>
+                    <span aria-hidden="true">
+                      {voice.hindi ? "हिंदी" : "EN"} /{" "}
+                      {voice.hindi ? "EN" : "हिंदी"}
+                    </span>
+                  </button>
                   <Microphone voice={voice} text={text} busy={busy} />
                   {stream ? (
                     <button
@@ -1047,26 +1081,38 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
                     </button>
                   )}
                 </form>
+                {error.startsWith("पूरा अनुरोध") && (
+                  <button
+                    type="button"
+                    className="example"
+                    lang="hi"
+                    disabled={busy || voice.recording}
+                    onClick={() => {
+                      setText("डोसा दिखाओ");
+                      setError("");
+                      input.current?.focus();
+                    }}
+                  >
+                    डोसा दिखाओ
+                  </button>
+                )}
                 {voice.hindi && (
                   <small lang="hi">
                     हिंदी में लिखें या बोलें। भेजने से पहले जाँचें। पुष्टि के लिए बटन दबाएँ।
                   </small>
                 )}
                 <small className="note">
-                  <button
-                    type="button"
-                    aria-pressed={voice.hindi}
-                    disabled={busy || voice.recording}
-                    onClick={voice.toggleHindi}
-                  >
-                    {voice.hindi ? "हिंदी · English" : "Hindi"}
-                  </button>{" "}
                   {voice.supported
                     ? voice.hindi
                       ? "आवाज़ ऑनलाइन संसाधित हो सकती है। "
                       : "English dictation may be processed online. "
-                    : "Dictation unavailable in this browser. Type instead. "}
-                  {!voice.canSpeak && "Speech playback unsupported. "}
+                    : voice.hindi
+                      ? "इस ब्राउज़र में बोलकर लिखना उपलब्ध नहीं है। कृपया लिखें। "
+                      : "Dictation unavailable in this browser. Type instead. "}
+                  {!voice.canSpeak &&
+                    (voice.hindi
+                      ? "हिंदी आवाज़ उपलब्ध नहीं है। "
+                      : "Speech playback unsupported. ")}
                   Don’t share private details. Verify allergens with the
                   restaurant.
                 </small>

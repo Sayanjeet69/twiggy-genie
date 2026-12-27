@@ -52,12 +52,12 @@ it("stops Devanagari chat in the browser before any request", async () => {
   // The restriction was not understood, so the earlier review cannot be approved.
   expect(ui.button("Confirm items")).toBeUndefined();
 });
-it("dictates in English only and never lets speech approve checkout", async () => {
+it("defaults to English dictation and never lets speech approve checkout", async () => {
   const ui = await open();
   await ui.click("Review checkout");
   await ui.see(() => ui.button("Confirm items"));
   expect(ui.document.querySelector(".voice select")).toBeNull();
-  expect(ui.document.body.innerHTML).not.toMatch(/[\u0900-\u097f]|hi-IN/);
+  expect(ui.button("Hindi")?.getAttribute("aria-pressed")).toBe("false");
   await ui.click("Dictate");
   const mic = ui.mics.at(-1)!;
   expect(mic.lang).toBe("en-IN");

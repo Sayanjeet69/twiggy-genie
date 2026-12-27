@@ -1,24 +1,28 @@
 import { expect, it } from "vitest";
 import { namedDish } from "../backend/genie/phrases.js";
 import { requestHindi } from "../frontend/Hindi.js";
-import { openShop } from "./shop.js";
+import { openShop, rows } from "./shop.js";
 import { open } from "./browser.js";
 
 // An omitted third column means the Hindi draft must stop at the form.
 const cases: [string, string, string?][] = [
   ["मूंगफली नहीं चाहिए", "without peanut", "peanut"],
-  ["मुझे मूंगफली नहीं, पनीर चाहिए", "I want paneer without peanuts"],
+  ["मुझे मूंगफली नहीं, पनीर चाहिए", "order paneer without peanut", "peanut"],
   ["मूंगफली वाला कुछ मत देना", "Do not give me anything with peanuts"],
   ["दूध और अंडे से एलर्जी है", "I am allergic to dairy and egg", "dairy egg"],
   ["मुझे दूध से एलर्जी नहीं है", "I am not allergic to milk"],
-  ["अंडा छोड़कर कुछ भी", "Anything except egg"],
+  ["अंडा छोड़कर कुछ भी", "anything without egg", "egg"],
   ["बिना प्याज़ के", "without onion"],
-  ["बिना मूंगफली और दूध के मसाला डोसा", "masala dosa without peanut and dairy"],
+  [
+    "बिना मूंगफली और दूध के मसाला डोसा",
+    "masala dosa without peanut and dairy",
+    "peanut dairy",
+  ],
   ["शाकाहारी नहीं, चिकन चाहिए", "I want chicken, not vegetarian"],
   ["तीन सौ से ज़्यादा नहीं", "no more than 300"],
   ["₹३०० के अंदर दो डोसा", "2 dosa under 300", "budget"],
   ["₹६०० के अंदर दो डोसा", "2 dosa under 600", "pair"],
-  ["peanut नहीं चाहिए", "without peanut"],
+  ["peanut नहीं चाहिए", "without peanut", "peanut"],
   ["हाँ, ऑर्डर कर दो", "Yes, place the order"],
   [
     "मूंगफली की एलर्जी है पर थोड़ी चलेगी",
@@ -83,7 +87,15 @@ it.each(cases)("checks %s against %s", async (hi, en, goal) => {
         expect(hindi.limits?.maxTotal).toBe(600);
         expect(hindi.cart.map(([, qty]) => qty)).toEqual([2]);
       } else {
-        expect(hindi.cart).toEqual([]);
+        if (
+          en.startsWith("without ") ||
+          en.startsWith("I am allergic") ||
+          goal === "browse"
+        )
+          expect(hindi.cart).toEqual([]);
+        for (const [id] of hindi.cart)
+          for (const label of goal.split(" "))
+            expect(rows.get(id)!.dish.allergens).not.toContain(label);
         if (goal !== "browse")
           expect(hindi.limits?.excludeAllergens).toEqual(
             expect.arrayContaining(goal.split(" ")),

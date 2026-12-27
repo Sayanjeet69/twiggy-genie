@@ -52,7 +52,13 @@ export function useVoice(draft: (text: string) => void) {
   const active = useRef<Recording | undefined>(undefined);
   const speech = useRef<SpeechSynthesisUtterance | undefined>(undefined);
   const [recording, setRecording] = useState(false);
-  const [hindi, setHindi] = useState(false);
+  const [hindi, setHindi] = useState(() => {
+    try {
+      return window.localStorage.getItem("twiggy.voice") === "hi";
+    } catch {
+      return false;
+    }
+  });
   const [speaking, setSpeaking] = useState(false);
   const [notice, setNotice] = useState("");
   const [interim, setInterim] = useState("");
@@ -235,7 +241,16 @@ export function useVoice(draft: (text: string) => void) {
             v.localService &&
             v.lang.toLowerCase().startsWith(inHindi ? "hi" : "en"),
         );
-      if (local) utterance.voice = local;
+      const selected =
+        local ??
+        (inHindi
+          ? synth.getVoices().find((v) => /^hi(?:-|$)/i.test(v.lang))
+          : undefined);
+      if (inHindi && !selected) {
+        setNotice("इस डिवाइस पर हिंदी आवाज़ उपलब्ध नहीं है।");
+        return;
+      }
+      if (selected) utterance.voice = selected;
       speech.current = utterance;
       setSpeaking(true);
       utterance.onend = utterance.onerror = (e: SpeechSynthesisEvent) => {
@@ -255,7 +270,13 @@ export function useVoice(draft: (text: string) => void) {
     hindi,
     toggleHindi: () => {
       silence();
+      setNotice("");
       setHindi(!hindi);
+      try {
+        window.localStorage.setItem("twiggy.voice", hindi ? "en" : "hi");
+      } catch {
+        /* Private storage may be disabled. */
+      }
     },
     begin,
     interrupt,
@@ -263,7 +284,20 @@ export function useVoice(draft: (text: string) => void) {
     canSpeak,
     speaking,
     speak,
-    notice,
+    notice: hindi
+      ? ((
+          {
+            "Microphone access denied. Allow access or type instead.":
+              "माइक्रोफ़ोन बंद है। अनुमति दें या लिखें।",
+            "No words heard. Try again or type your request.":
+              "आवाज़ सुनाई नहीं दी। फिर बोलें या लिखें।",
+            "Microphone unavailable. Type your request instead.":
+              "माइक्रोफ़ोन उपलब्ध नहीं है। कृपया लिखें।",
+            "Playback unavailable on this device.":
+              "इस डिवाइस पर हिंदी आवाज़ उपलब्ध नहीं है।",
+          } as Record<string, string>
+        )[notice] ?? notice)
+      : notice,
     interim,
     seconds,
     silence,
