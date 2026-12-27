@@ -97,6 +97,7 @@ model User {
   cart              Cart?
   organized         GroupOrder[]
   memberships       GroupMember[]
+  chat              SavedChat?
 }
 
 model AuthSession {
@@ -106,6 +107,16 @@ model AuthSession {
   user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   expiresAt    DateTime  @db.Timestamptz(3)
   revokedAt    DateTime? @db.Timestamptz(3)
+}
+
+// The conversation with Genie, for 24 hours. Never an approval or a token.
+model SavedChat {
+  userId    String   @id @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  data      Json
+  expiresAt DateTime @db.Timestamptz(3)
+
+  @@index([expiresAt])
 }
 
 model Cart {

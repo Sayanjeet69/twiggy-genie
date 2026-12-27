@@ -269,6 +269,27 @@ export function catalogue(
       ...(restaurant ? { restaurant } : {}),
     };
   }
+  /** Whether each shown dish can still be ordered at the price that was shown. */
+  async function unchanged(
+    picks: {
+      id: string;
+      price: number;
+      allergens: string[];
+      restaurant: { id: string; city: string };
+    }[],
+  ) {
+    const rows = await load({ city: picks[0]?.restaurant.city }, true);
+    return picks.every((p) => {
+      const venue = rows.find((r) => r.id === p.restaurant.id);
+      const dish = venue?.dishes.find((d) => d.id === p.id);
+      return (
+        venue?.is_open &&
+        dish?.price === p.price &&
+        dish.allergens.length === p.allergens.length &&
+        dish.allergens.every((a) => p.allergens.includes(a))
+      );
+    });
+  }
   /** The best of everything that a search finds, to check a claim about one dish. */
   async function leaders(q: Search): Promise<Leaders | undefined> {
     const found = await dishes({ ...q, page: 1, limit: 3000 });
@@ -375,6 +396,6 @@ export function catalogue(
     }
     return known.names;
   }
-  return { list, dishes, names, gap, leaders };
+  return { list, dishes, names, gap, leaders, unchanged };
 }
 export type Catalogue = ReturnType<typeof catalogue>;

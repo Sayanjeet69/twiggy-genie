@@ -2,6 +2,7 @@ import { favorites } from "../catalogue/context.js";
 import { randomUUID } from "node:crypto";
 import { identities, digest, issue } from "./auth.js";
 import { groupOrders } from "./groups.js";
+import { savedChats } from "./saved.js";
 export { mcpCredential } from "./auth.js";
 import {
   command,
@@ -962,6 +963,7 @@ export function commerce(run: Run, now = () => new Date(), speed = 15) {
     mcpContext,
     beginTurn,
     groups: groupOrders(run, now, speed, checkout),
+    chats: savedChats(run, now),
   };
 }
 export type Commerce = ReturnType<typeof commerce>;

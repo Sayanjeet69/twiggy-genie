@@ -24,6 +24,7 @@ import {
   type Guess,
   type ListRef,
   type PickCard,
+  type SavedChat,
   type WeatherNote,
 } from "../shared/genie.js";
 import { Checkout, useCheckout, affirmative } from "./Checkout.js";
@@ -71,6 +72,18 @@ const notUnderstood = "Genie did not understand the whole message.";
 /** Hindi words that English dictation still gets right. */
 const hinglish =
   /\b(?:kuch|khila\w*|khana|bhai|bhaiya|yaar|jisme|mujhe|chahiye|dikhao|nahi|nahin|accha|teekha)\b/i;
+const aloud = (text: string, picks: PickCard[] = []) =>
+  [
+    text,
+    ...picks.map(
+      (p) =>
+        p.name +
+        ", " +
+        p.total +
+        " rupees. Listed allergens: " +
+        (p.allergens.join(", ") || "none"),
+    ),
+  ].join(". ");
 type Page = (typeof pages)[number];
 const icon = {
   Genie: "genie",
@@ -197,6 +210,7 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
       if (!same()) return;
       await refresh(next);
       if (sessionExpired) setNotice(expiredNotice);
+      await loadChat();
       await loadOrders(true);
     });
   }
@@ -301,6 +315,25 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
     document.addEventListener("visibilitychange", resume);
     return () => document.removeEventListener("visibilitychange", resume);
   });
+  /** The conversation from before a refresh. The page works without it. */
+  async function loadChat() {
+    const saved = await api<SavedChat>("chat/saved").catch(() => undefined);
+    if (!saved?.turns?.length || !same()) return;
+    setHistory(
+      saved.turns.map(({ resume: _, ...t }) => {
+        void _;
+        return {
+          ...t,
+          id: ++sequence.current,
+          tools: [],
+          spoken: aloud(t.answer, t.picks),
+        };
+      }),
+    );
+    setList(saved.list);
+    const last = saved.turns.at(-1)!;
+    if (last.resume) rest.current = last.message;
+  }
   async function loadOrders(restore = false) {
     const rows = (await api<{ orders: Order[] }>("orders")).orders;
     setOrders(rows);
@@ -782,18 +815,7 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
                 event.move && { to: event.move.to, message: contextual },
               );
               // Speak only the server's verified answer, never streamed model prose.
-              if (!event.quote)
-                item.spoken = [
-                  event.text,
-                  ...(event.picks ?? []).map(
-                    (p) =>
-                      p.name +
-                      ", " +
-                      p.total +
-                      " rupees. Listed allergens: " +
-                      (p.allergens.join(", ") || "none"),
-                  ),
-                ].join(". ");
+              if (!event.quote) item.spoken = aloud(event.text, event.picks);
               setLimits(event.limits);
               policy = event.limits;
               quote = event.quote;
@@ -1082,7 +1104,7 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
                       <h1 className="sr-only">Conversation with Genie</h1>
                       {history.map((t, i) => (
                         <article key={t.id}>
-                          <p className="mine">{t.message}</p>
+                          {t.message && <p className="mine">{t.message}</p>}
                           <h2 className="speaker">
                             <Mark /> Genie
                             {t.tools.length > 0 && (

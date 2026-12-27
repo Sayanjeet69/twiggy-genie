@@ -17,8 +17,11 @@ import {
   credentialLike,
   scriptNotice,
   unsupportedScript,
+  placedText,
   type ChatEvent,
+  type Placed,
   type Planner,
+  type SavedChat,
 } from "../../shared/genie.js";
 import { namedDish, spotDishes } from "./phrases.js";
 import { aboutOrders, nextSafety, turn } from "./turn.js";
@@ -26,6 +29,7 @@ import { Refused, type Call, type Memory } from "./turn.js";
 import type { Brain, Metric } from "./provider.js";
 import { compose, fallbackLine } from "./reply.js";
 import { alsoAsks, misheard } from "./request.js";
+import { pack, record, unpack, type Conversation } from "./saved.js";
 import { setAside, withoutOldTastes } from "./tastes.js";
 import { weatherRequest } from "./weather.js";
 
@@ -37,7 +41,12 @@ const body = z.strictObject({
     .max(600)
     .refine((m) => !credentialLike.test(m)),
 });
-type Thread = { memory: Memory; busy: boolean; until: number };
+type Thread = Conversation & {
+  busy: boolean;
+  until: number;
+  /** The last write, so that an older one never overtakes a newer one. */
+  saving?: Promise<unknown>;
+};
 // Leaves time for the catalogue search after a slow model within one 45 s turn.
 const modelTimeout = 12000;
 const unavailable =
@@ -50,12 +59,35 @@ export function chat(
   weather?: WeatherSource,
   gap?: Catalogue["gap"],
   leaders?: Catalogue["leaders"],
+  unchanged?: Catalogue["unchanged"],
 ) {
   const threads = new Map<string, Thread>();
   const digest = (token: string) =>
     createHash("sha256").update(token).digest("hex");
   const limit = limiter();
   let active = 0;
+  /** The stored conversation. Its dishes are read again before anything uses them. */
+  async function restore(token: string) {
+    const found = unpack(await shop.chats.load(token).catch(() => undefined));
+    if (!found) return;
+    const { memory } = found;
+    if (
+      memory.picks.length &&
+      !(await unchanged?.(memory.picks).catch(() => false))
+    )
+      delete memory.pickVersion;
+    return found;
+  }
+  /** Saves in order. The chat goes on without it when the store is unavailable. */
+  function keep(token: string, thread: Thread) {
+    const data = pack(thread);
+    if (!data) return;
+    const { saving } = thread;
+    return (thread.saving = (async () => {
+      await saving;
+      await shop.chats.save(token, data).catch(() => {});
+    })());
+  }
   const handler: RequestHandler = async (req, res) => {
     const started = performance.now();
     const modelCalls: Metric[] = [];
@@ -80,6 +112,7 @@ export function chat(
       throw new CommerceError(429, "Genie is busy. Retry shortly.");
     const thread: Thread = existing ?? {
       memory: { history: [], picks: [], filters: {} },
+      turns: [],
       busy: false,
       until: 0,
     };
@@ -108,6 +141,7 @@ export function chat(
         aboutOrders(message),
       );
       if (!brain) throw new CommerceError(503, unavailable);
+      if (!existing) Object.assign(thread, await restore(token));
     } catch (error) {
       active--;
       thread.busy = false;
@@ -135,6 +169,8 @@ export function chat(
     let client: Awaited<ReturnType<typeof connect>> | undefined;
     let remaining = 4;
     let failure = unavailable;
+    let answered: Extract<ChatEvent, { type: "answer" }> | undefined;
+    let comment = "";
     const tools: string[] = [];
     const call: Call = async (name: string, args) => {
       if (--remaining < 0 || name === "place_order") throw Error();
@@ -307,6 +343,7 @@ export function chat(
       response.text = note + response.text;
       if (response.lead) response.lead = note + response.lead;
       emit(response);
+      answered = response;
       memory.history = [...memory.history, prompt.slice(0, 180)].slice(-4);
       // At most two model calls a turn, and none for a turn that rules handled.
       // Restaurants, allergens, descriptions and tool output stay out of the prompt.
@@ -342,7 +379,10 @@ export function chat(
           if (raw) {
             const said = compose(raw, picks, vocabulary, memory.filters.diet);
             if ("rule" in said) rule = said.rule;
-            else emit({ type: "delta", text: said.text });
+            else {
+              emit({ type: "delta", text: said.text });
+              comment = said.text;
+            }
             spoke = "rule" in said ? "template" : "model";
           }
         } catch {
@@ -350,7 +390,10 @@ export function chat(
           spoke = "template";
           rule = "unavailable";
         }
-        if (spoke === "template") emit({ type: "delta", text: fallbackLine });
+        if (spoke === "template") {
+          emit({ type: "delta", text: fallbackLine });
+          comment = fallbackLine;
+        }
       }
     } catch {
       emit({
@@ -361,6 +404,12 @@ export function chat(
       });
     } finally {
       await client?.close().catch(() => {});
+      if (answered)
+        thread.turns = [
+          ...thread.turns,
+          record(raw.trim(), answered, comment),
+        ].slice(-10);
+      await keep(token, thread);
       thread.busy = false;
       thread.until = Date.now() + 30 * 60000;
       active--;
@@ -406,18 +455,52 @@ export function chat(
       result.version === memory.pickVersion! + 1
     )
       memory.pickVersion = result.version;
+    void keep(token, thread);
   }
   /** Forgets the conversation, once the reset itself is stored. */
-  function restart(token: string) {
+  async function restart(token: string) {
     const key = digest(token);
-    if (threads.get(key)?.busy)
+    const thread = threads.get(key);
+    if (thread?.busy)
       throw new CommerceError(409, "Wait for your current reply.");
+    await thread?.saving;
+    // Without its table nothing was ever saved.
+    await shop.chats.drop(token).catch((error: unknown) => {
+      if (error instanceof CommerceError) throw error;
+      if ((error as { code?: string }).code !== "P2021")
+        throw new CommerceError(
+          503,
+          "The old conversation could not be deleted. Please try again.",
+        );
+    });
     return () => void threads.delete(key);
   }
-  /** A placed order, or another city, ends the request that its quantity was for. */
-  function settled(token: string) {
-    const memory = threads.get(digest(token))?.memory;
-    if (memory) delete memory.filters.quantity;
+  /** The conversation to show again after a refresh. */
+  async function saved(token: string): Promise<SavedChat> {
+    const thread = threads.get(digest(token));
+    const { turns, memory } = thread ?? (await restore(token)) ?? {};
+    return {
+      turns: turns ?? [],
+      ...(memory?.list &&
+      memory.picks.length &&
+      memory.pickVersion !== undefined
+        ? { list: { id: memory.list.id, version: memory.pickVersion } }
+        : {}),
+    };
   }
-  return { handler, follow, restart, settled };
+  /** A placed order, or another city, ends the request that its quantity was for. */
+  async function settled(token: string, order?: Placed) {
+    const found = threads.get(digest(token)) ?? (await restore(token));
+    if (!found) return;
+    const thread: Thread = { busy: false, until: 0, ...found };
+    if (threads.has(digest(token))) threads.set(digest(token), thread);
+    delete thread.memory.filters.quantity;
+    if (order)
+      thread.turns = [
+        ...thread.turns,
+        { message: "", answer: placedText(order), question: "" },
+      ].slice(-10);
+    await keep(token, thread);
+  }
+  return { handler, follow, restart, saved, settled };
 }

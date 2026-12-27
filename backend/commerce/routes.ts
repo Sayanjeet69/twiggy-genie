@@ -5,6 +5,7 @@ import express, {
   type ErrorRequestHandler,
 } from "express";
 import { peer } from "../network.js";
+import type { Placed } from "../../shared/genie.js";
 import { browserTag, digest } from "./auth.js";
 import { secret } from "./input.js";
 import { searchQuery, restaurantId } from "../catalogue/query.js";
@@ -40,8 +41,9 @@ export function commerceRoutes(
   chat?: {
     handler: RequestHandler;
     follow(token: string, list: string, from: unknown, result: object): void;
-    restart(token: string): () => void;
-    settled(token: string): void;
+    restart(token: string): Promise<() => void>;
+    saved(token: string): Promise<object>;
+    settled(token: string, order?: Placed): Promise<void>;
   },
   origin?: string,
   catalogue?: Catalogue,
@@ -186,7 +188,15 @@ export function commerceRoutes(
       weather: (place && (await weather?.(place as City))) || null,
     });
   });
-  if (chat) router.post("/chat", protect, json, chat.handler);
+  if (chat) {
+    router.post("/chat", protect, json, chat.handler);
+    router.get("/chat/saved", protect, async (_req, res) => {
+      const token: string | undefined = res.locals.browser;
+      if (!token) throw new CommerceError(401, "Sign in first.");
+      await service.execute(token, { action: "me" });
+      res.json(await chat.saved(token));
+    });
+  }
   router.post("/eval/token", protect, json, async (req, res) => {
     if (req.headers.authorization !== undefined)
       throw new CommerceError(403, "Anonymous creation only.");
@@ -228,14 +238,18 @@ export function commerceRoutes(
         return;
       }
       // A chat that is still answering must not outlive its own reset.
-      const forget = action === "newChat" ? chat?.restart(token) : undefined;
+      const forget =
+        action === "newChat" ? await chat?.restart(token) : undefined;
       const result = await service.execute(token, {
         ...data,
         ...req.params,
         action,
       });
       forget?.();
-      if (action === "place" || action === "switchCity") chat?.settled(token);
+      if (action === "place" || action === "switchCity")
+        await chat
+          ?.settled(token, action === "place" ? (result as Placed) : undefined)
+          .catch(() => {});
       const list = req.get("X-Twiggy-List");
       if (
         list &&

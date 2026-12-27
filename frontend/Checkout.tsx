@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, type ReactNode } from "react";
 import { api, ApiError, type Cart, type Order, type Review } from "./api.js";
 import { Bag } from "./Art.js";
-import type { Limits } from "../shared/genie.js";
+import { placedText, type Limits } from "../shared/genie.js";
 import { dietMatches } from "../shared/diet.js";
 
 // Additional UI guard for chat-only preferences. Persistent policy and prices
@@ -132,13 +132,7 @@ export function useCheckout(
       saveOrder(placed);
       active = undefined;
       await refresh();
-      return (
-        "Order placed: " +
-        placed.items.map((i) => i.quantity + " × " + i.name).join(", ") +
-        ", ₹" +
-        placed.total +
-        ". This is a simulated order. You can follow it in Orders."
-      );
+      return placedText(placed);
     } catch (error) {
       if (
         active?.stage === "READY" &&

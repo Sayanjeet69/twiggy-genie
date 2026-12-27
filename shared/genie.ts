@@ -91,6 +91,29 @@ export type WeatherNote = {
 };
 /** Names the shown dishes and the cart version that they were checked against. */
 export type ListRef = { id: string; version: number };
+export type Placed = {
+  total: number;
+  items: { name: string; quantity: number }[];
+};
+/** The long order ID stands in the order details. */
+export const placedText = ({ items, total }: Placed) =>
+  "Order placed: " +
+  items.map((i) => i.quantity + " × " + i.name).join(", ") +
+  ", ₹" +
+  total +
+  ". This is a simulated order. You can follow it in Orders.";
+/** One exchange of a conversation that is shown again after a refresh. */
+export type SavedTurn = {
+  /** Empty when Genie spoke without a message, such as after an order. */
+  message: string;
+  answer: string;
+  question: string;
+  picks?: PickCard[];
+  list?: string;
+  weather?: WeatherNote;
+  resume?: true;
+};
+export type SavedChat = { turns: SavedTurn[]; list?: ListRef };
 export type ChatEvent =
   | { type: "tool"; name: string; ok: boolean }
   | {
