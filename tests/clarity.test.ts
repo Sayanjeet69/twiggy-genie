@@ -110,6 +110,15 @@ describe("a dish that the city does not have", () => {
       /^No open restaurant has “mushroom biryani” in Mumbai or any other city\./,
     );
   });
+  it.each([
+    "Show me veg biryani in Bengaluru",
+    "veg biryani in Bengaluru",
+    "I had biryani yesterday",
+  ])("names the cities for “%s”, which states no quantity", async (message) => {
+    const { text } = await say(message, { city: "Bengaluru", diet: "veg" });
+    expect(text).toContain("biryani isn’t available in Bengaluru.");
+    expect(text).toContain("You can find it in Chennai, Hyderabad and Mumbai.");
+  });
 });
 describe("a limit that blocks a dish", () => {
   it.each([

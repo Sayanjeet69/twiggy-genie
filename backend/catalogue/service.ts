@@ -270,7 +270,7 @@ export function catalogue(
       now,
       speed,
     );
-    const { q: name, cuisine, quantity, lat, lng } = q;
+    const { q: name, cuisine, quantity = 1, lat, lng } = q;
     const count = async (place: City, limits: Partial<Search>) =>
       (await local.dishes({
         page: 1,
