@@ -28,6 +28,7 @@ export type Review = {
   stage: "REVIEW" | "EXTRA" | "READY";
   expiresAt: string;
   warnings: string[];
+  checks?: { ok: boolean; text: string }[];
   extraRequired: boolean;
   overBudget?: boolean;
   eta: { minutes: number | null; kind?: string };

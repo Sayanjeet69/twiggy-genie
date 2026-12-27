@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, type ReactNode } from "react";
 import { api, ApiError, type Cart, type Order, type Review } from "./api.js";
-import { Bag } from "./Art.js";
+import { Bag, Icon } from "./Art.js";
 import { placedText, type Limits } from "../shared/genie.js";
 import { dietMatches } from "../shared/diet.js";
 
@@ -34,6 +34,23 @@ export function extraReason(r: Review) {
 export function affirmative(message: string) {
   return /^(?:yes(?:,? (?:place the order|i confirm))?|confirm the order|go ahead|place it|haan,? order confirm karo)[.!]?$/i.test(
     message.trim().replace(/[ \t]+/g, " "),
+  );
+}
+/** What the server checked for this exact review. A tick is only for a passed check. */
+export function Checks({ checks }: Pick<Review, "checks">) {
+  if (!checks?.length) return null;
+  return (
+    <ul className="checks" aria-label="Safety checks">
+      {checks.map(({ ok, text }) => (
+        <li key={text} className={ok ? "passed" : ""}>
+          <Icon name={ok ? "check" : "info"} />
+          <span>
+            {ok && <span className="sr-only">Checked: </span>}
+            {text}
+          </span>
+        </li>
+      ))}
+    </ul>
   );
 }
 /** The review card beside it lists prices, allergens, limits and warnings. */
@@ -268,6 +285,7 @@ export function Checkout({
           ))}
           {current && (
             <div className="review">
+              <Checks checks={current.checks} />
               <p>
                 Deliver to {current.delivery?.line} {current.delivery?.city}{" "}
                 {current.delivery?.postalCode}

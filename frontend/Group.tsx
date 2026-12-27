@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { api, ApiError, type Profile } from "./api.js";
 import { Icon } from "./Art.js";
-import { about, extraReason } from "./Checkout.js";
+import { about, Checks, extraReason } from "./Checkout.js";
 import type { GroupController } from "./useGroup.js";
 import type { GroupPerson, GroupView } from "../shared/group.js";
 
@@ -642,6 +642,7 @@ function Board({
       {open && <Menu group={group} control={control} busy={busy} />}
       {review ? (
         <div className="review">
+          <Checks checks={review.checks} />
           <p>
             Deliver to {review.delivery?.line} {review.delivery?.city}{" "}
             {review.delivery?.postalCode}

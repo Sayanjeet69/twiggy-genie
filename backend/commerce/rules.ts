@@ -87,27 +87,72 @@ export function cartWarnings(
         " IST).",
   ].filter((w) => w !== undefined);
 }
+/** Every diet and allergen that a quote is checked against, each named once. */
+function appliedLimits(p: Preferences, f: Safety["filters"]) {
+  // A saved "nonveg" restricts nothing.
+  const diets = [preferenceFilter(p.diet), f.diet].filter((d) => !!d);
+  const avoided = [...(p.exclusions ?? []), ...(f.excludeAllergens ?? [])];
+  const once = (names: string[]) => [...new Set(names)];
+  return {
+    diets: once(diets.map((d) => dietNames[d])),
+    avoided: once(avoided.map(nameOf)),
+  };
+}
 /**
  * The diet and allergy limits that this review was checked against, from the profile
  * and from the chat. An empty list of allergies was declared. Null was never asked.
  */
 function limitLines(p: Preferences, f: Safety["filters"]) {
-  // A saved "nonveg" restricts nothing.
-  const diets = [preferenceFilter(p.diet), f.diet].filter((d) => !!d);
-  const avoided = [...(p.exclusions ?? []), ...(f.excludeAllergens ?? [])];
-  const once = (names: string[]) => [...new Set(names)].join(", ");
+  const { diets, avoided } = appliedLimits(p, f);
   return [
     diets.length
-      ? "Diet applied: " + once(diets.map((d) => dietNames[d])) + "."
+      ? "Diet applied: " + diets.join(", ") + "."
       : p.diet
         ? ""
         : "No dietary preference specified.",
     avoided.length
-      ? "Allergens avoided: " + once(avoided.map(nameOf)) + "."
+      ? "Allergens avoided: " + avoided.join(", ") + "."
       : p.exclusions
         ? "No known allergies, as you told Twiggy."
         : "Allergy information not provided.",
   ].filter(Boolean);
+}
+export type SafetyCheck = { ok: boolean; text: string };
+/**
+ * The checks behind a quote, for the review in the browser. The quote exists only
+ * when each of them passed. What nobody told Twiggy is listed without a tick, and a
+ * group learns only that its members' restrictions were checked.
+ */
+export function safetyChecks(
+  q: ReturnType<typeof quote>,
+  f: Safety["filters"],
+  group?: { unknown: boolean },
+): SafetyCheck[] {
+  const { preferences: p, total } = q;
+  const { diets, avoided } = appliedLimits(p, f);
+  const passed = (text: string) => ({ ok: true, text });
+  const open = (text: string) => ({ ok: false, text });
+  const own = [
+    diets.length > 0 && passed("Diet: " + diets.join(", ")),
+    avoided.length
+      ? passed("No " + avoided.join(", ") + " by label")
+      : !p.exclusions && open("Allergies: not provided"),
+    q.overBudget
+      ? open(`₹${total - p.budget!} over your saved budget of ₹${p.budget}`)
+      : p.budget !== null && f.maxTotal === undefined
+        ? passed("Within your saved budget of ₹" + p.budget)
+        : false,
+    f.maxTotal !== undefined && passed("Within your limit of ₹" + f.maxTotal),
+  ];
+  const shared = [
+    passed("Everyone’s restrictions checked"),
+    group?.unknown && open("Some allergies: not provided"),
+  ];
+  return [
+    ...(group ? shared : own),
+    passed(q.restaurant.name + " is taking orders"),
+    passed("Price confirmed: ₹" + total),
+  ].filter((c): c is SafetyCheck => !!c);
 }
 export function quote(
   lines: Line[],

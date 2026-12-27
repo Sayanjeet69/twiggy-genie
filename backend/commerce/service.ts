@@ -16,6 +16,7 @@ import {
   cartWarnings,
   location,
   quote,
+  safetyChecks,
   statusAt,
   subtotal,
   type Line,
@@ -385,12 +386,19 @@ export async function checkout(
   else await tx.checkoutConfirmation.update({ where, data });
   if (c.action === "mcpPreview")
     return { ...publicQuote(), confirmation_id: token, expiresAt };
+  // Only for the review in the browser. The MCP quote stays as it is.
+  const checks = safetyChecks(
+    preview,
+    group?.filters ?? owner.safety.filters,
+    group && { unknown: group.warnings.length > 0 },
+  );
   if (group) {
     // The merged restrictions would tell the organizer about the others.
     const { preferences: _, warnings, ...rest } = preview;
     void _;
     return {
       ...rest,
+      checks,
       warnings: [...warnings, ...group.warnings],
       delivery,
       version,
@@ -399,7 +407,7 @@ export async function checkout(
       token,
     };
   }
-  return { ...preview, delivery, version, stage, expiresAt, token };
+  return { ...preview, checks, delivery, version, stage, expiresAt, token };
 }
 /** Food from one city cannot be delivered in another, so the user decides first. */
 async function leaveCart(tx: Tx, owner: Owner, city: City, empty?: true) {

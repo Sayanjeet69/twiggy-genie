@@ -387,6 +387,25 @@ footer {
   list-style: disc;
   padding: 8px 0 8px 18px;
 }
+.review .checks {
+  list-style: none;
+  padding: 0;
+  margin-bottom: 10px;
+}
+.checks li {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 3px 0;
+}
+.checks svg {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+}
+.checks .passed {
+  font-weight: 600;
+}
 .review p {
   color: inherit;
   margin-bottom: 8px;
