@@ -58,7 +58,7 @@ import { Weather, weatherIdea } from "./Weather.js";
 import { longest, Microphone, useVoice, VoiceBar } from "./Voice.js";
 import { Icon, Mark } from "./Art.js";
 import { ThemeSwitch } from "./ThemeSwitch.js";
-import { Welcome, welcome, type Hello } from "./Welcome.js";
+import { Welcome, type Hello } from "./Welcome.js";
 import { Cloche } from "./Cloche.js";
 
 type Turn = {
@@ -106,7 +106,7 @@ const icon = {
   Orders: "orders",
   Cart: "cart",
 } as const;
-function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
+function App({ first = false, sessionExpired = false }) {
   const [cart, setCart] = useState<Cart>();
   const [restaurant, setRestaurant] = useState("");
   const [order, setOrder] = useState<Order>();
@@ -118,8 +118,8 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
   const [profile, setProfile] = useState<Profile>();
   const [limits, setLimits] = useState<ActiveLimits>({});
   const [view, setView] = useState<Page>(invited() ? "Cart" : "Genie");
-  // An invitation opens its group directly.
-  const [greeting, setGreeting] = useState(() => !invited() && welcome.due());
+  // Only for the first guest of a visit, so once. Nothing is stored for it.
+  const [greeting, setGreeting] = useState(false);
   const [orders, setOrders] = useState<Order[]>();
   const [trackingPaused, setTrackingPaused] = useState(false);
   const [trackingRevision, setTrackingRevision] = useState(0);
@@ -226,10 +226,8 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
   function init() {
     run(async () => {
       const direct = invited();
-      const next = await start(() => {
-        const due = welcome.begin();
-        setGreeting(due && !direct && !sessionExpired);
-      });
+      // An invitation opens its group directly.
+      const next = await start(() => setGreeting(first && !direct));
       if (!same()) return;
       await refresh(next);
       if (sessionExpired) setNotice(expiredNotice);
@@ -422,6 +420,7 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
   }
   function navigate(next: Page) {
     voice.interrupt();
+    setGreeting(false);
     setView(next);
     setNotice("");
     if (next === "Orders" && cart) run(() => loadOrders());
@@ -433,6 +432,7 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
   }
   function account(city = false) {
     voice.interrupt();
+    setGreeting(false);
     const trigger = document.activeElement;
     opener.current = trigger instanceof HTMLElement ? trigger : null;
     run(async () => {
@@ -594,14 +594,10 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
       await refresh();
     });
   }
-  function greeted() {
-    welcome.done();
-    setGreeting(false);
-  }
   function introduce({ displayName, preferences }: Hello) {
     if (!cart || !profile) return;
     const told = [displayName, ...Object.values(preferences)];
-    if (told.every((x) => x === null)) return greeted();
+    if (told.every((x) => x === null)) return setGreeting(false);
     const { version } = cart;
     run(async () => {
       await api(
@@ -614,7 +610,7 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
         "PUT",
       );
       await refresh();
-      greeted();
+      setGreeting(false);
     });
   }
   function newChat(choice: object) {
@@ -939,7 +935,6 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
     !profile.email &&
     !profile.displayName &&
     Object.values(profile.preferences).every((x) => x === null);
-  const ready = loaded && !greet;
   const latest = history.findLastIndex((t) => t.picks?.length);
   const caution = notice === expiredNotice || limits.blocked;
   const pane = view === "Cart" ? "Genie" : view;
@@ -956,7 +951,7 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
             </div>
             <button
               className="city-link"
-              disabled={busy || !ready}
+              disabled={busy || !loaded}
               onClick={() => account(true)}
               aria-label={place ? "Delivery city, " + place : "Set city"}
               aria-haspopup="dialog"
@@ -972,7 +967,7 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
                 key={p}
                 className={"nav" + p}
                 aria-current={view === p ? "page" : undefined}
-                disabled={!ready || !!stream || (busy && p === "Orders")}
+                disabled={!loaded || !!stream || (busy && p === "Orders")}
                 onClick={() => navigate(p)}
               >
                 <Icon name={icon[p]} />
@@ -992,7 +987,7 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
               aria-haspopup="dialog"
               aria-label={label}
               title={label}
-              disabled={busy || !ready}
+              disabled={busy || !loaded}
               onClick={() => account()}
             >
               <Icon name="user" />
@@ -1028,7 +1023,7 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
         </div>
       )}
       {greet ? (
-        <Welcome busy={busy} save={introduce} skip={greeted} />
+        <Welcome busy={busy} save={introduce} skip={() => setGreeting(false)} />
       ) : !loaded ? (
         <main className="startup">
           <section>
@@ -1507,4 +1502,4 @@ if (channel) channel.onmessage = () => switchUser(false);
 window.addEventListener("pageshow", (e) => {
   if (e.persisted) switchUser(false);
 });
-root.render(<App key={revision} />);
+root.render(<App key={revision} first />);

@@ -58,7 +58,7 @@ it("saves what a new guest tells, and is shown once", async () => {
       lng: null,
     },
   });
-  expect(ui.window.localStorage.getItem("twiggy.welcome")).toBe("done");
+  expect(ui.window.localStorage.length).toBe(0);
 });
 it("keeps “None” apart from an allergen and from no answer", async () => {
   const ui = await open(visitor(), "Start ordering");
@@ -90,6 +90,35 @@ it("saves nothing after Skip, and says that allergies are unknown", async () => 
   await ui.see(() => ui.button("Review checkout"));
   expect(ui.sent("preferences")).toEqual([]);
   expect(ui.text()).toContain("Allergies unspecified");
+});
+it("lets a new guest sign in or look around instead", async () => {
+  for (const choice of ["Sign in / Profile", "Discover"]) {
+    const ui = await open(visitor(), "Start ordering");
+    await ui.click(choice);
+    await ui.see(() => !ui.button("Start ordering"));
+    expect(ui.sent("preferences")).toEqual([]);
+    expect(ui.window.localStorage.length).toBe(0);
+  }
+});
+it("does not greet again after signing out on the same page", async () => {
+  const w = visitor();
+  const ui = await open(w, "Skip");
+  await ui.click("Skip");
+  await ui.see(() => ui.button("Review checkout"));
+  const next = visitor();
+  for (const path of ["GET auth/me", "POST auth/guest"])
+    w.on[path] = next.on[path];
+  const event = new ui.window.Event("pageshow");
+  Object.assign(event, { persisted: true });
+  const before = ui.document.querySelector("aside");
+  ui.window.dispatchEvent(event);
+  await ui.see(
+    () =>
+      ui.document.querySelector("aside, .hello") !== before &&
+      ui.document.querySelector("aside, .hello"),
+  );
+  expect(ui.sent("auth/guest").length).toBe(2);
+  expect(ui.button("Start ordering")).toBeUndefined();
 });
 it("does not ask a guest who was here before", async () => {
   const ui = await open();

@@ -12,35 +12,6 @@ const allergens = [
   ["soy", "Soy"],
   ["shellfish", "Shellfish"],
 ];
-const key = "twiggy.welcome";
-/** Whether this browser still has to greet a new guest. */
-export const welcome = {
-  begin() {
-    try {
-      window.localStorage.setItem(
-        key,
-        window.localStorage.getItem(key) ?? "due",
-      );
-      return welcome.due();
-    } catch {
-      return true;
-    }
-  },
-  due() {
-    try {
-      return window.localStorage.getItem(key) === "due";
-    } catch {
-      return false;
-    }
-  },
-  done() {
-    try {
-      window.localStorage.setItem(key, "done");
-    } catch {
-      // Without storage it only counts for this page.
-    }
-  },
-};
 export type Hello = {
   displayName: string | null;
   preferences: Pick<Preferences, "city" | "diet" | "budget" | "exclusions">;
