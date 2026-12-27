@@ -1,4 +1,4 @@
-import { requestHindi, hindiSummary, hindiReply } from "./Hindi.js";
+import { requestHindi, hindiSpeech, hindiSummary } from "./Hindi.js";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -998,16 +998,12 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
                             <button
                               className="listen"
                               disabled={voice.recording}
-                              onClick={() =>
-                                voice.hindi
-                                  ? voice.speak(
-                                      t.picks?.length
-                                        ? hindiSummary(t.picks)
-                                        : hindiReply(t.spoken!),
-                                      true,
-                                    )
-                                  : voice.speak(t.spoken!)
-                              }
+                              onClick={() => {
+                                // All of a reply in one language, never both.
+                                const hindi =
+                                  voice.hindi && hindiSpeech(t.answer, t.picks);
+                                voice.speak(hindi || t.spoken!, !!hindi);
+                              }}
                             >
                               <Icon name="sound" /> Listen to response
                             </button>

@@ -1,6 +1,7 @@
 /** Deliberately bounded draft conversion. Unconsumed text may contain a
  * restriction: reject the entire message instead of guessing or stripping it. */
-const foods: Record<string, string> = {
+/** The catalogue's own dishes with one Hindi name each. */
+export const dishNames: Record<string, string> = {
   "मैसूर मसाला डोसा": "mysore masala dosa",
   "चेट्टीनाड चिकन": "chettinad chicken",
   "रवा उपमा": "rava upma",
@@ -44,6 +45,12 @@ const foods: Record<string, string> = {
   "फिश फ्राई": "fish fry",
   "केकड़ा मसाला": "crab masala",
   "झींगा करी": "prawn curry",
+  "मसाला डोसा": "masala dosa",
+  "पाव भाजी": "pav bhaji",
+  "छोले भटूरे": "chole bhature",
+};
+const foods: Record<string, string> = {
+  ...dishNames,
   डोसे: "dosa",
   दोसा: "dosa",
   दोसे: "dosa",
@@ -61,21 +68,18 @@ const foods: Record<string, string> = {
   "दाल मक्खनी": "dal makhani",
   "आलू परांठा": "aloo paratha",
   "मछली फ्राई": "fish fry",
-  "मसाला डोसे": "masala dosa",
   चिकन: "chicken",
-
   "कुछ भी": "anything",
   "कुछ अच्छा": "something nice",
   "मसाला दोसा": "masala dosa",
   डोसा: "dosa",
-  "मसाला डोसा": "masala dosa",
+  "मसाला डोसे": "masala dosa",
   इडली: "idli",
   वड़ा: "vada",
   समोसा: "samosa",
   बिरयानी: "biryani",
   "चिकन बिरयानी": "chicken biryani",
   पनीर: "paneer",
-  "पाव भाजी": "pav bhaji",
   दाल: "dal",
   खिचड़ी: "khichdi",
   पिज्जा: "pizza",
@@ -88,7 +92,6 @@ const foods: Record<string, string> = {
   पराठा: "paratha",
   बर्गर: "burger",
   "राजमा चावल": "rajma chawal",
-  "छोले भटूरे": "chole bhature",
 };
 const cities: Record<string, string> = {
   दिल्ली: "Delhi",
@@ -156,7 +159,6 @@ const commands: Record<string, string> = {
   "और बताओ": "show more",
   "इसे हटाओ": "remove it",
   "इसे जोड़ो": "add it",
-  "दूसरा जोड़ो": "add the second one",
   "मुझे भूख लगी है": "I am hungry",
   "भूख लगी है": "I am hungry",
   बारिश: "it is raining",
@@ -169,6 +171,15 @@ const commands: Record<string, string> = {
   "कम तीखा": "less spicy",
   "कुछ सस्ता दिखाओ": "show something cheaper",
 };
+for (const [place, forms] of Object.entries({
+  first: ["पहला", "पहली"],
+  second: ["दूसरा", "दूसरी"],
+  third: ["तीसरा", "तीसरी"],
+}))
+  for (const form of forms)
+    for (const which of ["", form.endsWith("ा") ? " वाला" : " वाली"])
+      for (const verb of ["जोड़ो", "जोड़ दो"])
+        commands[form + which + " " + verb] = "add the " + place + " one";
 const numbers = new Map(
   "एक दो तीन चार पाँच छह सात आठ नौ दस ग्यारह बारह तेरह चौदह पंद्रह सोलह सत्रह अठारह उन्नीस बीस"
     .split(" ")
@@ -239,7 +250,8 @@ const cuisines = dictionary({
   "नॉर्थ इंडियन": "north indian",
   चाइनीज़: "chinese",
   चाइनीज: "chinese",
-  चीनी: "chinese",
+  // On its own this word also means sugar.
+  "चीनी खाना": "chinese",
   "स्ट्रीट फूड": "street food",
   हेल्दी: "healthy",
   डेज़र्ट: "desserts",
@@ -294,11 +306,47 @@ const negatives = [
   "छोड़कर",
   "मत देना",
   "ना देना",
+  "मत दो",
+  "ना दो",
   "नहीं चाहिए",
   "मत",
   "ना",
   "नहीं",
 ].map(norm);
+/** Diets that a person can state about themselves. The others name a dish. */
+const own = ["veg", "vegetarian", "jain", "eggetarian"];
+/** "2 food" or "give me food" cannot be told apart, so दो needs a real dish. */
+const general =
+  /^(?:food|something|something nice|anything|dessert|chicken|paneer)$/;
+/** Only after these does a closing ना mean "please". */
+const requests = new Set(
+  "दो दिखाओ दिखाइए बताओ सुझाओ जोड़ो मंगाओ खिलाओ करो डालो दीजिए दीजिये"
+    .split(" ")
+    .map(norm),
+);
+/** With any of these in the message, ना may be the word that forbids something. */
+const guarded = new Set(
+  [
+    ...[...allergen.keys()].flatMap((k) => k.split(" ")),
+    ...negatives.flatMap((k) => k.split(" ")),
+    ..."न बिना एग सिवाय सिवा मना खाता खाती".split(" "),
+  ]
+    .map(norm)
+    // These only join the words above.
+    .filter((w) => !["के", "की", "से", "है", "दो", "देना", "चाहिए"].includes(w)),
+);
+const known = new Set(
+  [
+    ...[allergen, menu, actions, cuisines, attrs, locationNames, variants]
+      .concat(command as never, numbers as never)
+      .flatMap((table) => [...table.keys()]),
+    ...negatives,
+    "बिना के और या कृपया प्लीज प्लीज़ मुझे मेरे लिए please कार्ट में से थोड़ा कम ₹ रुपये रुपए रुपया",
+    "मिनट minutes अंदर तक कर दो भाई आज प्लेट लोगों मैं हूँ हूं क्या मिलेगा मिलेगी मिलेंगे ना",
+  ]
+    .flatMap((phrase) => phrase.split(" "))
+    .map(norm),
+);
 
 export function requestHindi(
   raw: string,
@@ -308,19 +356,31 @@ export function requestHindi(
   const input = norm(raw).replace(/[०-९]/g, (c) =>
     String(c.charCodeAt(0) - 2406),
   );
+  let words: string[] = [];
   const fail = (word: string) => {
-    unknown?.(word);
+    // A word that nobody knows explains more than the place where reading stopped.
+    unknown?.(words.find((w) => !known.has(w) && !/^₹?\d+$/.test(w)) ?? word);
     return undefined;
   };
   if (/\d[.,]\d/.test(input)) return fail(input);
   const question = input.includes("?");
-  const s = input
+  let s = input
     .replace(/[,।.!?]+/g, " ")
     .trim()
     .replace(/\s+/g, " ");
+  words = s.split(" ");
+  // "Show me, will you": a last ना is polite only when nothing could be forbidden.
+  if (
+    words.length > 2 &&
+    words.at(-1) === "ना" &&
+    requests.has(words.at(-2)!) &&
+    !words.slice(0, -1).some((w) => guarded.has(w))
+  ) {
+    words.pop();
+    s = words.join(" ");
+  }
   const exact = command.get(s);
   if (exact && (!question || /^(show|view|where)/.test(exact))) return exact;
-  const words = s.split(" ");
   let i = 0;
   function match<T>(table: Map<string, T>) {
     for (let len = Math.min(5, words.length - i); len; len--) {
@@ -343,7 +403,14 @@ export function requestHindi(
   // An exclusion consumes a complete known list and a marker, or consumes nothing.
   const excluded = new Set<string>();
   let declaration = false;
-  function exclusion() {
+  /** Whether a dish, or a word that describes one, comes next. */
+  function dishNext() {
+    const at = i;
+    const found = match(menu) ?? match(attrs) ?? match(cuisines);
+    i = at;
+    return found !== undefined;
+  }
+  function exclusion(): boolean | "unclear" {
     const start = i;
     const prefix = eat("बिना");
     const list: string[] = [];
@@ -370,6 +437,14 @@ export function requestHindi(
       return false;
     }
     if (prefix) eat("के");
+    // "No peanuts, two dosa" is only clear with its comma.
+    if (marker === "नहीं" && words[i] === "दो" && !/नहीं\s*[,।.]/.test(input))
+      return "unclear";
+    // "Don't give peanuts, dosa" or "no peanuts, two dosa".
+    if (/^(?:मत|ना) दो$/.test(marker) && dishNext()) return "unclear";
+    // "सोया नहीं" on its own also means "did not sleep".
+    if (words.length === i && start === 0 && /^सोया (?:नहीं|मत|ना)$/.test(s))
+      return "unclear";
     if (marker.includes("एलर्जी")) declaration = true;
     for (const a of list) excluded.add(a);
     return true;
@@ -381,13 +456,63 @@ export function requestHindi(
     taste = "",
     cuisine = "",
     qty = 0,
+    people = 0,
     time = 0,
     budget = 0,
-    cart = false;
+    cart = false,
+    two = false,
+    declared = "",
+    asked = false,
+    available = false;
   const description: string[] = [];
+  /** Whether दो at this place can only be the verb: nothing after it is counted. */
+  function gives() {
+    const at = i++;
+    const place = match(locationNames);
+    const end =
+      i === words.length ||
+      (place !== undefined && eat("में") !== undefined) ||
+      exclusionNext();
+    i = at;
+    return end;
+  }
+  function exclusionNext() {
+    const at = i;
+    const before = [...excluded];
+    const said = declaration;
+    const found = exclusion() === true;
+    i = at;
+    excluded.clear();
+    before.forEach((a) => excluded.add(a));
+    declaration = said;
+    return found;
+  }
   while (i < words.length) {
     const word = words[i];
-    if (exclusion()) continue;
+    const refused = exclusion();
+    if (refused === "unclear") return fail(word);
+    if (refused) continue;
+    // A friendly word at the start. "My brother" needs more words than this.
+    if (i === 0 && eat("भाई")) continue;
+    if (i <= 1 && eat("आज")) continue;
+    if (i === 0 && eat("क्या")) {
+      asked = true;
+      continue;
+    }
+    if (eat("मिलेगा", "मिलेगी", "मिलेंगे")) {
+      if (action || !dish) return fail(word);
+      action = "show";
+      available = true;
+      continue;
+    }
+    if (eat("मैं")) {
+      const mine = match(attrs);
+      if (!mine || !own.includes(mine) || diet || !eat("हूँ", "हूं"))
+        return fail(word);
+      declared = diet = mine;
+      description.push(mine);
+      continue;
+    }
     if (word === "बिना") return fail(words[i + 1] ?? word);
     if (eat("कृपया", "प्लीज", "प्लीज़", "मुझे", "मेरे लिए", "please")) continue;
     if (eat("कार्ट में", "कार्ट से")) {
@@ -401,6 +526,12 @@ export function requestHindi(
     }
     if (word === "कुछ" && attrs.has(words[i + 1])) {
       i++;
+      continue;
+    }
+    // "दो" gives at the end of a request and counts everywhere else.
+    if (word === "दो" && dish && !action && gives()) {
+      i++;
+      action = "order";
       continue;
     }
     const verb = match(actions);
@@ -434,8 +565,20 @@ export function requestHindi(
         budget = n;
         continue;
       }
+      if (n <= 20 && eat("लोगों के लिए")) {
+        if (people) return fail(word);
+        people = n;
+        continue;
+      }
       if (qty || n > 20) return fail(word);
       qty = n;
+      const plate = eat("प्लेट");
+      if (plate && !dish && !dishNext()) return fail(plate);
+      // Before its dish, दो has to stand right next to it.
+      if (word === "दो" && !dish) {
+        if (!plate && !dishNext() && words[i] !== "कर") return fail(word);
+        two = true;
+      }
       continue;
     }
     if (rupee) return fail(word);
@@ -491,21 +634,30 @@ export function requestHindi(
       return "make it " + qty;
     return fail(word);
   }
+  if (asked !== (asked && available)) return fail("क्या");
   if (question && action !== "show") return fail("?");
+  if (people && qty) return fail("लोगों");
   if (cart && action !== "add" && action !== "remove") return fail("कार्ट");
   const exclude = [...excluded].join(" and ");
   if (
     !dish &&
     !action &&
     !qty &&
+    !people &&
     !city &&
     !budget &&
     !time &&
-    !description.length &&
+    description.length === (declared ? 1 : 0) &&
     !cuisine &&
-    exclude
+    (exclude || declared)
   )
-    return (declaration ? "I am allergic to " : "without ") + exclude;
+    return [
+      declared && "I am " + declared,
+      exclude && (declaration ? "I am allergic to " : "without ") + exclude,
+    ]
+      .filter(Boolean)
+      .join(", ");
+  if (two && (!dish || general.test(dish))) return fail("दो");
   if (!dish && (taste || diet || cuisine)) dish = "food";
   if (!dish) return fail(s);
   if (
@@ -534,6 +686,7 @@ export function requestHindi(
     ...description,
     cuisine,
     dish,
+    people ? "for " + people : "",
     action === "add" ? "to cart" : "",
     city && "in " + city,
     time ? "within " + time + " minutes" : "",
@@ -553,17 +706,151 @@ const labels: Record<string, string> = {
   gluten: "ग्लूटेन",
   shellfish: "शेलफ़िश",
 };
-// Only translate known server wording. Keep unfamiliar warnings verbatim.
-export function hindiReply(text: string) {
-  return text
-    .replace("Your cart is empty.", "आपका कार्ट खाली है।")
-    .replace("Which dish would you like to add?", "आप क्या जोड़ना चाहेंगे?")
-    .replace("Cart updated.", "कार्ट अपडेट हुआ।")
-    .replace("You now have", "अब आपके कार्ट में है")
-    .replace("Subtotal", "कुल राशि")
-    .replace("Nothing has been placed.", "ऑर्डर नहीं हुआ है।")
-    .replace("Which city", "कौन सा शहर")
-    .replace(/₹(\d+)/g, "$1 रुपये");
+/** Every word for a dish that a message may use, generated plurals included. */
+export const menuWords = () => [...menu];
+const catalogueNames = new Map(
+  Object.entries(dishNames).map(([hindi, name]) => [name, hindi]),
+);
+/** Kinds of dish that a list may be about, such as "3 dosa picks". */
+const spokenNames = new Map([
+  ...Object.entries({
+    dosa: "डोसा",
+    idli: "इडली",
+    vada: "वड़ा",
+    biryani: "बिरयानी",
+    paneer: "पनीर",
+    chicken: "चिकन",
+    dal: "दाल",
+    khichdi: "खिचड़ी",
+    paratha: "पराठा",
+  }),
+  ...catalogueNames,
+]);
+const sizes = new Map(
+  Object.entries({
+    regular: "रेगुलर",
+    combo: "कॉम्बो",
+    special: "स्पेशल",
+    large: "लार्ज",
+    coastal: "कोस्टल",
+  }),
+);
+/** The Hindi name of a dish with its size, or nothing when a part has none. */
+export function hindiName(name: string) {
+  const [plain, ...rest] = name.toLowerCase().split(/\s*\(/);
+  const parts = [
+    catalogueNames.get(plain.trim()),
+    ...rest.map((size) => sizes.get(size.replace(/\)\s*$/, ""))),
+  ];
+  return parts.every((p) => p !== undefined) ? parts.join(" ") : undefined;
+}
+const spokenCities = new Map(
+  Object.entries(cities).map(([hindi, city]) => [city, hindi]),
+);
+const kitchens = new Map(
+  Object.entries({
+    "south indian": "दक्षिण भारतीय खाना",
+    "north indian": "उत्तर भारतीय खाना",
+    chinese: "चाइनीज़ खाना",
+    "street food": "स्ट्रीट फूड",
+    healthy: "हेल्दी खाना",
+    desserts: "मिठाई",
+    seafood: "सीफूड",
+    biryani: "बिरयानी",
+  }),
+);
+type Words = [RegExp, (...parts: string[]) => string | undefined][];
+const allergenList = (list: string) => {
+  const names = list.split(/, | or /).map((x) => labels[x.replace(" ", "_")]);
+  return names.every(Boolean) ? names.join(", ") : undefined;
+};
+const limits: Words = [
+  [/^vegetarian$/, () => "शाकाहारी"],
+  [/^Jain-friendly$/, () => "जैन"],
+  [/^vegetarian or egg$/, () => "शाकाहारी या अंडा"],
+  [/^non-vegetarian$/, () => "मांसाहारी"],
+  [
+    /^with no listed (.+)$/,
+    (list) => {
+      const names = allergenList(list);
+      return names && "सूची में नहीं: " + names;
+    },
+  ],
+  [/^spice (\d) or more$/, (n) => "तीखापन " + n + " या ज़्यादा"],
+  [/^spice (\d) or less$/, (n) => "तीखापन " + n + " या कम"],
+  [/^up to ₹(\d+) in total$/, (n) => "कुल " + n + " रुपये तक"],
+  [/^up to ₹(\d+) each$/, (n) => "हर एक " + n + " रुपये तक"],
+];
+const sentences: Words = [
+  [/^Your cart is empty$/, () => "आपका कार्ट खाली है"],
+  [/^It is empty now$/, () => "अब कार्ट खाली है"],
+  [/^Your cart is unchanged$/, () => "आपका कार्ट नहीं बदला"],
+  [/^Which dish would you like to add\?$/, () => "आप क्या जोड़ना चाहेंगे?"],
+  [/^Cart updated$/, () => "कार्ट अपडेट हुआ"],
+  [/^Nothing has been placed$/, () => "ऑर्डर नहीं हुआ है"],
+  [/^Subtotal ₹(\d+)$/, (n) => "कुल राशि " + n + " रुपये"],
+  [
+    /^You now have (.+)$/,
+    (list) => {
+      const items = list.split(/, (?=\d+ × )/).map((item) => {
+        const [, count, name] = /^(\d+) × (.+)$/.exec(item) ?? [];
+        const said = name && hindiName(name);
+        return said && count + " " + said;
+      });
+      return items.every(Boolean)
+        ? "अब आपके कार्ट में है " + items.join(", ")
+        : undefined;
+    },
+  ],
+  [
+    /^Here(?: again)? (?:is|are) (\d+) (more )?(?:([a-z ]+) )?picks?(?: in ([A-Z][a-z]+))?(?:: (.+))?$/,
+    (count, more, what, city, list) => {
+      const dish = what && (spokenNames.get(what) ?? kitchens.get(what));
+      const place = city && spokenCities.get(city);
+      // Commas also separate the allergens of one limit.
+      const said = list
+        ?.split(/, (?=vegetarian|Jain|non-veg|with no|spice|up to|an est)/)
+        .map((limit) => translate(limits, limit));
+      if ((what && !dish) || (city && !place) || said?.some((x) => !x)) return;
+      return [
+        place && place + " में",
+        dish && dish + " के",
+        count,
+        more && "और",
+        "विकल्प" + (said ? ", " + said.join(", ") : ""),
+      ]
+        .filter(Boolean)
+        .join(" ");
+    },
+  ],
+];
+function translate(words: Words, text: string) {
+  for (const [pattern, say] of words) {
+    const found = pattern.exec(text);
+    if (found) return say(...found.slice(1));
+  }
+}
+/**
+ * The whole reply in Hindi, or nothing when any part of it has no Hindi words. The
+ * caller then reads all of it in English, so that one reply never mixes the two.
+ */
+export function hindiSpeech(
+  text: string,
+  picks: Parameters<typeof hindiSummary>[0] = [],
+) {
+  const parts = text
+    .trim()
+    .split(/(?<=[.?!])\s+/)
+    .map((part) => translate(sentences, part.replace(/\.$/, "")));
+  if (!text.trim() || parts.some((p) => !p)) return;
+  if (
+    picks.some((p) => !hindiName(p.name) || p.allergens.some((a) => !labels[a]))
+  )
+    return;
+  return (
+    parts.map((p) => (p!.endsWith("?") ? p : p + "।")).join(" ") +
+    (picks.length ? " " + hindiSummary(picks) : "")
+  );
 }
 export function hindiSummary(
   picks: readonly {
@@ -576,7 +863,7 @@ export function hindiSummary(
     picks
       .map(
         (p) =>
-          p.name +
+          (hindiName(p.name) ?? p.name) +
           "। " +
           p.total +
           " रुपये। सूचीबद्ध एलर्जेन: " +
