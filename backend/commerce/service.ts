@@ -204,6 +204,7 @@ export async function checkout(
     speed,
     maxEta,
     group?.filters ?? owner.safety.filters,
+    !!group,
   );
   const { total } = preview;
   const delivery = owner.addresses.find((a) => a.active) ?? {

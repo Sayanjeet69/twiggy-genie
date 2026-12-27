@@ -1,18 +1,19 @@
-import type { PickCard } from "../../shared/genie.js";
+import type { Gap } from "../catalogue/service.js";
+import {
+  dietNames as diets,
+  nameOf,
+  type PickCard,
+} from "../../shared/genie.js";
 import type { Preferences } from "../commerce/input.js";
 import type { Aspect } from "./intent.js";
 import type { Filters } from "./policy.js";
 
 // The fixed sentences above the cards. They state only what the code has checked.
-const diets = {
-  veg: "vegetarian",
-  jain: "Jain-friendly",
-  egg: "egg dishes",
-  eggetarian: "vegetarian or egg",
-  nonveg: "non-vegetarian",
-};
 const list = (items: string[]) =>
   items.join(", ").replace(/, ([^,]+)$/, " and $1");
+
+const either = (items: string[]) =>
+  items.join(", ").replace(/, ([^,]+)$/, " or $1");
 
 /** Every active limit, as in ": vegetarian, up to ₹300 in total". */
 export function limitsOf(filters: Filters, saved: Preferences) {
@@ -37,6 +38,47 @@ export function limitsOf(filters: Filters, saved: Preferences) {
         (saved.lat === null ? " from the city centre, not your address" : ""),
   ].filter((s): s is string => !!s);
   return limits.length ? ": " + limits.join(", ") : "";
+}
+const proper = /\b(?:chinese|(?:north|south) indian|hyderabadi|mysore)\b/g;
+/** Why nothing matched, in words that the catalogue read has proven. */
+export function absence(label: string, quoted: boolean, gap: Gap, f: Filters) {
+  const lead = "No open restaurant " + (quoted ? "has “" + label + "” " : "");
+  const { city, here, cities, limits, elsewhere } = gap;
+  if (here === "no" && !elsewhere && quoted)
+    return lead + "in " + city + " or any other city.";
+  const many = /(?:noodles|desserts)$/.test(label);
+  const name = label.replace(proper, (words) =>
+    words.replace(/\b[a-z]/g, (c) => c.toUpperCase()),
+  );
+  const start = lead + (quoted ? "that matches" : "matches") + " all filters";
+  if (here === "open") {
+    const without = (f.excludeAllergens ?? []).map(nameOf);
+    const reasons = {
+      diet: "as " + (f.diet ? diets[f.diet] : "asked"),
+      excludeAllergens: "without listed " + either(without),
+      maxTotal: "within ₹" + f.maxTotal + " in total",
+      maxPrice: "at ₹" + f.maxPrice + " or less each",
+      maxEta: "within the " + f.maxEta + " minute ETA limit",
+      minSpice: "with spice " + f.minSpice + " or more",
+      maxSpice: "with spice " + f.maxSpice + " or less",
+      minDishRating: "with a dish rating of " + f.minDishRating + " or more",
+      minRestaurantRating:
+        "from a restaurant rated " + f.minRestaurantRating + " or more",
+    };
+    return limits.length
+      ? `${start}: ${name} ${many ? "are" : "is"} on the menu in ${city}, but not ${either(limits.map((l) => reasons[l]))}.`
+      : start + ".";
+  }
+  return (
+    `${start}: ${name} ${many ? "aren’t" : "isn’t"} available in ${city}` +
+    (here === "closed"
+      ? " right now, because the restaurants that have it are not taking orders"
+      : "") +
+    "." +
+    (cities.length
+      ? ` You can find ${many ? "them" : "it"} in ${list(cities)}.`
+      : "")
+  );
 }
 const openings = {
   "": "Here",

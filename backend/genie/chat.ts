@@ -6,6 +6,7 @@ import { CommerceError } from "../commerce/input.js";
 import { limiter } from "../commerce/routes.js";
 import { mcpCredential, type Commerce } from "../commerce/service.js";
 import type { Vocabulary } from "../catalogue/names.js";
+import type { Catalogue } from "../catalogue/service.js";
 import type { City, WeatherSource } from "../catalogue/weather.js";
 import { location } from "../commerce/rules.js";
 import { behindProxy } from "../network.js";
@@ -43,6 +44,7 @@ export function chat(
   origin?: string,
   names?: () => Promise<Vocabulary>,
   weather?: WeatherSource,
+  gap?: Catalogue["gap"],
 ) {
   const threads = new Map<string, Thread>();
   const digest = (token: string) =>
@@ -174,6 +176,18 @@ export function chat(
         confirmed,
         venue: identity.venue,
         active: identity.active,
+        gap: ({ excludeAllergens = [], ...rest }: Memory["filters"]) =>
+          gap?.({
+            page: 1,
+            limit: 1,
+            quantity: 1,
+            minSpice: 0,
+            maxSpice: 5,
+            ...rest,
+            excludeAllergens,
+            lat: identity.preferences.lat ?? undefined,
+            lng: identity.preferences.lng ?? undefined,
+          }) ?? Promise.resolve(undefined),
       });
       const prompt = message.replace(/\b[a-f0-9-]{36}\b/gi, "[order ID]");
       // Without the names a search still works, only less precisely.

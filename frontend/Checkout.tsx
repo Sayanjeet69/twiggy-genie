@@ -36,30 +36,22 @@ export function affirmative(message: string) {
     message.trim().replace(/[ \t]+/g, " "),
   );
 }
+/** The review card beside it lists prices, allergens, limits and warnings. */
 export function reviewText(r: Review) {
   return [
-    r.restaurant.name + " · " + r.restaurant.city,
-    ...r.items.map(
-      (i) =>
-        i.quantity +
-        " × " +
-        i.name +
-        " at ₹" +
-        i.unitPrice +
-        " each (listed allergens: " +
-        (i.allergens?.join(", ") || "none") +
-        ")",
-    ),
+    r.items.map((i) => i.quantity + " × " + i.name).join(", ") +
+      " from " +
+      r.restaurant.name +
+      ".",
     "Total ₹" +
       r.total +
-      ". Estimated ETA " +
+      ", ETA " +
       (r.eta.minutes === null
         ? "unknown"
         : r.eta.minutes + " min" + about(r.eta)) +
       ".",
-    ...r.warnings,
     r.extraRequired ? "Two separate confirmations required." : "",
-    "Place this order? Reply Yes to confirm.",
+    "Allergens and your limits are in the review. Place this order? Reply Yes to confirm.",
   ]
     .filter(Boolean)
     .join(" ");

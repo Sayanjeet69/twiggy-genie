@@ -80,7 +80,14 @@ export function createApp(
   }
   const genie =
     shop && service
-      ? chat(shop, brain, publicOrigin, service.names, site.weather)
+      ? chat(
+          shop,
+          brain,
+          publicOrigin,
+          service.names,
+          site.weather,
+          service.gap,
+        )
       : undefined;
   if (shop)
     app.use(

@@ -15,10 +15,33 @@ import {
   origin,
 } from "./delivery.js";
 import { vocabulary, type Vocabulary } from "./names.js";
-import type { Listing, Search } from "./query.js";
+import { centres, type Listing, type Search } from "./query.js";
 import { dietMatches } from "../../shared/diet.js";
 export { dietMatches };
 
+const limitKeys = [
+  "diet",
+  "excludeAllergens",
+  "maxTotal",
+  "maxPrice",
+  "maxEta",
+  "minSpice",
+  "maxSpice",
+  "minDishRating",
+  "minRestaurantRating",
+] as const;
+type Limit = (typeof limitKeys)[number];
+export type Gap = {
+  city: City;
+  /** Sold in the city, sold only where no orders are taken now, or not at all. */
+  here: "open" | "closed" | "no";
+  /** Whether any other city has it on a menu. */
+  elsewhere: boolean;
+  /** Up to three other cities where it can be ordered within the user's diet. */
+  cities: City[];
+  /** Each of these alone leaves none in the city. */
+  limits: Limit[];
+};
 function summary(r: Venue, now: Date) {
   const state = availability(r.is_open, r.open_hours, now);
   return {
@@ -234,6 +257,71 @@ export function catalogue(
       ...(restaurant ? { restaurant } : {}),
     };
   }
+  /**
+   * Why a dish or cuisine has no match in the city, from a fresh read and the same
+   * search rules. A limit is named only when it alone rules out every dish there.
+   */
+  async function gap(q: Search): Promise<Gap | undefined> {
+    const city = (q.city ?? customer(q)?.city) as City | undefined;
+    if (!city || (!q.q && !q.cuisine)) return;
+    const rows = await load({}, true);
+    const local = catalogue(
+      async (where) => rows.filter((r) => !where.city || r.city === where.city),
+      now,
+      speed,
+    );
+    const { q: name, cuisine, quantity, lat, lng } = q;
+    const count = async (place: City, limits: Partial<Search>) =>
+      (await local.dishes({
+        page: 1,
+        limit: 1,
+        q: name,
+        cuisine,
+        city: place,
+        quantity,
+        excludeAllergens: [],
+        minSpice: 0,
+        maxSpice: 5,
+        ...limits,
+      }))!.total;
+    const sold = rows.filter(
+      (r) =>
+        matches(r, cuisine) &&
+        r.dishes.some((d) => !name || d.name.toLowerCase().includes(name)),
+    );
+    const open = (await count(city, {})) > 0;
+    const limits: Limit[] = [];
+    const cities: City[] = [];
+    if (open) {
+      for (const key of limitKeys)
+        if (
+          q[key] !== undefined &&
+          !(await count(city, {
+            [key]: q[key],
+            // Only an estimate depends on where the user is.
+            ...(key === "maxEta" ? { lat, lng } : {}),
+          }))
+        )
+          limits.push(key);
+    } else
+      for (const place of Object.keys(centres).sort() as City[])
+        // A city is no help when its dish breaks the user's diet or allergies.
+        if (
+          place !== city &&
+          (await count(place, {
+            diet: q.diet,
+            excludeAllergens: q.excludeAllergens,
+          }))
+        )
+          cities.push(place);
+    return {
+      city,
+      here: open ? "open" : sold.some((r) => r.city === city) ? "closed" : "no",
+      elsewhere: sold.some((r) => r.city !== city),
+      cities: cities.slice(0, 3),
+      limits,
+    };
+  }
   let known: { names: Promise<Vocabulary>; until: number } | undefined;
   /** Every catalogue name, read at most once in ten minutes. */
   function names() {
@@ -249,6 +337,6 @@ export function catalogue(
     }
     return known.names;
   }
-  return { list, dishes, names };
+  return { list, dishes, names, gap };
 }
 export type Catalogue = ReturnType<typeof catalogue>;

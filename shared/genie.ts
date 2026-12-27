@@ -18,6 +18,14 @@ const spoken: Record<string, string> = {
   peanut: "peanuts",
   tree_nut: "tree nuts",
 };
+/** How a diet is written for the user, in a list of limits and in a review. */
+export const dietNames: Record<RequestedDiet, string> = {
+  veg: "vegetarian",
+  jain: "Jain-friendly",
+  egg: "egg dishes",
+  eggetarian: "vegetarian or egg",
+  nonveg: "non-vegetarian",
+};
 export const nameOf = (term: string) => spoken[term] ?? term;
 export const avoidQuestion = (term: string) =>
   "Do you need to avoid " + nameOf(term) + "?";

@@ -268,7 +268,7 @@ function cartOf(g: Group, safe: boolean) {
 /** Prices, availability, city and time, without the dietary rules. */
 function priced(g: Group, at: Date, speed: number) {
   const { preferences, filters } = cartOf(g, false);
-  return quote(together(g.rows), preferences, at, speed, null, filters);
+  return quote(together(g.rows), preferences, at, speed, null, filters, true);
 }
 function heldError(g: Group, me: Member) {
   return me.policy.held

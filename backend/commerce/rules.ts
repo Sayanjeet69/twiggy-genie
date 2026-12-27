@@ -11,6 +11,7 @@ import {
   origin,
 } from "../catalogue/delivery.js";
 import { preferenceFilter, dietMatches } from "../../shared/diet.js";
+import { dietNames, nameOf } from "../../shared/genie.js";
 import { CommerceError, type Preferences } from "./input.js";
 
 import type { Safety } from "./safety.js";
@@ -86,6 +87,28 @@ export function cartWarnings(
         " IST).",
   ].filter((w) => w !== undefined);
 }
+/**
+ * The diet and allergy limits that this review was checked against, from the profile
+ * and from the chat. An empty list of allergies was declared. Null was never asked.
+ */
+function limitLines(p: Preferences, f: Safety["filters"]) {
+  // A saved "nonveg" restricts nothing.
+  const diets = [preferenceFilter(p.diet), f.diet].filter((d) => !!d);
+  const avoided = [...(p.exclusions ?? []), ...(f.excludeAllergens ?? [])];
+  const once = (names: string[]) => [...new Set(names)].join(", ");
+  return [
+    diets.length
+      ? "Diet applied: " + once(diets.map((d) => dietNames[d])) + "."
+      : p.diet
+        ? ""
+        : "No dietary preference specified.",
+    avoided.length
+      ? "Allergens avoided: " + once(avoided.map(nameOf)) + "."
+      : p.exclusions
+        ? "No known allergies, as you told Twiggy."
+        : "Allergy information not provided.",
+  ].filter(Boolean);
+}
 export function quote(
   lines: Line[],
   p: Preferences,
@@ -93,6 +116,8 @@ export function quote(
   speed: number,
   maxEta: number | null,
   f: Safety["filters"] = {},
+  /** A group order. Its limits belong to several people, so none is named. */
+  shared = false,
 ) {
   const r = lines[0];
   if (!r) throw new CommerceError(409, "Cart is empty.");
@@ -155,8 +180,7 @@ export function quote(
     "Allergens reflect catalogue labels only. Cross-contact is unknown.",
     "Total is the item subtotal only. No taxes or fees are simulated.",
   ];
-  if (!p.diet) warnings.push("No dietary preference specified.");
-  if (p.exclusions === null) warnings.push("Allergy information not provided.");
+  if (!shared) warnings.push(...limitLines(p, f));
   if (!from) warnings.push("No city or coordinates provided. ETA unknown.");
   else if (from.approximate)
     warnings.push(

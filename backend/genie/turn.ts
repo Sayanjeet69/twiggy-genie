@@ -24,6 +24,7 @@ import {
 import type { Plan } from "./provider.js";
 import { isSide, related } from "./related.js";
 import { suits } from "../catalogue/context.js";
+import type { Gap } from "../catalogue/service.js";
 import type { Weather } from "../catalogue/weather.js";
 import type { WeatherRequest } from "./weather.js";
 import { foodRequest, grounded, settles, type Request } from "./request.js";
@@ -42,6 +43,7 @@ import {
   type Ordering,
 } from "./intent.js";
 import {
+  absence,
   arrival,
   chosen,
   compared,
@@ -58,6 +60,8 @@ export type Memory = {
   menu?: string;
   /** Which cuisine sells each catalogue dish. */
   cuisines?: Record<string, string>;
+  /** Reads why nothing in the city matched these filters. */
+  gap?: (filters: Filters) => Promise<Gap | undefined>;
   /** Dishes named in the latest message, in catalogue spelling. */
   named?: string[];
   /** The cart version that the current picks were checked against. */
@@ -1668,25 +1672,39 @@ async function discover(
     // The next message may change the limit that stood in the way.
     state.pending = order;
     if (order) state.wanted = { q: filters.q, cuisine, restaurant };
+    // Say which dish is missing. It is always the user's own wording.
+    const dish = /^[a-z][a-z '-]{0,60}$/.test(filters.q ?? "")
+      ? filters.q
+      : !filters.q && cuisine
+        ? cuisine +
+          (/^(?:biryani|desserts)$|food$/.test(cuisine) ? "" : " food")
+        : undefined;
+    const gap = dish
+      ? await state.gap?.(filters).catch(() => undefined)
+      : undefined;
     const answer = await alternatives(
       state,
-      "No open restaurant " +
-        // Say which dish is missing. It is always the user's own wording.
-        (/^[a-z][a-z '-]{0,60}$/.test(filters.q ?? "")
-          ? "has “" + filters.q + "” that "
-          : "") +
-        "matches all filters" +
-        (filters.maxEta
-          ? " including the " + filters.maxEta + " minute ETA limit"
-          : "") +
-        (filters.maxTotal ? " within ₹" + filters.maxTotal : "") +
-        ".",
+      dish && gap
+        ? absence(dish, !!filters.q, gap, filters)
+        : "No open restaurant " +
+            (filters.q && dish ? "has “" + dish + "” that " : "") +
+            "matches all filters.",
       saved,
       version,
       call,
       reply,
       Math.max(0, Math.min(3, 4 - used - calls - probes)),
     );
+    // A higher limit does not help when the city has none, or another limit decides.
+    if (
+      gap &&
+      (gap.here !== "open" ||
+        (gap.limits.length &&
+          !gap.limits.some((l) =>
+            ["maxTotal", "maxPrice", "maxEta"].includes(l),
+          )))
+    )
+      return answer;
     // Limits hold for every search, so what lies beyond them is not known here.
     if (
       answer.picks &&
