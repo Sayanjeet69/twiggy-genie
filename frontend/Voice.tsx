@@ -52,6 +52,7 @@ export function useVoice(draft: (text: string) => void) {
   const active = useRef<Recording | undefined>(undefined);
   const speech = useRef<SpeechSynthesisUtterance | undefined>(undefined);
   const [recording, setRecording] = useState(false);
+  const [hindi, setHindi] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const [notice, setNotice] = useState("");
   const [interim, setInterim] = useState("");
@@ -110,7 +111,7 @@ export function useVoice(draft: (text: string) => void) {
       const current = () => active.current === now && now.mic === mic;
       now.mic = mic;
       // Dictated restrictions must arrive in a script the policy can read.
-      mic.lang = "en-IN";
+      mic.lang = hindi ? "hi-IN" : "en-IN";
       mic.interimResults = true;
       mic.continuous = true;
       mic.onresult = (e) => {
@@ -221,15 +222,19 @@ export function useVoice(draft: (text: string) => void) {
     draft(now.start);
     finish("");
   }
-  function speak(answer: string) {
+  function speak(answer: string, inHindi = false) {
     if (!canSpeak || !answer) return;
     interrupt();
     try {
       const utterance = new window.SpeechSynthesisUtterance(answer);
-      utterance.lang = "en-IN";
+      utterance.lang = inHindi ? "hi-IN" : "en-IN";
       const local = synth
         .getVoices()
-        .find((v) => v.localService && v.lang.startsWith("en"));
+        .find(
+          (v) =>
+            v.localService &&
+            v.lang.toLowerCase().startsWith(inHindi ? "hi" : "en"),
+        );
       if (local) utterance.voice = local;
       speech.current = utterance;
       setSpeaking(true);
@@ -247,6 +252,11 @@ export function useVoice(draft: (text: string) => void) {
     }
   }
   return {
+    hindi,
+    toggleHindi: () => {
+      silence();
+      setHindi(!hindi);
+    },
     begin,
     interrupt,
     recording,
@@ -279,7 +289,13 @@ export function Microphone({
       type="button"
       className="microphone"
       disabled={busy && !voice.recording}
-      title={voice.recording ? "Stop recording" : "Dictate in English"}
+      title={
+        voice.recording
+          ? "Stop recording"
+          : voice.hindi
+            ? "हिंदी में बोलें"
+            : "Dictate in English"
+      }
       onClick={() => (voice.recording ? voice.stop() : voice.begin(text))}
     >
       <Icon name="mic" />

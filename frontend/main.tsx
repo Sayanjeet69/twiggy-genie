@@ -1,3 +1,4 @@
+import { requestHindi, hindiSummary } from "./Hindi.js";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -471,6 +472,9 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
       (typed && message.length > longest)
     )
       return;
+    const original = message;
+    if (typed && /[\u0900-\u097f]/.test(message))
+      message = requestHindi(message) ?? message;
     const yes = /^(?:yes|yes,? switch(?: it)?|switch(?: it)?)[.!]?$/i.test(
       message.trim(),
     );
@@ -508,7 +512,11 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
     if (unsupportedScript.test(message)) {
       // The text may hold a new restriction, so an open review is no longer valid.
       if (!checkout.retry) checkout.clear();
-      setError(scriptNotice);
+      setError(
+        /[\u0900-\u097f]/.test(original)
+          ? "पूरा अनुरोध समझ नहीं आया। कोई बदलाव नहीं किया। " + scriptNotice
+          : scriptNotice,
+      );
       return;
     }
     if (
@@ -527,7 +535,7 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
     setAsked(undefined);
     const item: Turn = {
       id: ++sequence.current,
-      message,
+      message: original,
       answer: "",
       tools: [],
       question: "",
@@ -893,6 +901,9 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
                               <span className="typing" aria-hidden="true" />
                             )}
                           </p>
+                          {voice.hindi && t.spoken && !!t.picks?.length && (
+                            <p lang="hi">{hindiSummary(t.picks)}</p>
+                          )}
                           {!!t.picks?.length && (
                             <Picks
                               picks={t.picks}
@@ -920,7 +931,11 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
                             <button
                               className="listen"
                               disabled={voice.recording}
-                              onClick={() => voice.speak(t.spoken!)}
+                              onClick={() =>
+                                voice.hindi && t.picks?.length
+                                  ? voice.speak(hindiSummary(t.picks), true)
+                                  : voice.speak(t.spoken!)
+                              }
                             >
                               <Icon name="sound" /> Listen to response
                             </button>
@@ -1032,9 +1047,24 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
                     </button>
                   )}
                 </form>
+                {voice.hindi && (
+                  <small lang="hi">
+                    हिंदी में लिखें या बोलें। भेजने से पहले जाँचें। पुष्टि के लिए बटन दबाएँ।
+                  </small>
+                )}
                 <small className="note">
+                  <button
+                    type="button"
+                    aria-pressed={voice.hindi}
+                    disabled={busy || voice.recording}
+                    onClick={voice.toggleHindi}
+                  >
+                    {voice.hindi ? "हिंदी · English" : "Hindi"}
+                  </button>{" "}
                   {voice.supported
-                    ? "English dictation may be processed online. "
+                    ? voice.hindi
+                      ? "आवाज़ ऑनलाइन संसाधित हो सकती है। "
+                      : "English dictation may be processed online. "
                     : "Dictation unavailable in this browser. Type instead. "}
                   {!voice.canSpeak && "Speech playback unsupported. "}
                   Don’t share private details. Verify allergens with the
