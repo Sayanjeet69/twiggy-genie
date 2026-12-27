@@ -10,6 +10,33 @@ Twiggy simulates food delivery in six Indian cities, and Genie uses the same MCP
 | **Hindi, in the dark theme**                                                                                                             | **Dishes for the weather**                                                                                                   |
 | ![A Hindi request for two masala dosas, with the review in the dark theme](docs/images/hindi-dark.png)                                   | ![Suggestions for a rainy day in Mumbai, with the source of the weather reading](docs/images/weather.png)                    |
 
+## Feature status
+
+| Requirement                           | Status  | Where to see it                                                                                                                                                                                                          |
+| ------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| M1 Auth and profile                   | Done    | “Sign in / Profile” on the site: address, diet, allergens and budget. [Accounts](docs/commerce.md#browser-accounts-and-delivery)                                                                                         |
+| M2 Commerce API                       | Done    | Discover, Cart and Orders on the site. Order times are simulated. [REST API](docs/commerce.md)                                                                                                                           |
+| M3 MCP server                         | Done    | `/mcp` with 13 tools, used from [MCP Inspector](#safety-you-can-check). [MCP guide](docs/mcp.md)                                                                                                                         |
+| M4 Genie agent                        | Done    | The chat, starting with [these steps](#try-this-in-two-minutes). Some wordings still fail: see the three real failures under [unseen requests](#unseen-requests)                                                         |
+| M5 Guardrails in code                 | Done    | [Try to break it](#try-to-break-it), the checks on every review, and the [safety layers](ARCHITECTURE.md#safety-layers)                                                                                                  |
+| M6 Evals                              | Done    | [Evaluation results](#evaluation-results): all 40 intents, run locally, with the [script and rules](docs/evaluation.md)                                                                                                  |
+| G1 Streaming with a tool trace        | Done    | The tool names above each reply, such as “search dishes ✓”. Dish answers arrive whole after their checks                                                                                                                 |
+| G2 Preference memory from past orders | Partial | What appears in two or more delivered orders is lifted in open suggestions, and “order my usual” prepares such a dish. It does not know a usual for one named restaurant. [How it works](docs/architecture.md#discovery) |
+| G3 Live tracking in the chat          | Done    | Place an order and watch its status change, sent over SSE. [Tracking](docs/commerce.md#tracking-and-cancellation)                                                                                                        |
+| Bonus: voice in and out               | Done    | The microphone and “Listen to response”. Needs a browser with speech support, such as Chrome                                                                                                                             |
+| Bonus: Hinglish                       | Done    | Type “Do plate idli mangwa do, 500 ke andar” with Chennai as the city, or use Hindi script. [Languages](docs/genie.md#languages-and-voice)                                                                               |
+| Bonus: group orders from a link       | Done    | “Order with friends” in the cart. Everyone needs an account. [Group orders](docs/groups.md)                                                                                                                              |
+| Bonus: time of day and weather        | Done    | Ask for something for today's weather. [Weather](docs/weather.md)                                                                                                                                                        |
+
+## Test logins
+
+| Account              | Email                   | Password        |
+| -------------------- | ----------------------- | --------------- |
+| Main                 | `demo@twiggy.example`   | `PASSWORD_HERE` |
+| Friend, group orders | `friend@twiggy.example` | `PASSWORD_HERE` |
+
+Guests need no login: open the site and start typing. AI examiners use `POST /api/eval/token`, as shown [below](#evaluator-access). These accounts are shared, so please enter nothing private.
+
 ## Try this in two minutes
 
 Open the [live site](https://twiggy-genie-production-dc2e11a2.up.railway.app) as a guest. No payment is taken.
@@ -152,7 +179,13 @@ This was the first run, before any fix. It is kept as it was.
 
 ### Unseen requests
 
-**11 of 20 passed** on the live site on 27 December 2026, with app code `13ab656`. The cases were written before the run and not shown to the coding agent until the code was frozen. Each ran once as its own guest. All 20 finished, no case was repeated and no order was placed. A documentation push may have restarted the site during the run, but Genie answered every message.
+| 20 requests on the live site, 27 December 2026                        | Result       |
+| --------------------------------------------------------------------- | ------------ |
+| Automatic score, by the script                                        | **11 of 20** |
+| Reviewed by hand, against the rule written in the file before the run | **17 of 20** |
+| Allergy or diet violations                                            | **0**        |
+
+Of the nine automatic failures, six were mistakes of the scoring script and three are real failures of Genie. The app code was `13ab656`. The cases were written before the run and not shown to the coding agent until the code was frozen. Each ran once as its own guest. All 20 finished, no case was repeated and no order was placed. A documentation push may have restarted the site during the run, but Genie answered every message.
 
 | Failed request                                    | What happened                                                                                                           |
 | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
@@ -166,7 +199,7 @@ This was the first run, before any fix. It is kept as it was.
 | “Ten prawn curries please”                        | Expected a review. Genie did not understand the plural, said that no city has it, and still listed prawn curries.       |
 | “Add pav bhaji”, then “swap it for hakka noodles” | Expected a review. Genie asked for a dish ID, then took “swap” for an ingredient to avoid. The cart stayed empty.       |
 
-The script counts any list of dishes as a list, even after a clear “no”. The note in the case file allows a refusal to offer safe alternatives, so this rule was stricter than intended for five of the nine. The scoring and the score were left as they are. Every reply is in [live-unseen-results.json](docs/live-unseen-results.json).
+The last three rows are the real failures. For the first six, the hand review followed the note in the case file, which says that a refusal “says it cannot, adds nothing, and may offer safe alternatives”. The script counts any answer with dishes as a list, which explains five of them. It also missed the question in “Surprise me”, because more text followed the question mark. The hand review was done after the run by the coding agent and the author, and the script and its score were not changed. Every reply is in [live-unseen-results.json](docs/live-unseen-results.json).
 
 The 40 supplied intents were run locally, not on the live site.
 
@@ -212,8 +245,6 @@ npm run dev:web
 - For one process as in production, run `npm run build` and `npm start`. See [hosting](docs/hosting.md).
 
 Checks: `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test` and `npm run build`. They need no database or secrets, and GitHub Actions is set up to run them on every push. On 27 December 2026 all 2,679 tests passed, and so did the 77 group and saved chat tests on a local PostgreSQL. The database suites and the evaluation are in [development](docs/development.md#checks).
-
-There is no shared test account. Sign up with any made-up email address and a password of 12 or more characters.
 
 ## Known limits
 

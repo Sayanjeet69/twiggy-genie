@@ -124,7 +124,7 @@ npx tsx scripts/live-check.ts --url https://example.com --cases cases.json   # o
 
 Each case runs once as its own guest, and a failed case is never repeated. Every reply is saved in `.eval/`. If the AI limit is reached it stops, and the same command continues. The exit code is 0 if all passed, 1 for failures and 2 if it stopped early.
 
-On 27 December 2026 it ran 20 unseen requests on the live site. 11 passed, 9 failed and none was repeated. The [README](../README.md#unseen-requests) explains each failure, and [live-unseen-results.json](live-unseen-results.json) holds the cases and every reply.
+On 27 December 2026 it ran 20 unseen requests on the live site. The script passed 11 of 20, and none was repeated. A review by hand against the rule in the case file gives 17 of 20: six failures were mistakes of the script and three are real. No dish broke an allergy or diet rule. The [README](../README.md#unseen-requests) explains each failure, and [live-unseen-results.json](live-unseen-results.json) holds the cases and every reply.
 
 ## Requests and live check, 27 December 2026
 

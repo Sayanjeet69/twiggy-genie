@@ -69,9 +69,45 @@ Food is treated as shared, so everyone's diet and allergies apply to every dish.
 
 The seventh migration, `20261227180000_saved_chat`, adds one table with one row per user. It keeps the conversation for 24 hours, through a refresh and a restart. Approvals, confirmation IDs and tokens are never saved, and an old list is checked again before use. New chat deletes the row. If saving fails, or the table is missing, chat works as before without it.
 
+## Data model
+
+```mermaid
+erDiagram
+  User ||--o| AuthSession : "signs in with"
+  User ||--o| SavedChat : "talks in"
+  User ||--o| Cart : owns
+  Cart ||--o{ CartItem : holds
+  Cart ||--o{ CheckoutConfirmation : "is approved by"
+  CheckoutConfirmation ||--o| Order : creates
+  Order ||--o{ OrderItem : contains
+  Restaurant ||--o{ Dish : sells
+  Restaurant ||--o{ Order : receives
+  Restaurant |o--o{ GroupOrder : serves
+  Dish ||--o{ CartItem : "is in"
+  Dish ||--o{ OrderItem : "is in"
+  Dish ||--o{ GroupContribution : "is in"
+  User ||--o{ GroupOrder : organizes
+  User ||--o{ GroupMember : "joins as"
+  GroupOrder ||--o{ GroupMember : has
+  GroupMember ||--o{ GroupContribution : adds
+  GroupOrder |o--o| Order : becomes
+```
+
+An order cannot exist without the confirmation that created it, and a confirmation creates one order at most. Order items copy the name and price, so a later menu change does not rewrite history. Diet, allergens, budget and saved addresses are fields of `User`. The full definition is in [schema.prisma](database/schema.prisma).
+
 ## Weather
 
 The server reads the current weather for a city centre from Open-Meteo, at most every 15 minutes, and only when `TWIGGY_WEATHER=open-meteo` is set. It moves suitable dishes up among those that already passed every limit. It never adds to the cart or affects checkout. Without a reading, Genie uses the time of day and says that it cannot check the weather. See [weather](docs/weather.md).
+
+## Trade-offs
+
+| Choice                                             | What we gained                                                        | What we gave up                                                    |
+| -------------------------------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Code decides, and the model only suggests a search | A model mistake cannot change a cart, break a limit or place an order | Some ordinary wordings need another try or an extra tap            |
+| A single-use confirmation ID for each exact cart   | Nothing is ordered that the user did not review                       | Every change needs a new review, and an ID ends after five minutes |
+| One always-on process                              | Simple hosting, with streams and rate limits in memory                | No scaling to several instances without shared storage             |
+| A fixed Hindi grammar in the browser               | No model guesses at an allergy, and it needs no AI requests           | A limited vocabulary, with a question for unknown words            |
+| One dish for each chat request                     | Each cart change is small, checked and easy to follow                 | A meal of several dishes takes several messages                    |
 
 ## Limits of this design
 
