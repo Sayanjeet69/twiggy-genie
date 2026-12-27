@@ -43,6 +43,8 @@ const allergies: Record<string, string> = {
   ग्लूटेन: "gluten",
   अंडा: "egg",
   अंडे: "egg",
+  अण्डा: "egg",
+  अण्डे: "egg",
   झींगा: "shellfish",
   काजू: "tree nuts",
   बादाम: "tree nuts",
@@ -67,8 +69,13 @@ export function requestHindi(raw: string): string | undefined {
   if (!/^[\u0900-\u097f0-9₹ ]+$/u.test(s)) return;
   if (commands[s]) return commands[s];
   const allergy = /^(?:मुझे )?(.+) से एलर्जी है$/.exec(s);
-  if (allergy && allergies[allergy[1]])
-    return "I am allergic to " + allergies[allergy[1]];
+  if (allergy) {
+    const terms = allergy[1].split(" और ").map((word) => allergies[word]);
+    if (terms.some((term) => !term)) return;
+    return "I am allergic to " + terms.join(" and ");
+  }
+  const avoid = /^(?:मुझे )?([^ ]+) नहीं चाहिए$/.exec(s);
+  if (avoid && allergies[avoid[1]]) return "without " + allergies[avoid[1]];
   const filters: string[] = [];
   function take(re: RegExp, convert: (key: string) => string | undefined) {
     const m = re.exec(s);
