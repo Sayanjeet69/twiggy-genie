@@ -1,4 +1,4 @@
-import { avoidQuestion, unverified } from "../../shared/genie.js";
+import { avoidQuestion, unverified, type Move } from "../../shared/genie.js";
 import { preferenceFilter } from "../../shared/diet.js";
 import { centres, type Search } from "../catalogue/query.js";
 import { CommerceError, type Preferences } from "../commerce/input.js";
@@ -222,6 +222,9 @@ const choose =
   "Those dietary instructions conflict or are unclear. Which category should I use for this search?";
 const meatQuestion =
   "I cannot exclude individual meats or fish reliably. Should I search vegetarian dishes only, or egg dishes? I’ll keep meat and fish excluded.";
+/** Ends in the question that the browser puts on its button. */
+export const switchQuestion = ({ from, to }: Move) =>
+  `Your city is ${from}. Switch to ${to}?`;
 /** A whole city name. "Hyderabadi biryani" is a dish, not a place. */
 export const cityIn = (text: string) =>
   (Object.keys(centres) as (keyof typeof centres)[]).find((k) =>
@@ -456,6 +459,7 @@ export function refine(
   const raised = vegan || food.heard.some((t) => unknown.has(t));
   let problem = food.problem;
   let question: DietQuestion | undefined;
+  let move: Move | undefined;
   if (excluded.size) f.excludeAllergens = [...excluded];
   const city = cityIn(text);
   try {
@@ -478,7 +482,13 @@ export function refine(
         "That conflicts with your egg filter. Would you like another egg dish?";
     else
       f.diet = current === "egg" ? current : mergedDiet(current ?? null, diet);
-    f.city = deliveryCity(saved, city ?? previous.city);
+    // Another city is only offered. The user changes it with their own tap.
+    const home = deliveryCity(saved) ?? previous.city;
+    if (city && home && city !== home) {
+      move = { from: home, to: city };
+      problem ||= switchQuestion(move);
+    }
+    f.city = move ? home : deliveryCity(saved, city ?? previous.city);
   } catch (e) {
     if (e instanceof CommerceError) problem = e.message;
     else throw e;
@@ -693,6 +703,7 @@ export function refine(
     amount,
     problem,
     conflict: conflict && !!f.city,
+    move: move && problem === switchQuestion(move) ? move : undefined,
     question,
     unresolved: [...unknown],
     limitQuestions: [...questions],

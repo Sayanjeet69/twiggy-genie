@@ -145,6 +145,8 @@ export async function open(w = world(), ready = "Review checkout") {
   const { root } = await import("../frontend/main.js");
   close = async () => {
     root.unmount();
+    // React may still have one task queued, which reads the window.
+    await new Promise((done) => setImmediate(done));
     await window.happyDOM.close();
   };
   const text = () => document.body.textContent ?? "";

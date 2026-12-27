@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   allergyNotice,
   type Change,
@@ -151,6 +152,49 @@ export function SwitchPrompt({
           Keep my cart
         </button>
       </div>
+    </div>
+  );
+}
+/** The only way from the chat to another city. A cart from the old one asks first. */
+export function CityPrompt({
+  to,
+  cartCity,
+  busy,
+  move,
+}: {
+  to: string;
+  cartCity?: string;
+  busy: boolean;
+  move: (emptyCart: boolean) => void;
+}) {
+  const [asking, setAsking] = useState(false);
+  const blocked = !!cartCity && cartCity !== to;
+  return (
+    <div className="hint" role="group" aria-label="Switch city">
+      {asking && blocked ? (
+        <>
+          <p>
+            Your cart has food from {cartCity}. It cannot be delivered in {to}.
+          </p>
+          <div className="ideas">
+            <button disabled={busy} onClick={() => move(true)}>
+              Empty cart and switch
+            </button>
+            <button disabled={busy} onClick={() => setAsking(false)}>
+              Keep my cart
+            </button>
+          </div>
+        </>
+      ) : (
+        <div className="ideas">
+          <button
+            disabled={busy}
+            onClick={() => (blocked ? setAsking(true) : move(false))}
+          >
+            Switch to {to}?
+          </button>
+        </div>
+      )}
     </div>
   );
 }

@@ -387,5 +387,12 @@ export function chat(
     )
       memory.pickVersion = result.version;
   }
-  return { handler, follow };
+  /** Forgets the conversation, once the reset itself is stored. */
+  function restart(token: string) {
+    const key = digest(token);
+    if (threads.get(key)?.busy)
+      throw new CommerceError(409, "Wait for your current reply.");
+    return () => void threads.delete(key);
+  }
+  return { handler, follow, restart };
 }

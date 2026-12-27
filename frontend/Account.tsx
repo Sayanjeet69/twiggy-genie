@@ -50,12 +50,15 @@ function point(data: FormData) {
 }
 export function Account({
   profile,
+  cartCity,
   busy,
   run,
   switched,
   updated,
 }: {
   profile: Profile;
+  /** Where the food in the cart comes from. */
+  cartCity?: string;
   busy: boolean;
   run: (f: () => Promise<void>) => void;
   switched: () => void;
@@ -64,6 +67,11 @@ export function Account({
   const { email, preferences: p, addresses, version } = profile;
   const [edit, setEdit] = useState<Address>();
   const active = addresses.find((a) => a.active);
+  /** A cart from another city is only emptied after the user agrees. */
+  const leaving = (city: unknown) => !!cartCity && !!city && cartCity !== city;
+  const leave = (city: unknown) =>
+    `Your cart has food from ${cartCity}. Empty it and move to ${city}?`;
+  const chat = profile.limits;
   function save(path: string, body: object = {}, method = "POST") {
     run(async () => {
       await api(path, { ...body, version }, method);
@@ -157,6 +165,7 @@ export function Account({
             const removed =
               p.exclusions?.some((a) => !selected.includes(a)) ||
               (p.diet && next.diet !== p.diet) ||
+              (chat.diet && next.diet !== p.diet && next.diet !== chat.diet) ||
               (p.budget !== null &&
                 (next.budget === null || next.budget > p.budget));
             if (
@@ -166,9 +175,12 @@ export function Account({
               )
             )
               return;
+            const moving = next.city !== p.city && leaving(next.city);
+            if (moving && !window.confirm(leave(next.city))) return;
             save(
               "preferences",
               {
+                ...(moving && { emptyCart: true }),
                 preferences: next,
                 displayName: data.get("displayName") || null,
                 ...(removed && { confirmRemoval: true }),
@@ -242,7 +254,8 @@ export function Account({
           </label>
           {active ? (
             <p>
-              Location from {active.label}, {active.city}
+              Location from {active.label}, {active.city}. To change it, select
+              another delivery address below.
             </p>
           ) : (
             locationFields(p)
@@ -268,18 +281,23 @@ export function Account({
               {!a.active && (
                 <button
                   onClick={() => {
-                    const change = p.city && p.city !== a.city;
+                    const change = [p.city, chat.city].some(
+                      (city) => city && city !== a.city,
+                    );
+                    const moving = change && leaving(a.city);
                     if (
                       change &&
                       !window.confirm(
-                        "Change your saved city to " + a.city + "?",
+                        moving
+                          ? leave(a.city)
+                          : "Change your saved city to " + a.city + "?",
                       )
                     )
                       return;
-                    save(
-                      "addresses/" + a.id + "/select",
-                      change ? { confirmCityChange: true } : {},
-                    );
+                    save("addresses/" + a.id + "/select", {
+                      ...(change && { confirmCityChange: true }),
+                      ...(moving && { emptyCart: true }),
+                    });
                   }}
                 >
                   Select

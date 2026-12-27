@@ -5,6 +5,7 @@ import {
   avoidQuestion,
   unverified,
   type ChatEvent,
+  type Move,
   type PickCard,
 } from "../../shared/genie.js";
 import type { Preferences } from "../commerce/input.js";
@@ -17,12 +18,15 @@ import {
   type Listing,
 } from "./list.js";
 import { isSmallTalk } from "./phrases.js";
+import { deliveryCity } from "../mcp/policy.js";
 import {
+  cityIn,
   correction,
   injection,
   mentionsRestriction,
   numeric,
   refine,
+  switchQuestion,
   withoutEggDish,
   type DietQuestion,
   type LimitQuestion,
@@ -92,6 +96,8 @@ export type Memory = {
   missed?: boolean;
   /** Nothing related fitted, so Genie offered to look at every other dish. */
   widen?: boolean;
+  /** Another city that this message named, which only a tap can choose. */
+  move?: Move;
   /** The user is at the review, so a changed cart gets a fresh one. */
   checkout?: boolean;
   /** The estimate in the latest review. */
@@ -242,8 +248,11 @@ export function nextSafety(
       },
     };
   }
+  // Naming a city never moves a user who already has one. See `switchCity`.
+  const home = deliveryCity(saved);
+  const city =
+    home && cityIn(request) !== home ? state.filters.city : filters.city;
   const {
-    city,
     diet,
     excludeAllergens,
     maxTotal,
@@ -288,6 +297,7 @@ function assess(
     filters,
     problem,
     conflict,
+    move,
     question,
     unresolved,
     limitQuestions,
@@ -312,6 +322,7 @@ function assess(
   Object.assign(state, {
     confirmed: state.confirmed?.filter((t) => t !== correction(message)),
     filters,
+    move,
     question,
     unresolved,
     limitQuestions,
@@ -348,6 +359,7 @@ export async function turn(
 ): Promise<Answer> {
   state.named = named;
   state.cuisines = cuisines;
+  delete state.move;
   const start = { ...state.filters };
   // The list as it was before this message changed anything.
   const shown = state.pickVersion === priorVersion ? state.picks : [];
@@ -361,6 +373,9 @@ export async function turn(
     return {
       type: "answer",
       text,
+      ...(state.move && text === switchQuestion(state.move)
+        ? { move: state.move }
+        : {}),
       ...(state.picks.length && state.list
         ? { list: { id: state.list.id, version: state.pickVersion! } }
         : {}),

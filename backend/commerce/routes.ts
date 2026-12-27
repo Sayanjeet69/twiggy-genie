@@ -40,6 +40,7 @@ export function commerceRoutes(
   chat?: {
     handler: RequestHandler;
     follow(token: string, list: string, from: unknown, result: object): void;
+    restart(token: string): () => void;
   },
   origin?: string,
   catalogue?: Catalogue,
@@ -225,11 +226,14 @@ export function commerceRoutes(
         res.json(next);
         return;
       }
+      // A chat that is still answering must not outlive its own reset.
+      const forget = action === "newChat" ? chat?.restart(token) : undefined;
       const result = await service.execute(token, {
         ...data,
         ...req.params,
         action,
       });
+      forget?.();
       const list = req.get("X-Twiggy-List");
       if (
         list &&
@@ -261,6 +265,9 @@ export function commerceRoutes(
   add("post", "/sessions/current/renew", "renew");
   add("delete", "/sessions/current", "logout");
   add("post", "/restrictions", "restriction");
+  add("post", "/city", "switchCity");
+  add("post", "/chat/new", "newChat");
+  add("post", "/limits/remove", "dropLimit");
   add("get", "/preferences", "preferences");
   add("put", "/preferences", "save");
   add("get", "/cart", "cart");

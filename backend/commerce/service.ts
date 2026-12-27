@@ -7,6 +7,7 @@ import {
   command,
   CommerceError,
   secret,
+  type Address,
   type Command,
   type Preferences,
 } from "./input.js";
@@ -30,6 +31,7 @@ import {
 } from "./store.js";
 
 import type { Search } from "../catalogue/query.js";
+type City = NonNullable<Search["city"]>;
 import { canTightenDiet, mergeSearch } from "../mcp/policy.js";
 import {
   answered,
@@ -398,6 +400,27 @@ export async function checkout(
   }
   return { ...preview, delivery, version, stage, expiresAt, token };
 }
+/** Food from one city cannot be delivered in another, so the user decides first. */
+async function leaveCart(tx: Tx, owner: Owner, city: City, empty?: true) {
+  const [line] = await linesFor(tx, owner.userId);
+  if (!line || line.city === city) return;
+  if (!empty)
+    throw new CommerceError(
+      409,
+      `Your cart has food from ${line.city}. Empty it to switch to ${city}.`,
+    );
+  await tx.cartItem.deleteMany({ where: { userId: owner.userId } });
+}
+const otherAddress = (a: Address, city: string) =>
+  new CommerceError(
+    409,
+    `Your selected address “${a.label}” is in ${a.city}. In your profile, select an address in ${city}, or remove this one first.`,
+  );
+/** The chat follows a city that the user chose outside it. */
+const movedTo = (safety: Safety, city: City): Safety => ({
+  ...safety,
+  filters: { ...safety.filters, city },
+});
 async function changeAddress(
   tx: Tx,
   owner: Owner,
@@ -409,6 +432,7 @@ async function changeAddress(
   const { addresses, userId, preferences } = owner;
   if ("address" in c) location({ ...preferences, ...c.address });
   const old = addresses.find((a) => a.active);
+  let safety: Safety | undefined;
   if (c.action === "addAddress") {
     if (addresses.length >= 10)
       throw new CommerceError(422, "Save at most ten addresses.");
@@ -423,17 +447,23 @@ async function changeAddress(
   }
   const active = addresses.find((a) => a.active);
   if (active && active !== old) {
-    if (owner.safety.filters.city && owner.safety.filters.city !== active.city)
-      throw new CommerceError(409, "City conflicts with chat restrictions.");
+    const chosen = owner.safety.filters.city;
     if (
-      preferences.city &&
-      preferences.city !== active.city &&
-      !(c.action === "selectAddress" && c.confirmCityChange)
-    )
-      throw new CommerceError(
-        409,
-        "Confirm the change of delivery city when selecting an address.",
-      );
+      [preferences.city, chosen].some((city) => city && city !== active.city)
+    ) {
+      if (c.action !== "selectAddress")
+        throw new CommerceError(
+          409,
+          `To move to ${active.city}, save it as a new address and select that one.`,
+        );
+      if (!c.confirmCityChange)
+        throw new CommerceError(
+          409,
+          "Confirm the change of delivery city when selecting an address.",
+        );
+      await leaveCart(tx, owner, active.city, c.emptyCart);
+      if (chosen) safety = movedTo(owner.safety, active.city);
+    }
   }
   const point = active
     ? { city: active.city, lat: active.lat, lng: active.lng }
@@ -442,7 +472,7 @@ async function changeAddress(
       : {};
   await tx.user.update({
     where: { id: userId },
-    data: { addresses, ...point },
+    data: { addresses, ...point, ...(safety && { safety }) },
     select: { id: true },
   });
   return { addresses, version: await bump(tx, owner) };
@@ -679,6 +709,57 @@ export function commerce(run: Run, now = () => new Date(), speed = 15) {
           limits: { ...next.filters, ...limitsFor(next) },
         };
       }
+      const active = owner.addresses.find((a) => a.active);
+      const chat = owner.safety.filters;
+      if (c.action === "switchCity") {
+        const { city } = c;
+        if (active && active.city !== city) throw otherAddress(active, city);
+        await leaveCart(tx, owner, city, c.emptyCart);
+        // Without a saved city only the chat moves. Old coordinates never stay.
+        if (
+          (preferences.city && preferences.city !== city) ||
+          (!preferences.city && preferences.lat !== null)
+        )
+          await tx.user.update({
+            where: { id: userId },
+            data: { city, lat: null, lng: null },
+          });
+        const next = movedTo(owner.safety, city);
+        return { version: await saveSafety(tx, owner, next) };
+      }
+      if (c.action === "newChat") {
+        const { diet, excludeAllergens } = chat;
+        const next: Safety = c.forget
+          ? { filters: {}, unresolved: [], limitQuestions: [] }
+          : {
+              ...owner.safety,
+              filters: {
+                // "Non-veg" is a taste. Every other diet is a limit.
+                ...(diet && diet !== "nonveg" && { diet }),
+                ...(excludeAllergens && { excludeAllergens }),
+              },
+              limitQuestions: [],
+            };
+        if (c.emptyCart) await tx.cartItem.deleteMany({ where: { userId } });
+        return { version: await saveSafety(tx, owner, next) };
+      }
+      if (c.action === "dropLimit") {
+        const filters = { ...chat };
+        delete filters[c.limit];
+        if (
+          ["diet", "excludeAllergens", "maxTotal", "maxPrice"].includes(
+            c.limit,
+          ) &&
+          !c.confirmRemoval
+        )
+          throw new CommerceError(403, "Confirm the removal of this limit.");
+        const rest = chat.excludeAllergens?.filter((a) => a !== c.allergen);
+        if (c.limit === "excludeAllergens" && c.allergen && rest?.length)
+          filters.excludeAllergens = rest;
+        return {
+          version: await saveSafety(tx, owner, { ...owner.safety, filters }),
+        };
+      }
       if (
         c.action === "addAddress" ||
         c.action === "editAddress" ||
@@ -689,10 +770,15 @@ export function commerce(run: Run, now = () => new Date(), speed = 15) {
       if (c.action === "save") {
         const p = c.preferences;
         location(p);
+        const newDiet = !mcp && p.diet !== preferences.diet;
+        // "Non-veg" and "egg" in chat ask for a dish. They restrict nobody.
+        const strict =
+          chat.diet === "nonveg" || chat.diet === "egg" ? undefined : chat.diet;
         if (
           !mcp &&
           !c.confirmRemoval &&
           (!canTightenDiet(preferences.diet, p.diet) ||
+            (newDiet && strict && !canTightenDiet(strict, p.diet)) ||
             (preferences.budget !== null &&
               (p.budget === null || p.budget > preferences.budget)))
         )
@@ -702,7 +788,8 @@ export function commerce(run: Run, now = () => new Date(), speed = 15) {
           );
         if (mcp && c.displayName !== undefined)
           throw new CommerceError(403, "Trusted session required.");
-        const active = owner.addresses.find((a) => a.active);
+        if (!mcp && active && p.city && active.city !== p.city)
+          throw otherAddress(active, p.city);
         if (
           active &&
           (active.city !== p.city ||
@@ -714,9 +801,10 @@ export function commerce(run: Run, now = () => new Date(), speed = 15) {
             "Edit or remove the selected address first.",
           );
         if (
+          mcp &&
           p.city &&
-          owner.safety.filters.city &&
-          p.city !== owner.safety.filters.city &&
+          chat.city &&
+          p.city !== chat.city &&
           p.city !== preferences.city
         )
           throw new CommerceError(
@@ -744,6 +832,19 @@ export function commerce(run: Run, now = () => new Date(), speed = 15) {
             403,
             "Explicit confirmation required to remove allergy exclusions.",
           );
+        if (!mcp && p.city && p.city !== preferences.city)
+          await leaveCart(tx, owner, p.city, c.emptyCart);
+        const { diet: _, ...others } = chat;
+        void _;
+        const safety: Safety = {
+          ...owner.safety,
+          filters: {
+            ...(newDiet ? others : chat),
+            // "All diets" and "Unspecified" leave no diet limit in the chat.
+            ...(newDiet && p.diet && p.diet !== "nonveg" && { diet: p.diet }),
+            ...(!mcp && chat.city && p.city && { city: p.city }),
+          },
+        };
         await tx.user.update({
           where: { id: userId },
           data: {
@@ -751,6 +852,9 @@ export function commerce(run: Run, now = () => new Date(), speed = 15) {
             displayName: c.displayName,
             allergiesDeclared: p.exclusions !== null,
             exclusions: p.exclusions ?? [],
+            ...(JSON.stringify(safety) !== JSON.stringify(owner.safety) && {
+              safety,
+            }),
           },
         });
         return { preferences: p, version: await bump(tx, owner) };

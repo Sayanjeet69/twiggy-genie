@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Fragment, useRef, useState, type ReactNode } from "react";
 import {
   avoidQuestion,
   nameOf,
@@ -32,31 +32,64 @@ export function saved(profile: Profile) {
     p.budget ? "₹" + p.budget + " usual budget" : undefined,
   ]);
 }
-export function active(f: ActiveLimits) {
-  return list([
-    f.city,
-    f.diet && diet[f.diet],
-    excluded(f.excludeAllergens),
-    f.maxTotal != null && "₹" + f.maxTotal + " total",
-    f.maxPrice != null && "₹" + f.maxPrice + " each",
-    f.maxEta != null && f.maxEta + " min max",
-    f.minSpice != null && "Spice ≥ " + f.minSpice,
-    f.maxSpice != null && "Spice ≤ " + f.maxSpice,
-    f.minDishRating != null && "Dish ★ ≥ " + f.minDishRating,
-    f.minRestaurantRating != null && "Restaurant ★ ≥ " + f.minRestaurantRating,
-  ]);
+/** One limit of the chat, which its × removes. */
+export type Limit = {
+  limit: string;
+  label: string;
+  allergen?: string;
+  /** What removing it means. Only limits that protect the user have one. */
+  warning?: string;
+};
+export function chatLimits(f: ActiveLimits): Limit[] {
+  const one = (limit: string, label: unknown, warning?: string) =>
+    label ? [{ limit, label: String(label), warning }] : [];
+  const price = "Dishes may then cost more.";
+  return [
+    ...one("city", f.city),
+    ...one(
+      "diet",
+      f.diet && diet[f.diet],
+      "Dishes that break this diet may then appear.",
+    ),
+    ...(f.excludeAllergens ?? []).map((allergen) => ({
+      limit: "excludeAllergens",
+      label: "No " + allergen.replaceAll("_", " "),
+      allergen,
+      warning: "Dishes may then contain it.",
+    })),
+    ...one("maxTotal", f.maxTotal != null && `₹${f.maxTotal} total`, price),
+    ...one("maxPrice", f.maxPrice != null && `₹${f.maxPrice} each`, price),
+    ...one("maxEta", f.maxEta != null && f.maxEta + " min max"),
+    ...one("minSpice", f.minSpice != null && "Spice ≥ " + f.minSpice),
+    ...one("maxSpice", f.maxSpice != null && "Spice ≤ " + f.maxSpice),
+    ...one(
+      "minDishRating",
+      f.minDishRating != null && "Dish ★ ≥ " + f.minDishRating,
+    ),
+    ...one(
+      "minRestaurantRating",
+      f.minRestaurantRating != null &&
+        "Restaurant ★ ≥ " + f.minRestaurantRating,
+    ),
+  ];
 }
 export function Restrictions({
   profile,
   limits,
   session,
+  busy,
+  remove,
+  children,
 }: {
   profile: Profile;
   limits: ActiveLimits;
   session?: string;
+  busy: boolean;
+  remove: (limit: Limit) => void;
+  children?: ReactNode;
 }) {
   const settings = saved(profile);
-  const chat = active(limits);
+  const chat = chatLimits(limits);
   return (
     <div className="limits">
       <div>
@@ -64,7 +97,26 @@ export function Restrictions({
         {profile.preferences.exclusions === null && " · Allergies unspecified"}
       </div>
       <div>
-        <b>Chat limits</b> {chat || "None"}
+        <b>Chat limits</b>{" "}
+        {chat.length
+          ? chat.map((l, i) => (
+              <Fragment key={l.label}>
+                {i > 0 && " · "}
+                <span className="limit">
+                  {l.label}
+                  <button
+                    className="drop"
+                    disabled={busy}
+                    aria-label={
+                      "Remove " + (l.limit === "diet" ? "diet: " : "") + l.label
+                    }
+                    title={"Remove " + l.label}
+                    onClick={() => remove(l)}
+                  />
+                </span>
+              </Fragment>
+            ))
+          : "None"}
         {limits.blocked && !limits.restriction && (
           <strong>
             {" "}
@@ -73,7 +125,64 @@ export function Restrictions({
         )}
       </div>
       {session && <div className="session">{session}</div>}
+      {children}
     </div>
+  );
+}
+
+/** Starts again. Allergies, diet and the cart stay unless the user ticks a box. */
+export function NewChat({
+  busy,
+  begin,
+}: {
+  busy: boolean;
+  begin: (choice: { forget?: true; emptyCart?: true }) => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  return (
+    <>
+      <button
+        className="link new-chat"
+        disabled={busy}
+        aria-haspopup="dialog"
+        onClick={() => dialog.current?.showModal()}
+      >
+        New chat
+      </button>
+      <dialog ref={dialog} aria-label="New chat">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const data = new FormData(e.currentTarget);
+            e.currentTarget.reset();
+            dialog.current?.close();
+            begin({
+              ...(data.has("forget") && { forget: true }),
+              ...(data.has("emptyCart") && { emptyCart: true }),
+            });
+          }}
+        >
+          <h2>Start a new chat?</h2>
+          <p>
+            This clears the messages, and the city, taste, spice, budget and
+            time from this chat. Your saved profile and orders stay.
+          </p>
+          <label>
+            <input type="checkbox" name="forget" /> Also forget allergies and
+            diet from this chat
+          </label>
+          <label>
+            <input type="checkbox" name="emptyCart" /> Empty my cart
+          </label>
+          <div className="ideas">
+            <button className="primary">Start new chat</button>
+            <button type="button" onClick={() => dialog.current?.close()}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      </dialog>
+    </>
   );
 }
 

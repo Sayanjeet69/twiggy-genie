@@ -31,11 +31,14 @@ import { Account } from "./Account.js";
 import { Discover } from "./Discover.js";
 import { Receipt, Orders, terminal } from "./Orders.js";
 import {
+  chatLimits,
+  NewChat,
   RestrictionPrompt,
   Restrictions,
+  type Limit,
   type RestrictionAnswer,
 } from "./Limits.js";
-import { Picks, SwitchPrompt } from "./Picks.js";
+import { CityPrompt, Picks, SwitchPrompt } from "./Picks.js";
 import { Weather, weatherIdea } from "./Weather.js";
 import { longest, Microphone, useVoice, VoiceBar } from "./Voice.js";
 import { Icon, Mark } from "./Art.js";
@@ -92,6 +95,9 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
   });
   const [list, setList] = useState<ListRef>();
   const [asked, setAsked] = useState<Change>();
+  // A city that the last message named, and that message, to run it there.
+  const [offer, setOffer] = useState<{ to: string; message: string }>();
+  const again = useRef("");
   const [weather, setWeather] = useState<WeatherNote>();
   // The question is about this exact cart. After any change it no longer applies.
   const change = asked?.version === cart?.version ? asked : undefined;
@@ -231,7 +237,7 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
     let reading = false;
     const align = () => {
       if (reading) return;
-      log.scrollTop = change ? log.scrollHeight : last.offsetTop;
+      log.scrollTop = change || offer ? log.scrollHeight : last.offsetTop;
       target = log.scrollTop;
     };
     const scrolled = () => {
@@ -246,7 +252,7 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
       observer.disconnect();
       log.removeEventListener("scroll", scrolled);
     };
-  }, [turnId, view, change]);
+  }, [turnId, view, change, offer]);
   useLayoutEffect(() => {
     if (voice.recording || dictated || voice.notice)
       voicePanel.current?.scrollIntoView({ block: "nearest" });
@@ -499,6 +505,63 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
       await refresh();
     });
   }
+  function removeLimit({ limit, label, allergen, warning }: Limit) {
+    if (!cart || checkout.retry) return;
+    if (
+      warning &&
+      !window.confirm(`Remove “${label}” from this chat? ${warning}`)
+    )
+      return;
+    const { version } = cart;
+    run(async () => {
+      checkout.clear();
+      await api("limits/remove", {
+        version,
+        limit,
+        allergen,
+        ...(warning && { confirmRemoval: true }),
+      });
+      setNotice("Removed “" + label + "” from this chat.");
+      await refresh();
+    });
+  }
+  function newChat(choice: object) {
+    if (!cart || checkout.retry) return;
+    const { version } = cart;
+    voice.interrupt();
+    run(async () => {
+      await api("chat/new", { version, ...choice });
+      checkout.clear();
+      setHistory([]);
+      setText("");
+      setDictated(false);
+      setList(undefined);
+      setAsked(undefined);
+      setOffer(undefined);
+      await refresh();
+    });
+  }
+  function moveTo(emptyCart: boolean) {
+    if (!cart || !offer || checkout.retry) return;
+    const { version } = cart;
+    run(async () => {
+      checkout.clear();
+      await api("city", {
+        version,
+        city: offer.to,
+        ...(emptyCart && { emptyCart }),
+      });
+      setOffer(undefined);
+      await refresh();
+      again.current = offer.message;
+    });
+  }
+  useEffect(() => {
+    if (busy || !again.current) return;
+    const message = again.current;
+    again.current = "";
+    send(message);
+  }, [busy]);
   function send(message: string, typed = false) {
     if (
       !cart ||
@@ -585,6 +648,7 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
       return;
     }
     setAsked(undefined);
+    setOffer(undefined);
     const item: Turn = {
       id: ++sequence.current,
       message: original,
@@ -666,6 +730,9 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
               item.list = event.list?.id;
               setList(event.list);
               setAsked(event.change);
+              setOffer(
+                event.move && { to: event.move.to, message: contextual },
+              );
               // Speak only the server's verified answer, never streamed model prose.
               if (!event.quote)
                 item.spoken = [
@@ -723,6 +790,9 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
     />
   ) : null;
   const place = profile?.preferences.city ?? limits.city;
+  const cartCity = cart?.items.length
+    ? restaurant.split(" · ").at(-1)
+    : undefined;
   const label =
     profile?.displayName ||
     (profile?.email ? "My account" : "Sign in / Profile");
@@ -865,7 +935,19 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
                       "Guest session. Register to keep your profile.")
                     : undefined
                 }
-              />
+                busy={busy || checkout.retry}
+                remove={removeLimit}
+              >
+                {pane === "Genie" &&
+                  (!!history.length ||
+                    !!chatLimits(limits).length ||
+                    !!count) && (
+                    <NewChat
+                      busy={busy || checkout.retry || voice.recording}
+                      begin={newChat}
+                    />
+                  )}
+              </Restrictions>
               {limits.restriction && (
                 <RestrictionPrompt
                   key={cart.version}
@@ -1015,6 +1097,15 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
                           change={change}
                           busy={busy}
                           decide={decide}
+                        />
+                      )}
+                      {offer && (
+                        <CityPrompt
+                          key={offer.message}
+                          to={offer.to}
+                          cartCity={cartCity}
+                          busy={busy || checkout.retry}
+                          move={moveTo}
                         />
                       )}
                     </div>
@@ -1216,6 +1307,7 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
           <Account
             key={profile.version}
             profile={profile}
+            cartCity={cartCity}
             busy={busy}
             run={run}
             switched={() => switchUser(true)}

@@ -65,6 +65,8 @@ export type Change = {
   from: string;
   to: string;
 };
+/** Another city that the user named. Only their tap in the browser changes it. */
+export type Move = { from: string; to: string };
 /** A live reading for a supported city. Shown only with its source. */
 export type WeatherNote = {
   city: string;
@@ -84,6 +86,7 @@ export type ChatEvent =
       picks?: PickCard[];
       list?: ListRef;
       change?: Change;
+      move?: Move;
       limits: Limits;
       orderId?: string;
       quote?: { reference: string; version: number };

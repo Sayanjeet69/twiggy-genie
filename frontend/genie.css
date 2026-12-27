@@ -25,8 +25,31 @@ main.solo {
   color: var(--ink);
   margin-right: var(--unit);
 }
-.session {
+.session,
+.limits > .new-chat {
   margin-left: auto;
+}
+.session + .new-chat {
+  margin-left: 0;
+}
+.limit {
+  white-space: nowrap;
+}
+.limits .drop {
+  min-height: 0;
+  min-width: 0;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  vertical-align: middle;
+}
+.drop::before {
+  content: "×";
+  font-size: 18px;
+  line-height: 1;
 }
 .flow {
   display: contents;

@@ -27,6 +27,7 @@ type User = Preferences & {
   id: string;
   safety: unknown;
   version: number;
+  allergiesDeclared?: boolean;
   cart: Map<string, number>;
 };
 type Where = { userId: string; dishId?: string; dish?: unknown };
@@ -151,8 +152,10 @@ export function openShop(brain: Brain, weather?: WeatherSource) {
       if (sql.join("").includes('"CartItem"')) return lines(byId(key));
       const user = users.get(key);
       if (!user) return [];
-      const { id, cart: _, ...rest } = user;
+      const { id, cart: _, allergiesDeclared: __, ...rest } = user;
       void _;
+      // The real query turns this column into `exclusions`.
+      void __;
       return [{ ...rest, userId: id, expiresAt: new Date(+at + 600000) }];
     },
   } as unknown as Tx;
@@ -255,6 +258,7 @@ export function openShop(brain: Brain, weather?: WeatherSource) {
       picks: answer?.picks ?? [],
       list: answer?.list,
       change: answer?.change,
+      move: answer?.move,
       limits: answer?.limits,
       quote: answer?.quote,
       weather: answer?.weather,
