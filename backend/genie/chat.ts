@@ -6,6 +6,8 @@ import { CommerceError } from "../commerce/input.js";
 import { limiter } from "../commerce/routes.js";
 import { mcpCredential, type Commerce } from "../commerce/service.js";
 import type { Vocabulary } from "../catalogue/names.js";
+import type { City, WeatherSource } from "../catalogue/weather.js";
+import { location } from "../commerce/rules.js";
 import { behindProxy } from "../network.js";
 import { connect } from "../mcp/client.js";
 import {
@@ -20,6 +22,7 @@ import { aboutOrders, nextSafety, turn } from "./turn.js";
 import { Refused, type Call, type Memory } from "./turn.js";
 import type { Brain, Metric } from "./provider.js";
 import { compose, fallbackLine } from "./reply.js";
+import { weatherRequest } from "./weather.js";
 
 const body = z.strictObject({
   message: z
@@ -39,6 +42,7 @@ export function chat(
   brain?: Brain,
   origin?: string,
   names?: () => Promise<Vocabulary>,
+  weather?: WeatherSource,
 ) {
   const threads = new Map<string, Thread>();
   const digest = (token: string) =>
@@ -55,7 +59,9 @@ export function chat(
     if (!token) throw new CommerceError(401, "Authentication required.");
     const raw = body.parse(req.body).message;
     if (unsupportedScript.test(raw)) throw new CommerceError(422, scriptNotice);
-    const message = normalizeRequest(raw);
+    // Heat outside is not spice, so these words never reach the limits below.
+    const sky = weatherRequest(raw);
+    const message = normalizeRequest(sky?.rest ?? raw);
     const key = digest(token);
     limit(key, 12);
     for (const [id, t] of threads)
@@ -172,11 +178,32 @@ export function chat(
       const prompt = message.replace(/\b[a-f0-9-]{36}\b/gi, "[order ID]");
       // Without the names a search still works, only less precisely.
       const vocabulary = await names?.().catch(() => undefined);
+      const named = vocabulary && spotDishes(message, vocabulary);
+      // A named dish needs no suggestion, so nothing is looked up for it.
+      const place =
+        filters.city ??
+        location(identity.preferences)?.city ??
+        identity.preferences.city;
+      memory.sky =
+        sky && !named?.length && !namedDish(message)
+          ? {
+              mood: sky.mood,
+              now: place ? await weather?.(place as City) : undefined,
+            }
+          : undefined;
       signal.throwIfAborted();
       const response = await turn(
         memory,
         message,
         async () => {
+          // The words and the reading are enough. No model is needed.
+          if (memory.sky)
+            return {
+              action: "search_dishes",
+              dish: "",
+              restaurant: "",
+              cuisine: "",
+            };
           try {
             const plan = await brain.plan(
               JSON.stringify({
@@ -219,7 +246,7 @@ export function chat(
         identity.version,
         call,
         identity.priorVersion,
-        vocabulary && spotDishes(message, vocabulary),
+        named,
         (text) => (vocabulary ? spotDishes(text, vocabulary) : []),
         vocabulary?.cuisines,
       );

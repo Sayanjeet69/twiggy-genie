@@ -21,6 +21,7 @@ import {
   type Change,
   type ListRef,
   type PickCard,
+  type WeatherNote,
 } from "../shared/genie.js";
 import { Checkout, useCheckout, affirmative } from "./Checkout.js";
 import { Account } from "./Account.js";
@@ -32,6 +33,7 @@ import {
   type RestrictionAnswer,
 } from "./Limits.js";
 import { Picks, SwitchPrompt } from "./Picks.js";
+import { Weather, weatherIdea } from "./Weather.js";
 import { longest, Microphone, useVoice, VoiceBar } from "./Voice.js";
 import { Icon, Mark } from "./Art.js";
 import { ThemeSwitch } from "./ThemeSwitch.js";
@@ -45,6 +47,7 @@ type Turn = {
   picks?: PickCard[];
   list?: string;
   question: string;
+  weather?: WeatherNote;
   spoken?: string;
   failed?: boolean;
 };
@@ -86,6 +89,7 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
   });
   const [list, setList] = useState<ListRef>();
   const [asked, setAsked] = useState<Change>();
+  const [weather, setWeather] = useState<WeatherNote>();
   // The question is about this exact cart. After any change it no longer applies.
   const change = asked?.version === cart?.version ? asked : undefined;
   const dialog = useRef<HTMLDialogElement>(null);
@@ -170,6 +174,23 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
   }
   useEffect(init, []);
   useEffect(() => () => stream?.abort(), [stream]);
+  // Only an idea for the welcome page. Without a reading it simply is not there.
+  const home = profile?.preferences.city;
+  useEffect(() => {
+    setWeather(undefined);
+    if (!home) return;
+    const stop = new AbortController();
+    api<{ weather: WeatherNote | null }>(
+      "weather",
+      undefined,
+      "GET",
+      stop.signal,
+    ).then(
+      (r) => !stop.signal.aborted && setWeather(r.weather ?? undefined),
+      () => {},
+    );
+    return () => stop.abort();
+  }, [home]);
   useEffect(() => {
     if (!live) return;
     const stop = new AbortController();
@@ -602,6 +623,7 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
                 ? (event.lead ?? "Your cart is ready to review.")
                 : event.text;
               item.picks = event.picks;
+              item.weather = event.weather;
               item.list = event.list?.id;
               setList(event.list);
               setAsked(event.change);
@@ -665,11 +687,16 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
   const label =
     profile?.displayName ||
     (profile?.email ? "My account" : "Sign in / Profile");
+  // Mild weather suggests nothing, so it is not mentioned.
+  const idea =
+    weather?.city === place && weather?.condition !== "mild"
+      ? weather
+      : undefined;
   const suggestions = place
     ? [
         "Veg dosa in " + place,
         "Something spicy under ₹300",
-        "Find a quick lunch",
+        (idea && weatherIdea(idea)) || "Find a quick lunch",
       ]
     : ideas;
   const ready = !!cart && !!profile;
@@ -844,6 +871,7 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
                         </div>
                         <Cloche />
                       </div>
+                      {idea && <Weather now={idea} />}
                       <div className="suggestions">
                         {suggestions.map((i, index) => (
                           <button
@@ -893,6 +921,7 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
                               <span className="typing" aria-hidden="true" />
                             )}
                           </p>
+                          {t.weather && <Weather now={t.weather} />}
                           {!!t.picks?.length && (
                             <Picks
                               picks={t.picks}

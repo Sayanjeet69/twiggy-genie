@@ -57,6 +57,15 @@ export type Change = {
   from: string;
   to: string;
 };
+/** A live reading for a supported city. Shown only with its source. */
+export type WeatherNote = {
+  city: string;
+  temperature: number;
+  condition: "rain" | "hot" | "cool" | "mild";
+  label: string;
+  observedAt: string;
+  source: "Open-Meteo";
+};
 /** Names the shown dishes and the cart version that they were checked against. */
 export type ListRef = { id: string; version: number };
 export type ChatEvent =
@@ -70,6 +79,8 @@ export type ChatEvent =
       limits: Limits;
       orderId?: string;
       quote?: { reference: string; version: number };
+      /** Only when the reply used this reading. */
+      weather?: WeatherNote;
       /** What Genie just did, to stand above the browser's own review of the quote. */
       lead?: string;
     }

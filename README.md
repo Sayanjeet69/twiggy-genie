@@ -2,7 +2,7 @@
 
 India AI Open Round 2 · Mission 08B
 
-Backend features are frozen. Changes are limited to verified defects, inference integration, frontend or evaluation requirements, and deployment compatibility. Time-of-day suggestions remain enabled. Weather stays disabled pending provider eligibility. Voice is planned for the functional frontend. [Group ordering](docs/08A.1.md) is deferred until mandatory functionality, genuine evaluations and submission readiness are secured.
+Backend features are frozen. Changes are limited to verified defects, inference integration, frontend or evaluation requirements, and deployment compatibility. Time-of-day suggestions remain enabled. [Weather-aware suggestions](docs/weather.md) are off unless `TWIGGY_WEATHER=open-meteo` is set. Voice is planned for the functional frontend. [Group ordering](docs/08A.1.md) is deferred until mandatory functionality, genuine evaluations and submission readiness are secured.
 
 See the [requirements audit and backend contracts](docs/08A.md) for verification status, preference memory, live tracking, Hinglish and optional weather. [Live Groq smoke checks](docs/08B.md) passed locally. See the [evaluation results](#evaluation-results).
 

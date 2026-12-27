@@ -14,7 +14,7 @@ Twiggy runs as **one always-on Node process** that serves the website, `/api` an
 | `RAILPACK_NO_SPA`                      | yes    | `1`, so the Vite build is not published as a static site instead of the server                                                              |
 | `GENIE_PROVIDER`, `GROQ_API_KEY`       | chat   | Hosted model                                                                                                                                |
 | `GENIE_MODEL`, `GENIE_METRICS`         | no     | Model override, per-turn metrics in the log                                                                                                 |
-| `DELIVERY_SPEED_KMH`, `TWIGGY_WEATHER` | no     | ETA speed, live weather                                                                                                                     |
+| `DELIVERY_SPEED_KMH`, `TWIGGY_WEATHER` | no     | ETA speed, `open-meteo` for [live weather](weather.md)                                                                                      |
 | `PORT`                                 | no     | Provided by the host                                                                                                                        |
 
 Without `MCP_PUBLIC_ORIGIN` the server listens on `127.0.0.1` only, as in development.

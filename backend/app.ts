@@ -1,6 +1,7 @@
 import express, { type Response, type ErrorRequestHandler } from "express";
 import { LocationError } from "./catalogue/delivery.js";
 import type { Catalogue } from "./catalogue/service.js";
+import type { WeatherSource } from "./catalogue/weather.js";
 import {
   menuQuery,
   restaurantId,
@@ -25,7 +26,7 @@ export function createApp(
   publicOrigin?: string,
   brain?: Brain,
   shutdown?: AbortSignal,
-  site: { proxy?: TrustedProxy; web?: string } = {},
+  site: { proxy?: TrustedProxy; web?: string; weather?: WeatherSource } = {},
 ) {
   const app = express();
   app.disable("x-powered-by");
@@ -79,12 +80,19 @@ export function createApp(
   }
   const genie =
     shop && service
-      ? chat(shop, brain, publicOrigin, service.names)
+      ? chat(shop, brain, publicOrigin, service.names, site.weather)
       : undefined;
   if (shop)
     app.use(
       "/api",
-      commerceRoutes(shop, genie, publicOrigin, service, shutdown),
+      commerceRoutes(
+        shop,
+        genie,
+        publicOrigin,
+        service,
+        shutdown,
+        site.weather,
+      ),
     );
   if (shop && service)
     app.all("/mcp", mcpEndpoint(shop, service, publicOrigin));

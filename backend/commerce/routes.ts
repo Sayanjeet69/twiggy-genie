@@ -9,9 +9,16 @@ import { browserTag, digest } from "./auth.js";
 import { secret } from "./input.js";
 import { searchQuery, restaurantId } from "../catalogue/query.js";
 import type { Catalogue } from "../catalogue/service.js";
+import type { City, WeatherSource } from "../catalogue/weather.js";
 import { z } from "zod";
 import type { Commerce } from "./service.js";
-import { evaluatorProfile, CommerceError, type Command } from "./input.js";
+import {
+  evaluatorProfile,
+  CommerceError,
+  type Command,
+  type Preferences,
+} from "./input.js";
+import { location } from "./rules.js";
 import { LocationError } from "../catalogue/delivery.js";
 
 export function limiter() {
@@ -37,6 +44,7 @@ export function commerceRoutes(
   origin?: string,
   catalogue?: Catalogue,
   shutdown?: AbortSignal,
+  weather?: WeatherSource,
 ) {
   const secure = !!origin || process.env.NODE_ENV === "production";
   const name = secure ? "__Host-twiggy" : "twiggy";
@@ -161,6 +169,17 @@ export function commerceRoutes(
         throw new CommerceError(422, "Menu outside your delivery city.");
       res.json(result);
     });
+  // The city is the saved one. The caller cannot choose what is looked up.
+  router.get("/weather", protect, async (_req, res) => {
+    if (!res.locals.browser) throw new CommerceError(401, "Sign in first.");
+    const { preferences } = (await service.execute(res.locals.browser, {
+      action: "preferences",
+    })) as { preferences: Preferences };
+    const place = location(preferences)?.city ?? preferences.city;
+    res.json({
+      weather: (place && (await weather?.(place as City))) || null,
+    });
+  });
   if (chat) router.post("/chat", protect, json, chat.handler);
   router.post("/eval/token", protect, json, async (req, res) => {
     if (req.headers.authorization !== undefined)

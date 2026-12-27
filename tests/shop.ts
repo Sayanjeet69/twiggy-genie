@@ -6,6 +6,7 @@ import type { Preferences } from "../backend/commerce/input.js";
 import { commerce, mcpCredential } from "../backend/commerce/service.js";
 import type { Tx } from "../backend/commerce/store.js";
 import type { Brain } from "../backend/genie/provider.js";
+import type { WeatherSource } from "../backend/catalogue/weather.js";
 import type { ChatEvent } from "../shared/genie.js";
 import { parseCatalogue, readSource } from "../scripts/catalogue.js";
 import { index } from "../scripts/eval-score.js";
@@ -46,7 +47,7 @@ type Past = {
     unitPrice: number;
   }[];
 };
-export function openShop(brain: Brain) {
+export function openShop(brain: Brain, weather?: WeatherSource) {
   const users = new Map<string, User>();
   const orders: Past[] = [];
   /** Every command that reached the real cart rules, in order. */
@@ -192,10 +193,15 @@ export function openShop(brain: Brain) {
       return result;
     },
   };
-  const server = createApp(async () => 1, menu, shop, undefined, brain).listen(
-    0,
-    "127.0.0.1",
-  );
+  const server = createApp(
+    async () => 1,
+    menu,
+    shop,
+    undefined,
+    brain,
+    undefined,
+    { weather },
+  ).listen(0, "127.0.0.1");
   let serial = 0;
   function guest(saved: Partial<Preferences> = {}) {
     const id = "user" + serial++;
@@ -251,6 +257,7 @@ export function openShop(brain: Brain) {
       change: answer?.change,
       limits: answer?.limits,
       quote: answer?.quote,
+      weather: answer?.weather,
       orderId: answer?.orderId,
       errors: events.filter((e) => e.type === "error"),
       tools: events.flatMap((e) => (e.type === "tool" ? [e.name] : [])),

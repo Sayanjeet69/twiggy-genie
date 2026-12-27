@@ -105,6 +105,25 @@ main.solo {
   width: 100%;
   color: var(--accent);
 }
+.weather {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px var(--xs);
+  margin-block: var(--xs);
+  font-size: var(--label);
+}
+.weather b {
+  font-weight: 600;
+}
+.weather span {
+  font-size: var(--caption);
+  color: var(--muted);
+}
+.weather a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .suggestions {
   display: flex;
   align-items: center;

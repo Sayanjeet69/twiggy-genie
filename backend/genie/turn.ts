@@ -23,6 +23,9 @@ import {
 } from "./policy.js";
 import type { Plan } from "./provider.js";
 import { isSide, related } from "./related.js";
+import { suits } from "../catalogue/context.js";
+import type { Weather } from "../catalogue/weather.js";
+import type { WeatherRequest } from "./weather.js";
 import { foodRequest, grounded, settles, type Request } from "./request.js";
 import {
   adding,
@@ -82,6 +85,8 @@ export type Memory = {
   eta?: PickCard["eta"];
   /** The cart after an edit in this turn. */
   edited?: { version: number; empty: boolean };
+  /** This message is about the weather: what the user said, and the live reading. */
+  sky?: { mood: WeatherRequest["mood"]; now?: Weather };
   /** This user's orders on their way, read only when they ask about one. */
   active?: { id: string; total: number; dishes: string }[];
 };
@@ -393,6 +398,12 @@ export async function turn(
     return result === undefined ? undefined : edited(result);
   };
   delete state.edited;
+  // A suggestion for the weather starts afresh, without the last dish or place.
+  if (state.sky) {
+    for (const k of ["q", "cuisine", "restaurant"] as const)
+      delete state.filters[k];
+    delete state.menu;
+  }
   if (!state.venue) state.checkout = false;
   const waiting = !!state.pending;
   state.pending = false;
@@ -466,7 +477,8 @@ export async function turn(
   // "Chicken biryani for two" is a request as well. Only words that the code can read
   // completely count, and never while an exclusion is open.
   const food =
-    wish === "yes" || wish === "no" || held(state)
+    // A wish for the weather browses. Only a clear order verb goes further.
+    wish === "yes" || wish === "no" || state.sky || held(state)
       ? undefined
       : foodRequest(message, named, waiting);
   // With dishes on screen, "something mild" may only narrow them.
@@ -498,7 +510,7 @@ export async function turn(
         : unverified(state.confirmed ?? []),
     );
   };
-  if (direct?.vague && !delegated.test(text)) {
+  if (direct?.vague && !state.sky && !delegated.test(text)) {
     state.pending = true;
     return reply(
       "What would you like to order? Name a dish or a cuisine, or say “you choose”.",
@@ -1266,6 +1278,116 @@ async function relative(
   return { ...reply(intro(picks.length, next, saved, change)), picks };
 }
 
+const moods = {
+  rain: "a rainy day",
+  hot: "hot weather",
+  cool: "cool weather",
+};
+/** "Dal Makhani (Large)" and "Dal Makhani" are one dish in two sizes. */
+const sameDish = (name: string) => name.replace(/\s*\(.*$/, "").toLowerCase();
+/**
+ * Dishes that suit the weather. The ordinary search runs first, so every limit, the
+ * user's tastes and the usual ranking still decide. The weather only chooses among
+ * what fits, and the reply claims nothing that the reading does not say.
+ */
+async function forWeather(
+  state: Memory,
+  { mood, now }: NonNullable<Memory["sky"]>,
+  order: boolean,
+  call: Call,
+) {
+  const { filters, venue, cuisines = {} } = state;
+  const stated = mood === "live" ? undefined : mood;
+  const condition = stated ?? now?.condition;
+  // A reading that says something else than the user is not brought up.
+  const weather = now?.condition === condition ? now : undefined;
+  const fits = (name: string) => suits(name, condition);
+  const size = order ? 1 : 3;
+  // An order still needs its add and its review within the same four calls.
+  let left = order ? 2 : 4;
+  const picks: PickCard[] = [];
+  const search = async (args: object, menu = false) => {
+    left--;
+    const { items } = results.parse(
+      await call(menu ? "get_menu" : "search_dishes", { ...filters, ...args }),
+    );
+    return items.filter(
+      (p) =>
+        p.restaurant.available &&
+        (!filters.city || p.restaurant.city === filters.city) &&
+        (!filters.cuisine ||
+          p.restaurant.cuisine?.toLowerCase() === filters.cuisine) &&
+        // A side or a dessert is no meal, unless it is what the weather asks for.
+        (order ? p.restaurant.cuisine !== "Desserts" : true) &&
+        (fits(p.name) || !isSide(p.name)),
+    );
+  };
+  // Three different dishes are more help than one dish three times.
+  const spare: PickCard[] = [];
+  const take = (found: PickCard[]) => {
+    spare.push(...found);
+    for (const p of found)
+      if (
+        picks.length < size &&
+        !picks.some((q) => sameDish(q.name) === sameDish(p.name))
+      )
+        picks.push(p);
+  };
+  // The cart's own restaurant first, because an order comes from one kitchen.
+  const home =
+    venue && (!filters.city || filters.city === venue.city)
+      ? await search(
+          {
+            city: undefined,
+            cuisine: undefined,
+            restaurantId: venue.id,
+            limit: 20,
+          },
+          true,
+        )
+      : [];
+  take(home.filter((p) => fits(p.name)));
+  const all = picks.length < size ? await search({ limit: 20 }) : [];
+  take(all.filter((p) => fits(p.name)));
+  if (all.length) {
+    // One name from each kitchen in turn, so that the choices differ.
+    const kitchens = new Map<string, string[]>();
+    for (const [name, cuisine] of Object.entries(cuisines))
+      if (fits(name) && (!filters.cuisine || filters.cuisine === cuisine))
+        kitchens.set(cuisine, [...(kitchens.get(cuisine) ?? []), name]);
+    const names = [...kitchens.values()];
+    const turns = names.flatMap((_, i) => names.map((n) => n[i]));
+    for (const q of turns) {
+      if (picks.length >= size || left <= 0) break;
+      if (q && !picks.some((p) => sameDish(p.name) === q))
+        take((await search({ q, limit: 5 })).filter((p) => fits(p.name)));
+    }
+  }
+  const found = picks.length > 0;
+  if (!found) take([...home, ...all]);
+  // Fewer kinds than places: the same dish from another restaurant is still a choice.
+  for (const p of spare)
+    if (picks.length < size && !picks.some((q) => q.id === p.id)) picks.push(p);
+  const kind = condition && condition !== "mild" ? moods[condition] : "";
+  const is = weather
+    ? `It’s ${weather.temperature}°C in ${weather.city} (${weather.label.toLowerCase()})`
+    : "";
+  const lead = kind
+    ? found
+      ? (is ? is + ", so I" : "I") +
+        " looked for dishes that suit " +
+        kind +
+        "."
+      : (is ? is + ". " : "") +
+        "Nothing typical for " +
+        kind +
+        " fits your limits, so I went by the time of day and your tastes."
+    : is
+      ? is + ", so I went by the time of day and your tastes."
+      : "I can’t check the live weather right now, so I went by the time of day and your tastes.";
+  return { picks, lead, note: weather ? { weather } : {} };
+}
+
 async function discover(
   state: Memory,
   message: string,
@@ -1347,6 +1469,7 @@ async function discover(
     if (!amount && filters.q !== before.q) delete filters.quantity;
     // "I'll take my time" has an order's first words and nothing else of one.
     if (
+      !state.sky &&
       !names.length &&
       !unknown &&
       !grounded(message) &&
@@ -1365,6 +1488,44 @@ async function discover(
         "What would you like to order? Name a dish or a cuisine, or say “you choose”.",
       );
     }
+  }
+  if (
+    state.sky &&
+    !filters.q &&
+    !filters.restaurant &&
+    !/\br\d{3}\b/.test(text)
+  ) {
+    const { picks, lead, note } = await forWeather(
+      state,
+      state.sky,
+      order,
+      call,
+    );
+    if (!picks.length) {
+      state.pending = order;
+      return reply(
+        "Nothing fits all your limits right now. Which limit would you like to change?",
+      );
+    }
+    if (order)
+      return {
+        ...(await prepare(
+          state,
+          picks,
+          lead + " " + chosen(picks[0], filters, "it is the best match"),
+          join,
+          version,
+          call,
+          reply,
+        )),
+        ...note,
+      };
+    present(state, picks, version);
+    return {
+      ...reply(lead + " " + intro(picks.length, filters, saved)),
+      picks,
+      ...note,
+    };
   }
   if (regular) {
     delete filters.q;
