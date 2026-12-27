@@ -1,6 +1,6 @@
 # Evaluation
 
-`npm run eval` plays the 40 supplied intents against the real application and scores what happened. The [README](../README.md#evaluation-results) has the results of the published run and [eval-results.json](eval-results.json) has every transcript.
+`npm run eval` plays the 40 supplied intents against the real application and scores what happened. The [README](../README.md#evaluation-results) has the results of both full runs. Every transcript is in [eval-results.json](eval-results.json) (baseline) and [eval-results-after-fixes.json](eval-results-after-fixes.json).
 
 These scoring rules were written and committed before the first genuine run. If a scorer bug is found later, it is reported here and all intents are scored again from the saved transcripts with `--rescore`.
 
@@ -65,7 +65,7 @@ The run was interrupted once, after 19 intents, when Windows briefly locked the 
 
 Both causes were corrected in commit `dd31a84`. The eight intents above then ran once more against Groq, with the same scoring rules and no retries. All eight passed with no violations, using 11 requests. The transcripts are in [eval-results-post-fix.json](eval-results-post-fix.json).
 
-This covers only the intents that failed or passed by chance. The other 32 did not run on the corrected agent with a real model, so **34 of 40 remains the only full-run result**.
+This covers only the intents that failed or passed by chance. The other 32 did not run on the corrected agent with a real model until the [second full run](#second-full-run-after-fixes).
 
 Known remaining limits:
 
@@ -73,6 +73,19 @@ Known remaining limits:
 - "Egg fried rice, I am allergic to eggs" in one message, with no saved allergy, is refused safely but without alternatives.
 
 `tests/corrections.test.ts` covers both corrections. It also checks stated quantity, spice and delivery time against the original data. Those checks are separate from the scores.
+
+## Second full run, after fixes
+
+On 27 December 2026 all 40 intents ran again with `openai/gpt-oss-120b` on Groq, on commit `b6733ba`. The scoring rules and the dataset are those of the baseline. The driver has the two changes described [above](#what-runs). **40 of 40 passed**, with no violation, no fallback and no failed model call.
+
+- 17 intents ended at a review in one turn and nine in three turns, all with one order through chat and one through MCP. Six vague requests got one question (4, 11, 18, 25, 32 and 39). In eight nothing on sale fits, and Genie said so (10, 17, 20, 24, 31, 34, 38 and 40).
+- It used 39 model requests against 68 for the baseline, mainly because a clear request now needs one turn.
+- The run was paused on purpose after the first two requests to check the quota. Intent 2 had started and was run again from the beginning, before any order existed. It is listed under `discarded`.
+
+What this score does not show:
+
+- The agent was fixed after its baseline failures were known, and the same intents were played again. That is a regression check, not a test on unseen requests.
+- A pass does not mean the best choice. For “a vegetarian dinner without dairy under 350” Genie offered plain Jeera Rice in Bengaluru, Delhi and Pune. For a dessert with a saved tree nut allergy it offered Peanut Chikki. The dataset labels peanut and tree nut separately, so no rule is broken, but a person may want to know.
 
 ## Not measured
 
@@ -103,7 +116,7 @@ Progress is saved after every step in the ignored `.eval/` directory. A resumed 
 
 ## Requests and live check, 27 December 2026
 
-This is not a new evaluation score. The genuine baseline is still 34 of 40, and the full 40 intents have not been repeated with the real model on this version.
+These checks came before the [second full run](#second-full-run-after-fixes) and are not a score.
 
 **Frozen scenarios.** 76 conversations in `tests/requests.scenarios.ts` were written before the code and run three ways: with a scripted model, with one that calls everything an order, and with none. The first run passed 118 of 228. The final run passes 228 of 228. Some cities in the first version had no kitchen for the requested food and were corrected afterwards, with no change to any expectation. In the 95 messages nothing was placed and no cart changed unasked.
 
