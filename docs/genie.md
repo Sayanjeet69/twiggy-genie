@@ -72,7 +72,7 @@ One order holds one dish. “Two masala dosas and one medu vada” asks which to
 
 Diet, allergens, city, limits and opening hours filter first. The existing ranking then picks, or the cheapest, fastest, mildest, spiciest or best rated if asked. An open “dinner” or “lunch” never becomes a dessert. A named dish that is missing is never replaced: Genie says so and shows alternatives, and the user picks. If they change the limit instead, the search returns to the dish they named. Only “raise my budget to ₹400” or “no time limit” loosens a stated limit.
 
-“For six” belongs to the shown list or to an order that waits for a detail. Once those portions are in the cart or ordered, the next request starts at one.
+“For six” belongs to the shown list or to an order that waits for a detail. Once those portions are in the cart or ordered, the next direct order starts at one. Known gap: a list that is only browsed after a placed order can still show the earlier number, and its Add buttons use it.
 
 A cart that already has something is never cleared. The same restaurant needs “also” or “add”, or Genie asks. Another restaurant needs the switch button in the browser.
 
@@ -148,7 +148,7 @@ These commands use no model. Changing restaurants needs the user's own “yes”
 
 React calls the existing REST preview, confirmation, extra confirmation (above ₹2,000 or over the saved budget) and placement endpoints. It compares the server's itemized review with current chat limits before enabling approval. PostgreSQL transactions enforce saved policy, ownership, expiry, exact snapshot, total and version. Each approval rotates the proof. “Order this” obtains a read-only quote, then the browser exchanges its non-authorizing reference for an itemized REST review. Only an exact affirmative composer submission (Yes, Yes I confirm, Yes place the order, Confirm the order, Go ahead or Place it, with limited punctuation) can advance a current review. Above ₹2,000 or over the saved budget a second separate reply is required. READY triggers placement in conversational mode. Other messages clear the review. The buttons use the same controller with a separate placement button. A lost response can be retried with the same proof. A stale checkout requires a fresh review. The UI displays the returned order ID and supports tracking and cancellation while PLACED.
 
-External MCP checkout accepts a scoped confirmation ID. Genie forces `readOnly: true` on previews and rejects `place_order` in its tool adapter. Its planner has no placement action. The model receives neither authorization evidence nor raw tool output. Credentials cannot prove human presence. Broader load tests, public HTTPS verification and hosted-model evaluation remain pending.
+External MCP checkout accepts a scoped confirmation ID. Genie forces `readOnly: true` on previews and rejects `place_order` in its tool adapter. Its planner has no placement action. The model receives neither authorization evidence nor raw tool output. Credentials cannot prove human presence. Load tests and checks on a public HTTPS address have not been done.
 
 ## Evaluation
 

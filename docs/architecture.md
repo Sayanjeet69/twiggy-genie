@@ -1,4 +1,6 @@
-# Architecture
+# Technical reference
+
+The short overview is [ARCHITECTURE.md](../ARCHITECTURE.md). This page keeps the exact rules and numbers.
 
 ## Genie
 
@@ -36,7 +38,7 @@ Eligibility intersects all constraints before scoring. Diet matches the source c
 
 At this scale, ranking up to 3,000 dishes in memory keeps the rules testable and identical across endpoints. Larger catalogues would benefit from pushing more filters into SQL. Availability can change between page requests.
 
-One npm package contains a React status page and an Express API. Vite compiles Tailwind and proxies local API traffic. Only the status type crosses the browser boundary through `shared/`. The browser never imports database or environment code.
+One npm package contains the React website and the Express API. In development Vite serves the website and proxies API traffic. In production Express serves the built files. `shared/` holds the types and small rules that both sides use. The browser never imports database or environment code.
 
 The backend entry point loads local settings without replacing process variables, validates them with Zod and constructs one Prisma client. The app factory takes a readiness callback so tests need no network credentials.
 

@@ -2,7 +2,7 @@
 
 ## Connect from a trusted client
 
-Run `npm ci` and `npm run dev:api` from the repository root with the existing database configuration. The local endpoint is `http://127.0.0.1:3000/mcp` on the Express API, not the Vite port. No cloud deployment is implied.
+[Set up the app](../README.md#run-it-locally) and run `npm run dev:api`. The local endpoint is `http://127.0.0.1:3000/mcp` on the Express API, not the Vite port.
 
 The host application creates a demo identity with `POST /api/sessions` and body `{}`, or reuses the user's current credential. Keep the returned token in trusted memory. A second session creation means a different identity. Use the trusted bearer to POST `{}` to `/api/sessions/current/mcp`. Configure the MCP HTTP client to send only the returned scoped bearer on **every** request, including discovery. Never put it in a prompt, URL, tool argument, checked-in configuration, browser storage or trace. Disallow redirects and redact HTTP headers in tracing. Revoke with `DELETE /api/sessions/current` in trusted code. Sessions last 24 hours.
 
@@ -33,6 +33,14 @@ export async function discover(mcpBearer: string) {
 ```
 
 For an independent SDK host install `@modelcontextprotocol/client@2.6.0` and copy the adapter. The underlying configuration uses `StreamableHTTPClientTransport` with `requestInit.headers.Authorization` set to `Bearer <mcp-token>` at runtime. Automatic negotiation tested with 2026-07-28 uses discovery. Passing `"legacy"` exercises 2025-11-25 initialize and initialized notification. Use the SDK for version metadata and request headers.
+
+## Evaluator profiles
+
+The [README](../README.md#evaluator-access) shows how to get a token.
+
+Supply a diet and a supported city. The budget is an optional whole-rupee amount from 1 to 10,000,000, and may be omitted or null. Unrecognized fields are ignored. Omitted or null allergens mean unknown. An empty array means explicitly none. Saved `veg` allows vegetarian dishes, `jain` requires Jain-eligible vegetarian dishes, `eggetarian` allows vegetarian and egg dishes, and `nonveg` imposes no additional restriction. Explicit dish filters `egg` and `nonveg` still select those classifications only. Allergens and active restrictions always apply. The budget is a default preference: dishes over it are allowed with a warning and need one extra approval at checkout. Pass `maxTotal` or `maxPrice` for a hard limit.
+
+Per-process limits per IP per minute are 60 evaluator identities, 120 shared commerce writes and 720 MCP requests. The demo session creation limit is separate.
 
 ## Protocol and deployment
 
@@ -83,6 +91,6 @@ The [evaluator endpoint](../README.md#evaluator-access) issues a scoped bearer d
 
 ## Verification
 
-For 07C, enforce quotas using a trusted client IP at the edge, cap concurrent requests and agree on retention and cleanup for expired evaluator identities. The current counters reset on process restart and do not coordinate across replicas. A shared proxy can exhaust one quota for many clients. The evaluator allows 60 attempts per minute within the shared limit of 120 commerce writes. MCP has a separate request counter. Expiry blocks authentication but does not delete database rows.
+For a public site, enforce quotas using a trusted client IP at the edge, cap concurrent requests and agree on retention and cleanup for expired evaluator identities. The current counters reset on process restart and do not coordinate across replicas. A shared proxy can exhaust one quota for many clients. The evaluator allows 60 attempts per minute within the shared limit of 120 commerce writes. MCP has a separate request counter. Expiry blocks authentication but does not delete database rows.
 
 `npm test` includes official-client tests over loopback with isolated fixtures. `npm run test:mcp` exercises all tools, evaluator profiles and the REST approval handoff using the configured direct Twiggy database, a simulated lunchtime and temporary identities in a single rollback-only transaction. Concurrent HTTP clients share a queued fixture connection. This does not measure independent database contention. The script prints no bearer, approval or order identifiers. Set TEST_DATABASE_URL to the disposable loopback database populated by `npm run test:safety` to run locally instead. The safety script checks the new migration, evaluator workflow and independent placement contention.
