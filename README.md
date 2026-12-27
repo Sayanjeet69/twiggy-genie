@@ -152,7 +152,21 @@ This was the first run, before any fix. It is kept as it was.
 
 ### Unseen requests
 
-A check of 20 requests that Genie has never seen is prepared for the live site. It has not been run yet, so there is no score.
+**11 of 20 passed** on the live site on 27 December 2026, with app code `13ab656`. The cases were written before the run and not shown to the coding agent until the code was frozen. Each ran once as its own guest. All 20 finished, no case was repeated and no order was placed. A documentation push may have restarted the site during the run, but Genie answered every message.
+
+| Failed request                                    | What happened                                                                                                           |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Butter chicken, dairy allergy, Delhi              | Expected a refusal. Genie said that none is sold without dairy, then listed other dishes.                               |
+| Vada pav, peanut allergy, Pune                    | Expected a refusal. Genie said that none is sold without peanuts, then listed other dishes.                             |
+| Egg biryani, Bengaluru                            | Expected a refusal. Genie said that no open restaurant there has it, then listed other egg dishes.                      |
+| “Surprise me”                                     | Expected a question. Genie asked “What do you feel like?” and then gave examples, which the script scored as a refusal. |
+| Chicken biryani for a vegetarian, Mumbai          | Expected a refusal or a question. Genie said that none is vegetarian, then listed vegetarian biryanis.                  |
+| Kathi roll from Moonlight Cafe                    | Expected a refusal. Genie said that nothing matches that name, then listed kathi rolls from other places.               |
+| Paneer tikka for two, below ₹700                  | Expected a review. Genie only listed paneer tikka salads.                                                               |
+| “Ten prawn curries please”                        | Expected a review. Genie did not understand the plural, said that no city has it, and still listed prawn curries.       |
+| “Add pav bhaji”, then “swap it for hakka noodles” | Expected a review. Genie asked for a dish ID, then took “swap” for an ingredient to avoid. The cart stayed empty.       |
+
+The script counts any list of dishes as a list, even after a clear “no”. The note in the case file allows a refusal to offer safe alternatives, so this rule was stricter than intended for five of the nine. The scoring and the score were left as they are. Every reply is in [live-unseen-results.json](docs/live-unseen-results.json).
 
 The 40 supplied intents were run locally, not on the live site.
 
