@@ -150,6 +150,34 @@ export const sweet =
 /** The user leaves the choice to Genie. */
 export const delegated =
   /\b(?:you (?:choose|decide|pick|select)|your (?:choice|pick|call)|up to you|surprise me|whatever you|whichever you|tum (?:choose|decide))\b/;
+const favourite =
+  /\b(?:your (?:favou?rite|pick)|(?:tere|teri|tumhare|tumhari|tumhara|aapke|aapki|aapka|apne|apni) pasand)\b/;
+const portionsFor =
+  /\bfor (\d+)(?: (?:people|persons?|of us))?\b|\b(\d+) (?:logon|logo|log) ke liye\b/;
+/** Words around "you choose" that ask for nothing else. */
+const around = new Set(
+  "ismein isme inmein inme is in mein me main se jo ka ki ke ho hai hi wo woh vo ye add kar karo de do dena order please pls bhai bhaiya yaar and so just then ok okay the 1 of these those them from this list it for us dish any choose karke to toh na chalo".split(
+    " ",
+  ),
+);
+/**
+ * "You choose" and nothing else, with the number of portions if there is one. Any
+ * other word may hold a wish or a limit, so then this is not the whole request.
+ */
+export function leavesChoice(text: string) {
+  if (/\?\s*$/.test(text) || !(delegated.test(text) || favourite.test(text)))
+    return;
+  const count = portionsFor.exec(text);
+  const rest = text
+    .replace(portionsFor, " ")
+    .replace(delegated, " ")
+    .replace(favourite, " ")
+    .split(/[^a-z0-9']+/)
+    .filter((w) => w && !around.has(w));
+  if (rest.length) return;
+  const quantity = Number(count?.[1] ?? count?.[2]) || undefined;
+  return { quantity };
+}
 /** An explicit addition to the cart, instead of a new order. */
 export const adding =
   /\b(?:also|too|as well|add|another|along with|plus|extra|(?:with|to) (?:that|it|my (?:order|cart))|bhi|saath|aur)\b/;

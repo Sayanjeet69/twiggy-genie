@@ -46,6 +46,7 @@ import {
   cancelling,
   comparison,
   delegated,
+  leavesChoice,
   nothingAsked,
   orderIntent,
   sweet,
@@ -117,7 +118,7 @@ export type Memory = {
   /** The latest message asks for food, whatever else it says. */
   asks?: boolean;
   /** A request that waits for the answer about an ingredient. */
-  asked?: { guess?: Guess };
+  asked?: { guess?: Guess; named: string[]; order: boolean; clear: boolean };
   /** This user's orders on their way, read only when they ask about one. */
   active?: { id: string; total: number; dishes: string }[];
 };
@@ -388,7 +389,15 @@ export async function turn(
     // The rest of the message is kept until the user answers this question.
     const waits =
       state.asks && state.unresolved?.some((t) => text === avoidQuestion(t));
-    if (waits) state.asked = { guess };
+    if (waits)
+      state.asked = {
+        guess,
+        named,
+        order:
+          orderIntent(message) === "yes" ||
+          !!foodRequest(message, named, waiting),
+        clear: named.length > 0 || grounded(message),
+      };
     return {
       type: "answer",
       text,
@@ -502,22 +511,29 @@ export async function turn(
     return { ...reply("Did you mean " + guess.meant + "?"), guess };
   };
   // The ingredient is settled, so the rest of that message is next.
-  if (asked && !unclear(state) && listCommand(text) === "again")
-    return asked.guess
-      ? didYouMean(asked.guess)
-      : discover(
-          state,
-          "show something",
-          blank,
-          saved,
-          version,
-          call,
-          reply,
-          [],
-          spot,
-          "no",
-          start,
-        );
+  if (asked && !unclear(state) && listCommand(text) === "again") {
+    if (asked.guess) return didYouMean(asked.guess);
+    // An order goes on to its review. Nothing is added for an unchecked ingredient.
+    const order = asked.order && !held(state);
+    state.named = asked.named;
+    return discover(
+      state,
+      !order
+        ? "show something"
+        : asked.clear
+          ? "order something, you choose"
+          : "order something",
+      blank,
+      saved,
+      version,
+      call,
+      reply,
+      [],
+      spot,
+      order ? "yes" : "no",
+      start,
+    );
+  }
   if (guess && !unclear(state)) {
     // An ingredient to avoid is always asked about first.
     const { problem, unresolved } = refine(
@@ -606,6 +622,48 @@ export async function turn(
         : unverified(state.confirmed ?? []),
     );
   };
+  const choice =
+    unclear(state) || named.length || state.sky
+      ? undefined
+      : leavesChoice(text);
+  if (choice && (state.picks.length || !waiting)) {
+    if (held(state)) return paused();
+    const { quantity } = choice;
+    if (!state.picks.length) {
+      state.pending = true;
+      if (quantity) state.filters.quantity = quantity;
+      return reply(
+        "What do you feel like? Name a dish, a cuisine or a taste, such as something spicy.",
+      );
+    }
+    if (outdated) return reply(outdated);
+    if (state.pickVersion !== version) return reply(outOfDate);
+    const { maxTotal = Infinity } = { ...state.filters, ...state.narrow };
+    // The list is in the order of the usual ranking, so the first that fits is best.
+    const picks = state.picks
+      .map((p) => {
+        const count = quantity ?? p.quantity;
+        return { ...p, quantity: count, total: p.price * count };
+      })
+      .filter((p) => p.total <= maxTotal);
+    if (!picks.length)
+      return reply(
+        `None of these fits ₹${maxTotal} for ${quantity}. Your cart is unchanged. Would you like fewer, or another dish?`,
+      );
+    if (quantity) state.filters.quantity = quantity;
+    const [pick] = picks;
+    const why =
+      (await reasonFor(state, pick)) || "it is the best match on this list";
+    return prepare(
+      state,
+      picks,
+      chosen(pick, state.filters, why),
+      adding.test(text),
+      version,
+      call,
+      reply,
+    );
+  }
   if (direct?.vague && !state.sky && !delegated.test(text)) {
     state.pending = true;
     return reply(
