@@ -30,15 +30,10 @@ const fitting = (city: string, name: RegExp, max = Infinity) =>
       name.test(dish.name) &&
       dish.price <= max,
   );
-it("claims only what is true of everything", async () => {
-  let claims = 0;
-  for (const city of [
-    "Mumbai",
-    "Delhi",
-    "Pune",
-    "Chennai",
-    "Hyderabad",
-  ] as const)
+let claims = 0;
+it.each(["Mumbai", "Delhi", "Pune", "Chennai", "Hyderabad"] as const)(
+  "claims only what is true of everything in %s",
+  async (city) => {
     for (const [message, name, max] of [
       ["show me dosa", /dosa/i, undefined],
       ["show me biryani under 300", /biryani/i, 300],
@@ -63,8 +58,9 @@ it("claims only what is true of everything", async () => {
           expect(dish.price).toBe(Math.min(...all.map((r) => r.dish.price)));
       }
     }
-  expect(claims).toBeGreaterThan(5);
-});
+  },
+);
+it("makes such claims at all", () => expect(claims).toBeGreaterThan(5));
 it("says nothing without a real reason", async () => {
   const { token } = guest({ city: "Mumbai" });
   const best = (await chat(token, "show me dosa")).picks;
@@ -127,7 +123,9 @@ it("never costs the answer when a limit changes", async () => {
   );
   expect(text).not.toContain("Tool unavailable");
   expect(picks.length).toBeGreaterThan(0);
-  expect(picks.every((p) => p.veg_type === "veg")).toBe(true);
+  expect(picks.every((p) => rows.get(p.id)!.dish.veg_type === "veg")).toBe(
+    true,
+  );
 });
 it("compares with the limits as they are after the message", async () => {
   const { token } = guest({ city: "Mumbai" });

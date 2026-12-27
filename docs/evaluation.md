@@ -114,6 +114,16 @@ A genuine run uses up to two requests per intent. It sends at most `--rpm` reque
 
 Progress is saved after every step in the ignored `.eval/` directory. A resumed run skips finished intents. If an intent was interrupted while ordering, the script looks for the order in the database first, so it never orders twice. It refuses to resume if the agent, model or dataset has changed. The exit code is 0 for a finished run, 2 for one that stopped early and 1 for an error.
 
+## Live check on a public address
+
+`scripts/live-check.ts` sends requests to a running site and checks the results against the original dataset, not the app's own answers.
+
+```sh
+npx tsx scripts/live-check.ts --url https://example.com --cases cases.json   # or --cases intents
+```
+
+Each case runs once as its own guest, and a failed case is never repeated. Every reply is saved in `.eval/`. If the AI limit is reached it stops, and the same command continues. The exit code is 0 if all passed, 1 for failures and 2 if it stopped early.
+
 ## Requests and live check, 27 December 2026
 
 These checks came before the [second full run](#second-full-run-after-fixes) and are not a score.

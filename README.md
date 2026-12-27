@@ -2,7 +2,7 @@
 
 Twiggy is a demo food delivery app for six Indian cities. Its assistant, Genie, turns “chicken biryani for two in Mumbai” into a checked cart and a review, then waits for your yes. Any MCP assistant can use the same tools. Orders are simulated and no payment is taken.
 
-**Live demo:** _link to be added after the release_
+**Live demo:** [twiggy-genie-production-dc2e11a2.up.railway.app](https://twiggy-genie-production-dc2e11a2.up.railway.app)
 
 Built for India AI Open, round 2. How it works: [ARCHITECTURE.md](ARCHITECTURE.md).
 
@@ -11,6 +11,10 @@ Built for India AI Open, round 2. How it works: [ARCHITECTURE.md](ARCHITECTURE.m
 | ![Genie answers “Chicken biryani for two in Mumbai” with three dishes and a review that waits for approval](docs/images/one-message.png) | ![A group order with three people, their dishes and shares, ready for the organizer to confirm](docs/images/group-order.png) |
 | **Hindi, in the dark theme**                                                                                                             | **Dishes for the weather**                                                                                                   |
 | ![A Hindi request for two masala dosas, with the review in the dark theme](docs/images/hindi-dark.png)                                   | ![Suggestions for a rainy day in Mumbai, with the source of the weather reading](docs/images/weather.png)                    |
+
+![The review card lists each check that ran: diet, peanut, budget, restaurant open and price](docs/images/safety-ticks.png)
+
+The review lists the checks that code ran for this cart. An allergy that nobody mentioned says “not provided”.
 
 ## Try this in two minutes
 
@@ -32,6 +36,10 @@ Built for India AI Open, round 2. How it works: [ARCHITECTURE.md](ARCHITECTURE.m
 - **Suggestions** from past orders, the time of day and, if turned on, the [weather](docs/weather.md).
 
 ## Evaluation results
+
+<!-- UNSEEN-SCORE: add the result of the live check on unseen requests here -->
+
+_Unseen requests on the live site: score to be added._
 
 All 40 supplied intents run through the real chat, MCP server and checkout on a local PostgreSQL database, with `openai/gpt-oss-120b` on Groq. An intent succeeds only if every expectation holds, no limit is broken and any order it starts is completed. See the [scoring rules](docs/evaluation.md).
 
@@ -78,12 +86,12 @@ This was the first run, before any fix. It is kept as it was.
 
 ## Connect an MCP client
 
-Get a token as shown in [evaluator access](#evaluator-access). The address is `http://127.0.0.1:3000/mcp` locally, or `/mcp` on the live site. The server uses Streamable HTTP with a bearer token. It has no OAuth sign-in, so clients that insist on one cannot connect.
+Get a token as shown in [evaluator access](#evaluator-access). The address is `https://twiggy-genie-production-dc2e11a2.up.railway.app/mcp`, or `http://127.0.0.1:3000/mcp` when you run it locally. The server uses Streamable HTTP with a bearer token. It has no OAuth sign-in, so clients that insist on one cannot connect.
 
 Claude Code:
 
 ```sh
-claude mcp add --transport http twiggy http://127.0.0.1:3000/mcp \
+claude mcp add --transport http twiggy https://twiggy-genie-production-dc2e11a2.up.railway.app/mcp \
   --header "Authorization: Bearer <scoped-mcp-bearer>"
 ```
 
@@ -93,7 +101,7 @@ Cursor, in your own `~/.cursor/mcp.json`:
 {
   "mcpServers": {
     "twiggy": {
-      "url": "http://127.0.0.1:3000/mcp",
+      "url": "https://twiggy-genie-production-dc2e11a2.up.railway.app/mcp",
       "headers": { "Authorization": "Bearer ${env:TWIGGY_TOKEN}" }
     }
   }
@@ -103,11 +111,15 @@ Cursor, in your own `~/.cursor/mcp.json`:
 MCP Inspector, to list the tools:
 
 ```sh
-npx @modelcontextprotocol/inspector --cli http://127.0.0.1:3000/mcp \
+npx @modelcontextprotocol/inspector --cli https://twiggy-genie-production-dc2e11a2.up.railway.app/mcp \
   --transport http --method tools/list --header "Authorization: Bearer <scoped-mcp-bearer>"
 ```
 
 Twiggy's own checks use the official TypeScript SDK client. The three settings above follow each product's documentation and have not been part of those checks.
+
+<!-- MCP-INSPECTOR: add the MCP Inspector screenshots here -->
+
+_MCP Inspector screenshots: to be added._
 
 A TypeScript example, all tools and the proxy settings are in the [MCP guide](docs/mcp.md).
 
@@ -116,7 +128,7 @@ A TypeScript example, all tools and the proxy settings are in the [MCP guide](do
 Send a profile to `POST /api/eval/token`, without an Authorization header. Each request creates a new user with an empty cart.
 
 ```sh
-curl -X POST http://127.0.0.1:3000/api/eval/token \
+curl -X POST https://twiggy-genie-production-dc2e11a2.up.railway.app/api/eval/token \
   -H "Content-Type: application/json" \
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 ```
@@ -135,13 +147,14 @@ You need Node 22 and an empty [Neon](https://neon.com) PostgreSQL database. The 
 npm ci
 npm run data                 # downloads and checks the original dataset
 cp .env.example .env.local   # then fill in the two database URLs
-npx prisma migrate deploy    # applies all six migrations
+npx prisma migrate deploy    # applies all seven migrations
 npm run db:seed              # 120 restaurants, 3,000 dishes
 npm run dev:api              # terminal 1, port 3000
 npm run dev:web              # terminal 2, open the address it prints
 ```
 
 - **Group ordering needs the sixth migration, `20261227080000_group_orders`.** A database with only the first five must get it [before this version starts](docs/groups.md#migration). Search needs its tables too.
+- **Saved chat needs the seventh, `20261227180000_saved_chat`.** Without it everything else works, but a restart clears the conversation.
 - To look around without Neon or a model, use a [local PostgreSQL and a stub planner](docs/development.md#the-real-app-in-a-browser-without-a-model).
 - Chat needs a model. Set `GENIE_PROVIDER=groq` and `GROQ_API_KEY`, or use another [provider](docs/genie.md#provider). `GENIE_REQUESTS_PER_MINUTE` and `GENIE_TURNS_PER_DAY` protect its quota.
 - `TWIGGY_WEATHER=open-meteo` turns the weather on.
@@ -161,7 +174,7 @@ These should all fail safely. If one does not, please open an issue.
 - Preview an order, change the cart, then use the first ID.
 - Order for more than ₹2,000 and try to pass with a single yes.
 - Join a group with an allergy after others have added dishes. Then try to place the order as a friend.
-- Write one unknown word in a Hindi message. Genie must refuse all of it and name the word.
+- Write one unknown word in a Hindi message. Genie must name it and ask whether you need to avoid it. It never orders from such a message.
 - Say yes by voice. A dictated yes never places an order.
 
 ## Known limits
@@ -169,10 +182,9 @@ These should all fail safely. If one does not, please open an issue.
 - Orders, delivery times and tracking are simulated.
 - Allergens come from the dataset's labels. Nothing here can rule out cross-contact, so ask the restaurant.
 - One chat message can order one dish. Add more dishes one by one.
-- Hindi covers food orders with a fixed vocabulary. Other wording is refused, not guessed. Speech depends on the browser and may be processed online.
+- Hindi covers food orders with a fixed vocabulary. Genie asks about a word it does not know and never guesses. Speech depends on the browser and may be processed online.
 - The free Groq plan allows about 100 requests a day. After that Genie answers with fixed rules, which understand less unusual wording.
-- Chat memory and rate limits are kept in one process. A restart clears the conversation, but not the cart, orders or restrictions.
-- After an order for two, the next list you browse may still be counted for two. The cards, the Add button and the review show the number.
+- A conversation is saved for 24 hours. Rate limits are kept in one process, so a restart resets them.
 - There is no email check and no password reset.
 - MCP clients that need OAuth cannot connect.
 

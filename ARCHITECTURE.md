@@ -42,7 +42,7 @@ Code reads each message first. Cart commands, limits, allergies and approvals ne
 
 A direct request acts only if code understands every word. Otherwise Genie shows dishes with buttons. That costs an extra tap now and then, and avoids unwanted cart changes. If the model is slow, over its limit or down, a fixed parser takes over with the same rules.
 
-Hindi is translated in the browser by a fixed grammar. One unknown word refuses the whole message, because a missed word could be an allergy.
+Hindi is translated in the browser by a fixed grammar. An unknown word never reaches the cart, because it could be an allergy. Genie shows what it understood and asks whether the word is something to avoid. After “No” it only shows dishes. If a negative or allergy word is not clearly tied to a known allergen, “No” is not offered.
 
 ## Safety layers
 
@@ -52,7 +52,7 @@ Each layer works without the ones above it.
 2. **Search.** Diet, allergens, city, price, time and open restaurants filter before ranking, so an unsafe dish is not a candidate.
 3. **Model output.** The comment under the cards is dropped if it has a wrong price or dish, or any claim about allergens or safety.
 4. **Cart.** Every add checks the saved restrictions again, whether it comes from chat, a button or an outside assistant.
-5. **Checkout.** The checks and the proof described above.
+5. **Checkout.** The checks and the proof described above. The review lists the checks that ran, from code and never from the model.
 6. **Identity.** Each token belongs to one user. The browser and MCP tokens are different, and an MCP token cannot approve in the browser.
 
 The labels come from the dataset. They cannot show cross-contact, and every review says so.
@@ -65,10 +65,14 @@ Food is treated as shared, so everyone's diet and allergies apply to every dish.
 
 **Group ordering needs the sixth migration, `20261227080000_group_orders`.** Apply it before starting this version. Search reads the new tables too, so the app does not work without them.
 
+## Saved chat
+
+The seventh migration, `20261227180000_saved_chat`, adds one table with one row per user. It keeps the conversation for 24 hours, through a refresh and a restart. Approvals, confirmation IDs and tokens are never saved, and an old list is checked again before use. New chat deletes the row. If saving fails, or the table is missing, chat works as before without it.
+
 ## Weather
 
 The server reads the current weather for a city centre from Open-Meteo, at most every 15 minutes, and only when `TWIGGY_WEATHER=open-meteo` is set. It moves suitable dishes up among those that already passed every limit. It never adds to the cart or affects checkout. Without a reading, Genie uses the time of day and says that it cannot check the weather. See [weather](docs/weather.md).
 
 ## Limits of this design
 
-Chat memory, rate limits and live streams are kept in the process, so Twiggy runs as one always-on instance. More instances would need shared storage for them. Ranking 3,000 dishes in memory is fast here. A much larger catalogue would need more of that work in SQL.
+Rate limits, live streams and the working copy of each chat are kept in the process, so Twiggy runs as one always-on instance. More instances would need shared storage for them. Ranking 3,000 dishes in memory is fast here. A much larger catalogue would need more of that work in SQL.

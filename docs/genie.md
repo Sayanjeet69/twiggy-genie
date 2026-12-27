@@ -72,7 +72,7 @@ One order holds one dish. “Two masala dosas and one medu vada” asks which to
 
 Diet, allergens, city, limits and opening hours filter first. The existing ranking then picks, or the cheapest, fastest, mildest, spiciest or best rated if asked. An open “dinner” or “lunch” never becomes a dessert. A named dish that is missing is never replaced: Genie says so and shows alternatives, and the user picks. If they change the limit instead, the search returns to the dish they named. Only “raise my budget to ₹400” or “no time limit” loosens a stated limit.
 
-“For six” belongs to the shown list or to an order that waits for a detail. Once those portions are in the cart or ordered, the next direct order starts at one. Known gap: a list that is only browsed after a placed order can still show the earlier number, and its Add buttons use it.
+“For six” belongs to the shown list or to an order that waits for a detail. Once those portions are in the cart or ordered, the next direct order starts at one. A placed order ends its number, so a list browsed afterwards starts at one too.
 
 A cart that already has something is never cleared. The same restaurant needs “also” or “add”, or Genie asks. Another restaurant needs the switch button in the browser.
 
@@ -116,7 +116,7 @@ For hosting, budget for up to eight simultaneous agent turns per process, provid
 
 The server reads English and Hindi in Latin letters, such as “do dosa mangwa do”. It refuses any other script with HTTP 422, before a search, a cart change or a model call, because an allergy written that way would otherwise be ignored.
 
-Hindi in Devanagari is turned into English in the browser by `frontend/Hindi.ts`, a fixed grammar without a model. Every word must be understood. One unknown word, or a word with two possible meanings, refuses the whole message and names the word. “डोसा दो” asks for dosa, “दो डोसा” is two of them. A Hindi “हाँ” or “ठीक है” never approves an order.
+Hindi in Devanagari is turned into English in the browser by `frontend/Hindi.ts`, a fixed grammar without a model. Known parts may come in any order, and fillers such as “yaar” may stand anywhere. For an unknown word it shows what it understood, names the word in Latin letters and asks whether it is something to avoid. After “No” it only shows dishes and never adds one. A negative or allergy word that is not clearly tied to a known allergen gets no “No, continue”. “डोसा दो” asks for dosa, “दो डोसा” is two of them. A Hindi “हाँ” or “ठीक है” never approves an order.
 
 The microphone fills the message box with a draft and sends nothing. A draft that came from dictation cannot approve a checkout, even after edits. Recording stops after five minutes at most. The browser's own speech service may process the audio outside the device. A reply is read aloud fully in Hindi or, if any part of it has no Hindi wording, fully in English.
 
