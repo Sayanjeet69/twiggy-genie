@@ -40,21 +40,20 @@ export function limitsOf(filters: Filters, saved: Preferences) {
   return limits.length ? ": " + limits.join(", ") : "";
 }
 const proper = /\b(?:chinese|(?:north|south) indian|hyderabadi|mysore)\b/g;
-/** Why nothing matched, in words that the catalogue read has proven. */
+/** Why nothing matched: one sentence with only what the catalogue read has proven. */
 export function absence(label: string, quoted: boolean, gap: Gap, f: Filters) {
-  const lead = "No open restaurant " + (quoted ? "has “" + label + "” " : "");
   const { city, here, cities, limits, elsewhere } = gap;
   if (here === "no" && !elsewhere && quoted)
-    return lead + "in " + city + " or any other city.";
+    return `No open restaurant has “${label}” in ${city} or any other city.`;
   const many = /(?:noodles|desserts)$/.test(label);
   const name = label.replace(proper, (words) =>
     words.replace(/\b[a-z]/g, (c) => c.toUpperCase()),
   );
-  const start = lead + (quoted ? "that matches" : "matches") + " all filters";
+  const lead = `No open restaurant in ${city} has ${name}`;
   if (here === "open") {
     const without = (f.excludeAllergens ?? []).map(nameOf);
     const reasons = {
-      diet: "as " + (f.diet ? diets[f.diet] : "asked"),
+      diet: `that ${many ? "are" : "is"} ${f.diet ? diets[f.diet] : "as asked"}`,
       excludeAllergens: "without listed " + either(without),
       maxTotal: "within ₹" + f.maxTotal + " in total",
       maxPrice: "at ₹" + f.maxPrice + " or less each",
@@ -63,16 +62,20 @@ export function absence(label: string, quoted: boolean, gap: Gap, f: Filters) {
       maxSpice: "with spice " + f.maxSpice + " or less",
       minDishRating: "with a dish rating of " + f.minDishRating + " or more",
       minRestaurantRating:
-        "from a restaurant rated " + f.minRestaurantRating + " or more",
+        "with a restaurant rating of " + f.minRestaurantRating + " or more",
     };
-    return limits.length
-      ? `${start}: ${name} ${many ? "are" : "is"} on the menu in ${city}, but not ${either(limits.map((l) => reasons[l]))}.`
-      : start + ".";
+    if (limits.length)
+      return `${lead} ${either(limits.map((l) => reasons[l]))}.`;
+    // Each limit alone leaves a choice. Only all of them together leave none.
+    const together = (Object.keys(reasons) as (keyof typeof reasons)[])
+      .filter((k) => f[k] !== undefined)
+      .map((k) => reasons[k]);
+    return `${lead} ${list(together)}.`;
   }
   return (
-    `${start}: ${name} ${many ? "aren’t" : "isn’t"} available in ${city}` +
+    lead +
     (here === "closed"
-      ? " right now, because the restaurants that have it are not taking orders"
+      ? ` right now, because the restaurants that have ${many ? "them" : "it"} are not taking orders`
       : "") +
     "." +
     (cities.length
@@ -83,6 +86,7 @@ export function absence(label: string, quoted: boolean, gap: Gap, f: Filters) {
 const openings = {
   "": "Here",
   more: "Here",
+  other: "Here",
   again: "Here again",
   cheaper: "Good news, here",
   milder: "Going gentler, here",
@@ -97,8 +101,8 @@ export function intro(
 ) {
   const q = /^[a-z][a-z '-]{0,60}$/.test(filters.q ?? "") ? filters.q : "";
   const sort = [
-    kind === "more"
-      ? "more"
+    kind === "more" || kind === "other"
+      ? kind
       : kind && !["again", "wider"].includes(kind)
         ? kind
         : "",

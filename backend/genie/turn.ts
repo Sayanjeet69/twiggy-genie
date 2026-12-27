@@ -8,7 +8,14 @@ import {
   type PickCard,
 } from "../../shared/genie.js";
 import type { Preferences } from "../commerce/input.js";
-import { listCommand, matching, present, type Listing } from "./list.js";
+import {
+  listCommand,
+  matching,
+  present,
+  sameDish,
+  varied,
+  type Listing,
+} from "./list.js";
 import { isSmallTalk } from "./phrases.js";
 import {
   correction,
@@ -81,6 +88,8 @@ export type Memory = {
   pending?: boolean;
   /** The dish or place of an order that nothing matched, in case a limit changes. */
   wanted?: Pick<Filters, "q" | "cuisine" | "restaurant">;
+  /** The dish or cuisine in `filters` had no match, so only it is worth forgetting. */
+  missed?: boolean;
   /** Nothing related fitted, so Genie offered to look at every other dish. */
   widen?: boolean;
   /** The user is at the review, so a changed cart gets a fresh one. */
@@ -409,6 +418,17 @@ export async function turn(
     delete state.menu;
   }
   if (!state.venue) state.checkout = false;
+  // "Something spicy" after a dish that nobody has is a new request, not a narrower one.
+  if (
+    state.missed &&
+    !named.length &&
+    /\b(?:something|anything|some food)\b/.test(text) &&
+    !betterPattern.test(text)
+  ) {
+    for (const k of ["q", "cuisine", "restaurant", "quantity"] as const)
+      delete state.filters[k];
+    delete state.wanted;
+  }
   const waiting = !!state.pending;
   state.pending = false;
   if (!waiting) delete state.wanted;
@@ -667,6 +687,7 @@ export async function turn(
           true,
         );
       if (outdated) return reply(outdated);
+      if (wanted === "other") return others(state, saved, version, call, reply);
       const { picks } = await matching(state, call, wanted === "more");
       if (!picks.length)
         return reply(
@@ -706,7 +727,7 @@ export async function turn(
       if (answer) return answer;
     }
     if (
-      /^(?:what about |show me |make it )?(?:something )?(?:cheaper|less spicy|another (?:option|1)|keep everything else the same)\??$/.test(
+      /^(?:what about |show me |make it )?(?:something )?(?:cheaper|less spicy|keep everything else the same)\??$/.test(
         command,
       )
     ) {
@@ -767,6 +788,7 @@ export async function turn(
       ordering,
       start,
       direct,
+      waiting,
     );
   }
   const explicitPreview =
@@ -987,6 +1009,7 @@ export async function turn(
     ordering,
     start,
     direct,
+    waiting,
   );
 }
 const ordinals = ["first", "second", "third"];
@@ -1282,13 +1305,100 @@ async function relative(
   return { ...reply(intro(picks.length, next, saved, change)), picks };
 }
 
+/**
+ * "Something else": dishes that were not shown, of another kind. First under the same
+ * filters, then without the dish that was turned down. Every limit stays.
+ */
+async function others(
+  state: Memory,
+  saved: Preferences,
+  version: number,
+  call: Call,
+  reply: (text: string) => Answer,
+): Promise<Answer> {
+  const { shown, kinds } = state.list!;
+  // At a review only the ordered dish was turned down, not the ones listed with it.
+  const unwanted = state.checkout ? kinds.slice(0, 1) : kinds;
+  const { q, cuisine, restaurant, ...limits } = {
+    ...state.filters,
+    ...state.narrow,
+  };
+  const find = (search: Partial<Filters>, wider: boolean, tries: number) =>
+    matching(
+      {
+        ...state,
+        ...(wider ? { menu: undefined, venue: undefined } : {}),
+        list: undefined,
+        narrow: undefined,
+        filters: { ...limits, ...search },
+      },
+      call,
+      false,
+      {
+        without: shown,
+        tries,
+        keep: (p) =>
+          !unwanted.includes(sameDish(p.name)) &&
+          (!!search.q || !isSide(p.name)),
+      },
+    );
+  let { picks, calls } = await find(
+    { q, cuisine, restaurant },
+    false,
+    q ? 1 : 2,
+  );
+  if (!picks.length && (q || cuisine || restaurant || state.menu)) {
+    // The dish itself was turned down. What replaces it is only Genie's suggestion.
+    const near = related(
+      { ...limits, q, cuisine },
+      state.cuisines ?? {},
+      false,
+    ).map((a) => a.filters);
+    let used: Partial<Filters> = {};
+    const searches: Partial<Filters>[] = [
+      { q: near.find((f) => f.q)?.q },
+      { cuisine: near.find((f) => !f.q)?.cuisine },
+    ].filter((f) => f.q || f.cuisine);
+    for (const search of [...searches, {}]) {
+      const last = !search.q && !search.cuisine;
+      const more = await find(search, true, last ? 4 - calls : 1);
+      calls += more.calls;
+      const fresh = more.picks.filter((p) => !picks.some((x) => x.id === p.id));
+      if (!fresh.length) continue;
+      used = picks.length ? {} : search;
+      picks = varied([...picks, ...fresh], 9);
+      // At a review the closest kind is enough. Otherwise look for three kinds.
+      if (
+        state.checkout ||
+        new Set(picks.map((p) => sameDish(p.name))).size >= 3
+      )
+        break;
+    }
+    picks = picks.slice(0, 3);
+    if (picks.length) {
+      for (const k of ["q", "cuisine", "restaurant"] as const)
+        delete state.filters[k];
+      delete state.menu;
+      state.narrow = { ...state.narrow, q: undefined, cuisine: used.cuisine };
+    }
+  }
+  if (picks.length) {
+    present(state, picks, version);
+    state.list!.shown = [...new Set([...shown, ...state.list!.shown])];
+    state.list!.kinds = [...new Set([...kinds, ...state.list!.kinds])];
+    const all = { ...state.filters, ...state.narrow };
+    return { ...reply(intro(picks.length, all, saved, "other")), picks };
+  }
+  return reply(
+    "That’s everything: there are no other dishes that fit your limits. Would you like to change one?",
+  );
+}
+
 const moods = {
   rain: "a rainy day",
   hot: "hot weather",
   cool: "cool weather",
 };
-/** "Dal Makhani (Large)" and "Dal Makhani" are one dish in two sizes. */
-const sameDish = (name: string) => name.replace(/\s*\(.*$/, "").toLowerCase();
 /**
  * Dishes that suit the weather. The ordinary search runs first, so every limit, the
  * user's tastes and the usual ranking still decide. The weather only chooses among
@@ -1406,6 +1516,8 @@ async function discover(
   /** The filters before this message. */
   start: Filters,
   direct?: Request,
+  /** Genie had asked what to order. */
+  waiting = false,
 ): Promise<Answer> {
   const text = numeric(message);
   // Only the user's own words make an order. The model's opinion never changes a cart.
@@ -1427,6 +1539,18 @@ async function discover(
   const { narrow } = state;
   const { problem, conflict, amount } = assess(state, message, plan, saved);
   const { filters } = state;
+  const sought = ["q", "cuisine", "restaurant"] as const;
+  // Another dish does not inherit the number of portions of the last one. The answer
+  // to "what would you like to order?" still belongs to the number given before it.
+  const portions = () => {
+    if (
+      !amount &&
+      sought.some((k) => filters[k] && filters[k] !== before[k]) &&
+      !(waiting && sought.every((k) => !before[k]))
+    )
+      delete filters.quantity;
+  };
+  portions();
   if (conflict)
     return alternatives(state, problem, saved, version, call, reply, 3, true);
   if (problem) {
@@ -1469,8 +1593,7 @@ async function discover(
         ? direct.unknown
         : unknownDish(message, names);
     if (unknown && !filters.cuisine) filters.q = unknown;
-    // Another dish does not inherit the number of portions of the last one.
-    if (!amount && filters.q !== before.q) delete filters.quantity;
+    portions();
     // "I'll take my time" has an order's first words and nothing else of one.
     if (
       !state.sky &&
@@ -1649,12 +1772,18 @@ async function discover(
         await call("search_dishes", { ...filters, q, limit: 1 }),
       );
       if (!items.some((p) => p.restaurant.available)) continue;
-      filters.q = q;
+      // Genie's idea, not the user's words, so it lasts only as long as this list.
+      state.narrow = { q };
       break;
     }
   const best = aspectOf(message);
   const meal =
-    order && !filters.q && !cuisine && !restaurantId && !sweet.test(text);
+    order &&
+    !filters.q &&
+    !state.narrow?.q &&
+    !cuisine &&
+    !restaurantId &&
+    !sweet.test(text);
   const { picks, calls, complete } = await matching(state, call, false, {
     without,
     tries: 4 - probes - used - (order ? 2 : 0),
@@ -1686,9 +1815,9 @@ async function discover(
       state,
       dish && gap
         ? absence(dish, !!filters.q, gap, filters)
-        : "No open restaurant " +
-            (filters.q && dish ? "has “" + dish + "” that " : "") +
-            "matches all filters.",
+        : dish
+          ? "No open restaurant has " + dish + " that fits all your limits."
+          : "No open restaurant has a dish that fits all your limits.",
       saved,
       version,
       call,
@@ -1745,12 +1874,14 @@ async function discover(
     );
   }
   present(state, picks, version);
+  delete state.missed;
   // It sounded like an order, so say how to make it one.
   const hint =
     ordering === "maybe"
       ? " Tap Add on the one you want, or say “order the first one”."
       : "";
-  return { ...reply(intro(picks.length, filters, saved) + hint), picks };
+  const all = { ...filters, ...state.narrow };
+  return { ...reply(intro(picks.length, all, saved) + hint), picks };
 }
 // Real choices for a request that cannot be met: only dishes that are related to it.
 // Diet, allergens, city, prices, ETA, spice and ratings stay.
@@ -1765,6 +1896,7 @@ async function alternatives(
   conflict = false,
 ): Promise<Answer> {
   const { restaurant, ...wanted } = state.filters;
+  state.missed = true;
   const attempts = related(
     wanted,
     state.cuisines ?? {},
@@ -1784,18 +1916,25 @@ async function alternatives(
       // The refusal still stands when the extra search is unavailable.
       return reply(reason + " I could not check for alternatives this time.");
     }
-    const picks = data.items
-      .filter(
+    const picks = varied(
+      data.items.filter(
         (p) =>
           p.restaurant.available &&
           p.restaurant.city === filters.city &&
           keep(p.name) &&
           !p.allergens.some((a) => excluded.has(a)),
-      )
-      .slice(0, 3);
+      ),
+      3,
+    );
     if (!picks.length) continue;
-    // Follow-ups such as "something cheaper" now compare with these choices.
-    state.filters = filters;
+    // Follow-ups such as "something cheaper" now compare with these choices. What they
+    // were searched by belongs to this list and never becomes the user's own limit.
+    state.filters = { ...wanted };
+    if (conflict) {
+      delete state.filters.q;
+      delete state.filters.cuisine;
+    }
+    state.narrow = { q: filters.q, cuisine: filters.cuisine };
     delete state.menu;
     present(state, picks, version);
     return {

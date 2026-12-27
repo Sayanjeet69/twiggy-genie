@@ -43,7 +43,9 @@ describe("a dish that the city does not have", () => {
       const { text, picks, user } = await say("chicken biryani", { city });
       expect(sold(city, /chicken biryani/i)).toEqual([]);
       expect(text).toMatch(
-        new RegExp(": chicken biryani isn’t available in " + city + "\\. "),
+        new RegExp(
+          "^No open restaurant in " + city + " has chicken biryani\\. ",
+        ),
       );
       expect(text).toContain(
         "You can find it in Chennai, Hyderabad and Mumbai.",
@@ -56,7 +58,7 @@ describe("a dish that the city does not have", () => {
   );
   it("names at most three cities, and only ones that sell it", async () => {
     const { text } = await say("order a gulab jamun", { city: "Mumbai" });
-    expect(text).toMatch(/: gulab jamun isn’t available in Mumbai\. /);
+    expect(text).toMatch(/^No open restaurant in Mumbai has gulab jamun\. /);
     expect(text).toContain("You can find it in Bengaluru, Delhi and Pune.");
   });
   it("names no city whose dish breaks the user's own limits", async () => {
@@ -76,24 +78,25 @@ describe("a dish that the city does not have", () => {
     const { text } = await say("order a masala dosa under ₹1", {
       city: "Mumbai",
     });
-    expect(text).not.toMatch(/isn’t available/);
+    expect(text).not.toMatch(/has masala dosa\./);
+    expect(text).toContain("has masala dosa within ₹1 in total.");
   });
   it("does not offer to raise a budget that is not the reason", async () => {
     const { text } = await say("order a chicken biryani under ₹300", {
       city: "Delhi",
     });
-    expect(text).toMatch(/: chicken biryani isn’t available in Delhi/);
+    expect(text).toMatch(/^No open restaurant in Delhi has chicken biryani\. /);
     expect(text).not.toMatch(/raise (?:it|my)|higher limit/);
   });
   it("says when only restaurants that take no orders have it", async () => {
     const { text } = await say("aloo paratha", { city: "Chennai" });
     expect(text).toMatch(
-      /: aloo paratha isn’t available in Chennai right now, because the restaurants that have it are not taking orders\./,
+      /^No open restaurant in Chennai has aloo paratha right now, because the restaurants that have it are not taking orders\./,
     );
   });
   it.each([
-    ["chinese food", "Mumbai", "Chinese food isn’t"],
-    ["a dessert", "Chennai", "desserts aren’t"],
+    ["chinese food", "Mumbai", "Chinese food"],
+    ["a dessert", "Chennai", "desserts"],
   ])("says so for %s in %s", async (message, city, words) => {
     const { text } = await say(message, { city: city as "Mumbai" });
     if (
@@ -101,8 +104,8 @@ describe("a dish that the city does not have", () => {
         words.toLowerCase().includes(r.venue.cuisine.toLowerCase()),
       )
     )
-      expect(text).not.toMatch(/available/);
-    else expect(text).toContain(words + " available in " + city + ".");
+      expect(text).not.toContain(" has " + words + ".");
+    else expect(text).toContain(`No open restaurant in ${city} has ${words}.`);
   });
   it("says when no city has it", async () => {
     const { text } = await say("order a mushroom biryani", { city: "Mumbai" });
@@ -116,23 +119,21 @@ describe("a dish that the city does not have", () => {
     "I had biryani yesterday",
   ])("names the cities for “%s”, which states no quantity", async (message) => {
     const { text } = await say(message, { city: "Bengaluru", diet: "veg" });
-    expect(text).toContain("biryani isn’t available in Bengaluru.");
+    expect(text).toContain("No open restaurant in Bengaluru has biryani.");
     expect(text).toContain("You can find it in Chennai, Hyderabad and Mumbai.");
   });
 });
 describe("a limit that blocks a dish", () => {
   it.each([
-    ["order a masala dosa under ₹1", "not within ₹1 in total"],
-    [
-      "order a masala dosa within 5 minutes",
-      "not within the 5 minute ETA limit",
-    ],
+    ["order a masala dosa under ₹1", "within ₹1 in total"],
+    ["order a masala dosa within 5 minutes", "within the 5 minute ETA limit"],
   ])("is named for “%s”", async (message, reason) => {
     const { text } = await say(message, { city: "Mumbai" });
-    expect(text).toMatch(/^No open restaurant has “masala dosa”/);
-    expect(text).toContain(
-      "masala dosa is on the menu in Mumbai, but " + reason + ".",
-    );
+    expect(
+      text.startsWith(
+        "No open restaurant in Mumbai has masala dosa " + reason + ".",
+      ),
+    ).toBe(true);
   });
   it("is not named when no single limit is the reason", async () => {
     // Each limit alone leaves a dosa. Only both together leave none.
@@ -145,8 +146,11 @@ describe("a limit that blocks a dish", () => {
       `order a masala dosa under ₹${price}, spice at least ${heat}`,
       { city: "Mumbai" },
     );
+    // Then both are named, and neither alone.
     if (/^No open restaurant/.test(text))
-      expect(text).not.toMatch(/on the menu/);
+      expect(text).toContain(
+        `within ₹${price} in total and with spice ${heat} or more.`,
+      );
   });
 });
 

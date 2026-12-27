@@ -280,7 +280,11 @@ describe("dish specificity", () => {
         i.text,
       );
       expect(text).toMatch(
-        /^No open restaurant has “chicken biryani” that matches all filters.*alternatives/,
+        new RegExp(
+          "^No open restaurant in " +
+            city +
+            " has chicken biryani\\. .*alternatives",
+        ),
       );
       expect(picks.length).toBeGreaterThan(0);
     },
@@ -304,7 +308,10 @@ describe("dish specificity", () => {
     );
     if (picks.length && !/alternatives/.test(text))
       for (const p of picks) expect(p.name).toMatch(name);
-    else expect(text).toMatch(/^No open restaurant has “/);
+    else {
+      expect(text).toMatch(/^No open restaurant in Hyderabad has /);
+      expect(text).toMatch(name);
+    }
   });
   it.each([
     ["chicken fried rice", "fried rice"],

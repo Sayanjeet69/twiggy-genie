@@ -94,12 +94,12 @@ export function normalizeRequest(raw: string) {
     return "remove " + (remove[1] === "isko" ? "it" : remove[1]);
   if (/^(?:order dikhao|order preview dikhao|order check karo)$/.test(text))
     return "preview order";
-  if (
-    /^(?:(?:nahi|nahin|nhi|no|accha|acha|ok),? )?(?:kuch )?(?:aur|doosra|dusra|alag)(?: options?| dish)? (?:dikhao|dikha do|dikhaiye)$/.test(
-      text,
-    )
-  )
-    return "show more";
+  const next = text.match(
+    /^(?:(?:nahi|nahin|nhi|no|accha|acha|ok|haan),? )?(kuch )?(aur|doosra|dusra|alag)(?: options?| dish)? (?:dikhao|dikha do|dikhaiye)$/,
+  );
+  // "Aur dikhao" asks for more of the same, "kuch aur" for something else.
+  if (next)
+    return next[1] || next[2] !== "aur" ? "show something else" : "show more";
   if (
     /^(?:(?:thoda|kuch|isse|is se|aur|koi) )*(?:sasta|sasti|saste)(?: (?:wala|wali|wale|kuch))?(?: (?:dikhao|chahiye|chahie|do|dena|hai))?$/.test(
       text,

@@ -431,7 +431,7 @@ describe("follow-ups that a reader found", () => {
   ])("adds no substitute dish for “%s”", async (say) => {
     const { token, user } = guest({ city: "Delhi", diet: "veg" });
     const first = await chat(token, "Mujhe do veg biryani order kar do");
-    expect(first.text).toMatch(/^No open restaurant has/);
+    expect(first.text).toMatch(/^No open restaurant in Delhi has biryani/);
     await chat(token, say);
     expect(user.cart.size).toBe(0);
   });
@@ -492,7 +492,9 @@ describe("follow-ups that a reader found", () => {
   ])("returns to the named dish after “%s”, “%s”", async (ask, say) => {
     const { token, user } = guest({ city: "Mumbai" });
     const first = await chat(token, ask);
-    expect(first.text).toMatch(/^No open restaurant has “masala dosa”/);
+    expect(first.text).toMatch(
+      /^No open restaurant in Mumbai has masala dosa within /,
+    );
     expect(first.text).toContain("say “" + say.replace(/ ₹?400/, ""));
     expect(user.cart.size).toBe(0);
     const reply = await chat(token, say);

@@ -9,8 +9,26 @@ export type Listing = {
   id: string;
   key: string;
   shown: string[];
+  /** The plain names of those dishes, without their sizes. */
+  kinds: string[];
   pages: Record<string, number>;
 };
+/** "Dal Makhani (Large)" and "Dal Makhani" are one dish in two sizes. */
+export const sameDish = (name: string) =>
+  name.replace(/\s*\(.*$/, "").toLowerCase();
+/** The first of each kind, then the others, in their own order. */
+export function varied<T extends { name: string }>(
+  picks: T[],
+  count: number,
+  shown: { name: string }[] = [],
+) {
+  const seen = new Set(shown.map((p) => sameDish(p.name)));
+  const first = picks.filter((p) => {
+    const kind = sameDish(p.name);
+    return !seen.has(kind) && !!seen.add(kind);
+  });
+  return [...first, ...picks.filter((p) => !first.includes(p))].slice(0, count);
+}
 const size = 3;
 const depth = 20;
 type Kitchen = { restaurant: { cuisine?: string } };
@@ -35,6 +53,12 @@ export function present(
     id: old && state.pickVersion === version ? old.id : randomUUID(),
     key: current,
     shown: [...new Set([...(old?.shown ?? []), ...picks.map((p) => p.id)])],
+    kinds: [
+      ...new Set([
+        ...(old?.kinds ?? []),
+        ...picks.map((p) => sameDish(p.name)),
+      ]),
+    ],
     pages: old?.pages ?? {},
   };
   state.picks = picks;
@@ -84,15 +108,22 @@ export async function matching(
   let notice = "";
   let calls = 0;
   for (const source of [home, menu ? undefined : "all"]) {
-    if (!source) continue;
+    if (!source || picks.length >= wanted) continue;
+    let page = pages[source] ?? 1;
+    const pool: typeof picks = [];
+    const open: number[] = [];
+    // One more page may be read only to find a third kind of dish.
+    let extra = 1;
     // Zero marks a source that has nothing left.
-    while (
-      picks.length < wanted &&
-      pages[source] !== 0 &&
-      calls < (picks.length ? Math.min(tries, 3) : tries)
-    ) {
+    while (page !== 0) {
+      const found = [...picks, ...pool];
+      if (
+        calls >= (found.length ? Math.min(tries, 3) : tries) ||
+        new Set(found.map((p) => sameDish(p.name))).size >= wanted ||
+        (found.length >= wanted && extra-- === 0)
+      )
+        break;
       calls++;
-      const page = pages[source] ?? 1;
       const at = { limit: depth, ...(page > 1 ? { page } : {}) };
       const data = results.parse(
         source === "all"
@@ -106,30 +137,35 @@ export async function matching(
           : await call("get_menu", { ...rest, restaurantId: source, ...at }),
       );
       notice = data.allergyNotice;
-      const usable = data.items.filter(
-        (p) =>
+      for (const p of data.items)
+        if (
           p.restaurant.available &&
           (!city || p.restaurant.city === city) &&
           // A menu cannot be filtered by cuisine, so check it here.
           (!cuisine ||
             (p.restaurant.cuisine?.toLowerCase() ?? cuisine) === cuisine) &&
           !skip.has(p.id) &&
-          keep(p),
-      );
-      const taken = usable.slice(0, wanted - picks.length);
-      for (const p of taken) skip.add(p.id);
-      picks.push(...taken);
-      if (usable.length === taken.length)
-        pages[source] = page * depth < data.total ? page + 1 : 0;
+          keep(p)
+        ) {
+          skip.add(p.id);
+          pool.push(p);
+          open.push(page);
+        }
+      page = page * depth < data.total ? page + 1 : 0;
     }
+    const taken = varied(pool, wanted - picks.length, picks);
+    // A dish that waits for the next list keeps its page open.
+    pages[source] = open.find((_, i) => !taken.includes(pool[i])) ?? page;
+    picks.push(...taken);
   }
   // Complete means that every match was read, so "the cheapest" is a fact.
   const complete = Object.values(pages).every((page) => page === 0);
   if (best)
     return {
-      picks: picks
-        .sort((a, b) => measure(a, best) - measure(b, best))
-        .slice(0, size),
+      picks: varied(
+        picks.sort((a, b) => measure(a, best) - measure(b, best)),
+        size,
+      ),
       notice,
       calls,
       complete,
@@ -138,16 +174,24 @@ export async function matching(
   return { picks, notice, calls, complete };
 }
 
+/** "Yes, I would like to try another option": dishes that were not shown yet. */
+const otherDish = new RegExp(
+  "^(?:(?:yes|yeah|yep|sure|ok|okay|no|nope|nah|haan|nahi|hmm|please)[,.]? )*" +
+    "(?:(?:(?:i|we)(?:'d| would) (?:like|love|prefer)|(?:i|we) (?:want|need)|(?:can|could|may) (?:i|we|you)|let me|let's)(?: please)?(?: to)? )?" +
+    "(?:(?:show|give|get|see|try|have|find|suggest|recommend|what about|how about)(?: me| us)? )?" +
+    "(?:(?:another|a different|some other|any other|some different|the other|other|different) (?:1|1s|options?|dish(?:es)?|choices?|things?|ideas?)|(?:some|any)thing (?:else|different))" +
+    "(?:,? (?:please|instead|then|now))*\\??$",
+);
 const polite = (text: string) =>
   text.replace(/^(?:ok(?:ay)?,? |please )+/, "").replace(/[,]? please$/, "");
 /** Complete list commands only. Anything longer is an ordinary request. */
 export function listCommand(text: string) {
   const t = polite(text);
+  if (otherDish.test(t)) return "other" as const;
   if (
     /^(?:(?:show|give|see|get|load|find)(?: me| us)? )?(?:some |a few )?(?:more|next)(?: (?:options?|dishes|choices|results|1))?$/.test(
       t,
     ) ||
-    /^(?:show me |what about )?another (?:option|1)$/.test(t) ||
     /^(?:aur dikhao|aur options? dikhao)$/.test(t)
   )
     return "more" as const;

@@ -2,7 +2,8 @@ import type { RequestHandler } from "express";
 import { createHash } from "node:crypto";
 import { cityIn, normalizeRequest } from "./policy.js";
 import { z } from "zod";
-import { CommerceError } from "../commerce/input.js";
+import { CommerceError, type Preferences } from "../commerce/input.js";
+import { unclear, type Safety } from "../commerce/safety.js";
 import { limiter } from "../commerce/routes.js";
 import { mcpCredential, type Commerce } from "../commerce/service.js";
 import type { Vocabulary } from "../catalogue/names.js";
@@ -23,6 +24,7 @@ import { aboutOrders, nextSafety, turn } from "./turn.js";
 import { Refused, type Call, type Memory } from "./turn.js";
 import type { Brain, Metric } from "./provider.js";
 import { compose, fallbackLine } from "./reply.js";
+import { setAside, withoutOldTastes } from "./tastes.js";
 import { weatherRequest } from "./weather.js";
 
 const body = z.strictObject({
@@ -82,10 +84,24 @@ export function chat(
     threads.set(key, thread);
     active++;
     let identity;
+    let vocabulary: Vocabulary | undefined;
+    let named: string[] | undefined;
+    const settle = (prior: Safety, p: Preferences) =>
+      vocabulary && named && !unclear(prior)
+        ? withoutOldTastes(prior.filters, message, named, vocabulary, p)
+        : { filters: prior.filters, gone: [] };
     try {
+      // Without the names a search still works, only less precisely.
+      vocabulary = await names?.().catch(() => undefined);
+      named = vocabulary && spotDishes(message, vocabulary);
       identity = await shop.beginTurn(
         token,
-        (prior, p) => nextSafety(prior, message, p),
+        (prior, p) =>
+          nextSafety(
+            { ...prior, filters: settle(prior, p).filters },
+            message,
+            p,
+          ),
         aboutOrders(message),
       );
       if (!brain) throw new CommerceError(503, unavailable);
@@ -161,8 +177,8 @@ export function chat(
     try {
       const memory = thread.memory;
       const { q, quantity, cuisine, restaurant } = memory.filters;
+      const { filters, gone } = settle(identity.safety, identity.preferences);
       const {
-        filters,
         question: pending,
         unresolved,
         limitQuestions,
@@ -190,9 +206,6 @@ export function chat(
           }) ?? Promise.resolve(undefined),
       });
       const prompt = message.replace(/\b[a-f0-9-]{36}\b/gi, "[order ID]");
-      // Without the names a search still works, only less precisely.
-      const vocabulary = await names?.().catch(() => undefined);
-      const named = vocabulary && spotDishes(message, vocabulary);
       // A named dish needs no suggestion, so nothing is looked up for it.
       const place =
         cityIn(message) ??
@@ -265,6 +278,14 @@ export function chat(
         (text) => (vocabulary ? spotDishes(text, vocabulary) : []),
         vocabulary?.cuisines,
       );
+      const note = setAside(
+        gone,
+        identity.safety.filters,
+        memory.filters,
+        memory.filters.q ?? named?.[0] ?? "such dish",
+      );
+      response.text = note + response.text;
+      if (response.lead) response.lead = note + response.lead;
       emit(response);
       memory.history = [...memory.history, prompt.slice(0, 180)].slice(-4);
       // At most two model calls a turn, and none for a turn that rules handled.
