@@ -247,7 +247,7 @@ export function useVoice(draft: (text: string) => void) {
           ? synth.getVoices().find((v) => /^hi(?:-|$)/i.test(v.lang))
           : undefined);
       if (inHindi && !selected) {
-        setNotice("इस डिवाइस पर हिंदी आवाज़ उपलब्ध नहीं है।");
+        setNotice("This device has no Hindi voice.");
         return;
       }
       if (selected) utterance.voice = selected;
@@ -284,20 +284,7 @@ export function useVoice(draft: (text: string) => void) {
     canSpeak,
     speaking,
     speak,
-    notice: hindi
-      ? ((
-          {
-            "Microphone access denied. Allow access or type instead.":
-              "माइक्रोफ़ोन बंद है। अनुमति दें या लिखें।",
-            "No words heard. Try again or type your request.":
-              "आवाज़ सुनाई नहीं दी। फिर बोलें या लिखें।",
-            "Microphone unavailable. Type your request instead.":
-              "माइक्रोफ़ोन उपलब्ध नहीं है। कृपया लिखें।",
-            "Playback unavailable on this device.":
-              "इस डिवाइस पर हिंदी आवाज़ उपलब्ध नहीं है।",
-          } as Record<string, string>
-        )[notice] ?? notice)
-      : notice,
+    notice,
     interim,
     seconds,
     silence,
@@ -327,7 +314,7 @@ export function Microphone({
         voice.recording
           ? "Stop recording"
           : voice.hindi
-            ? "हिंदी में बोलें"
+            ? "Dictate in Hindi"
             : "Dictate in English"
       }
       onClick={() => (voice.recording ? voice.stop() : voice.begin(text))}

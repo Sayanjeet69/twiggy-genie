@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { Allergen } from "../../database/generated/enums.js";
 import { city, dishDiet, type Search } from "../catalogue/query.js";
+import { guessOf } from "../../shared/genie.js";
 import { isAllergen, isFragment } from "../genie/exclusions.js";
 import { CommerceError } from "./input.js";
 import { mergedDiet } from "../mcp/policy.js";
@@ -70,14 +71,22 @@ export function answered(
       : undefined;
   if (!unresolved.includes(term)) return;
   const next = { ...state, unresolved: without(unresolved) };
+  const guess = guessOf(term);
+  // A wrong guess says nothing about the word itself, so that is asked next.
+  if (guess && answer === "no")
+    return {
+      ...next,
+      unresolved: [...new Set([...next.unresolved, "“" + term + "”"])],
+    };
   if (answer === "no") return next;
-  if (isAllergen(term))
+  const label = guess ?? term;
+  if (isAllergen(label))
     return {
       ...next,
       filters: {
         ...filters,
         excludeAllergens: [
-          ...new Set([...(filters.excludeAllergens ?? []), term]),
+          ...new Set([...(filters.excludeAllergens ?? []), label]),
         ],
       },
     };
@@ -99,7 +108,7 @@ export function restrictSearch(q: Search, { filters: f, unresolved }: Safety) {
       ...q.excludeAllergens,
       ...(f.excludeAllergens ?? []),
       // The safe reading applies until the user answers.
-      ...unresolved.filter(isAllergen),
+      ...unresolved.map((t) => guessOf(t) ?? t).filter(isAllergen),
     ]),
   ];
   for (const key of ["maxTotal", "maxPrice", "maxEta", "maxSpice"] as const) {

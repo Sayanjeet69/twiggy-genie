@@ -1,4 +1,4 @@
-import { requestHindi, hindiSpeech, hindiSummary } from "./Hindi.js";
+import { requestHindi, hindiSpeech, understood } from "./Hindi.js";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -15,11 +15,13 @@ import {
 import {
   avoidQuestion,
   credentialLike,
+  guessOf,
   nameOf,
   scriptNotice,
   unsupportedScript,
   unverified,
   type Change,
+  type Guess,
   type ListRef,
   type PickCard,
   type WeatherNote,
@@ -38,7 +40,7 @@ import {
   type Limit,
   type RestrictionAnswer,
 } from "./Limits.js";
-import { CityPrompt, Picks, SwitchPrompt } from "./Picks.js";
+import { CityPrompt, GuessPrompt, Picks, SwitchPrompt } from "./Picks.js";
 import { Weather, weatherIdea } from "./Weather.js";
 import { longest, Microphone, useVoice, VoiceBar } from "./Voice.js";
 import { Icon, Mark } from "./Art.js";
@@ -65,6 +67,10 @@ const ideas = [
 const pages = ["Genie", "Discover", "Orders", "Cart"] as const;
 const expiredNotice =
   "Session changed or expired. Check your profile before ordering.";
+const notUnderstood = "Genie did not understand the whole message.";
+/** Hindi words that English dictation still gets right. */
+const hinglish =
+  /\b(?:kuch|khila\w*|khana|bhai|bhaiya|yaar|jisme|mujhe|chahiye|dikhao|nahi|nahin|accha|teekha)\b/i;
 type Page = (typeof pages)[number];
 const icon = {
   Genie: "genie",
@@ -97,7 +103,10 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
   const [asked, setAsked] = useState<Change>();
   // A city that the last message named, and that message, to run it there.
   const [offer, setOffer] = useState<{ to: string; message: string }>();
-  const again = useRef("");
+  const again = useRef<{ message: string; shown?: string }>(undefined);
+  const [guess, setGuess] = useState<Guess>();
+  // A message whose rest waits until its ingredient question is answered.
+  const rest = useRef("");
   const [weather, setWeather] = useState<WeatherNote>();
   // The question is about this exact cart. After any change it no longer applies.
   const change = asked?.version === cart?.version ? asked : undefined;
@@ -237,7 +246,8 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
     let reading = false;
     const align = () => {
       if (reading) return;
-      log.scrollTop = change || offer ? log.scrollHeight : last.offsetTop;
+      log.scrollTop =
+        change || offer || guess ? log.scrollHeight : last.offsetTop;
       target = log.scrollTop;
     };
     const scrolled = () => {
@@ -252,7 +262,7 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
       observer.disconnect();
       log.removeEventListener("scroll", scrolled);
     };
-  }, [turnId, view, change, offer]);
+  }, [turnId, view, change, offer, guess]);
   useLayoutEffect(() => {
     if (voice.recording || dictated || voice.notice)
       voicePanel.current?.scrollIntoView({ block: "nearest" });
@@ -485,23 +495,26 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
           ...(answer === "remove" && { confirmRemoval: true }),
         },
       );
+      const meant = guessOf(term);
       const result =
         answer === "no"
-          ? "OK, " + nameOf(term) + " is not restricted."
+          ? meant
+            ? "OK, not " + meant + "."
+            : "OK, " + nameOf(term) + " is not restricted."
           : answer === "remove"
             ? "The " + nameOf(term) + " restriction is removed."
             : next.restriction?.confirmed.includes(term)
               ? unverified([term])
-              : "OK, I will leave out " + nameOf(term) + ".";
+              : "OK, I will leave out " + nameOf(meant ?? term) + ".";
       const more = next.restriction?.pending[0];
       const text = result + (more ? " " + avoidQuestion(more) : "");
-      if (said) {
-        const id = ++sequence.current;
-        setHistory((h) => [
-          ...h.slice(-9),
-          { id, message: said, answer: text, tools: [], question: "" },
-        ]);
-      } else setNotice(text);
+      const waiting = more ? "" : rest.current;
+      if (said || waiting) say(said ?? (answer === "yes" ? "Yes" : "No"), text);
+      else setNotice(text);
+      if (waiting) {
+        rest.current = "";
+        again.current = { message: "show the dishes", shown: waiting };
+      }
       await refresh();
     });
   }
@@ -538,6 +551,8 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
       setList(undefined);
       setAsked(undefined);
       setOffer(undefined);
+      setGuess(undefined);
+      rest.current = "";
       await refresh();
     });
   }
@@ -553,16 +568,31 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
       });
       setOffer(undefined);
       await refresh();
-      again.current = offer.message;
+      again.current = { message: offer.message };
     });
   }
   useEffect(() => {
     if (busy || !again.current) return;
-    const message = again.current;
-    again.current = "";
-    send(message);
+    const { message, shown } = again.current;
+    again.current = undefined;
+    send(message, false, shown);
   }, [busy]);
-  function send(message: string, typed = false) {
+  /** Only the corrected request is sent. It can never approve anything. */
+  function confirmGuess(yes: boolean, said = yes ? "Yes" : "No") {
+    if (!guess || busy) return;
+    setGuess(undefined);
+    if (yes) send(guess.message, false, said);
+    else say(said, "OK, nothing has changed. Please say it another way.");
+  }
+  function say(message: string, answer: string) {
+    const id = ++sequence.current;
+    setHistory((h) => [
+      ...h.slice(-9),
+      { id, message, answer, tools: [], question: "" },
+    ]);
+  }
+  /** `shown` stands in the chat for a message that Genie completes itself. */
+  function send(message: string, typed = false, shown = message) {
     if (
       !cart ||
       busy ||
@@ -572,13 +602,25 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
       (typed && message.length > longest)
     )
       return;
-    const original = message;
+    const original = shown;
     let unknown = "";
     if (typed && /[\u0900-\u097f]/.test(message))
       message =
         requestHindi(message, (word) => {
           unknown = word;
         }) ?? message;
+    const heard =
+      typed && guess
+        ? /^(yes|yeah|yep|haan|han)[.!]?$|^(?:no|nope|nahi)[.!]?$/i.exec(
+            message.trim(),
+          )
+        : null;
+    if (heard) {
+      setText("");
+      setDictated(false);
+      confirmGuess(!!heard[1], original);
+      return;
+    }
     const yes = /^(?:yes|yes,? switch(?: it)?|switch(?: it)?)[.!]?$/i.test(
       message.trim(),
     );
@@ -619,16 +661,18 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
           message.trim().normalize(),
         )
       ) {
-        setError("ऑर्डर नहीं हुआ। पुष्टि के लिए समीक्षा में बटन दबाएँ।");
+        setError(
+          "No order was placed. To confirm, use the button in the review.",
+        );
         return;
       }
       // The text may hold a new restriction, so an open review is no longer valid.
       if (!checkout.retry) checkout.clear();
       setError(
         /[\u0900-\u097f]/.test(original)
-          ? "पूरा अनुरोध समझ नहीं आया। " +
-              (unknown ? "“" + unknown.slice(0, 32) + "” जाँचें। " : "") +
-              "कोई बदलाव नहीं किया। पुष्टि के लिए समीक्षा में बटन दबाएँ।" +
+          ? notUnderstood +
+              (unknown ? " Check “" + unknown.slice(0, 32) + "”." : "") +
+              " Nothing was changed. To confirm an order, use the button in the review." +
               (voice.hindi ? "" : " Try English or Romanized Hindi.")
           : scriptNotice,
       );
@@ -649,6 +693,8 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
     }
     setAsked(undefined);
     setOffer(undefined);
+    setGuess(undefined);
+    rest.current = "";
     const item: Turn = {
       id: ++sequence.current,
       message: original,
@@ -730,6 +776,8 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
               item.list = event.list?.id;
               setList(event.list);
               setAsked(event.change);
+              setGuess(event.guess);
+              if (event.resume) rest.current = original;
               setOffer(
                 event.move && { to: event.move.to, message: contextual },
               );
@@ -780,6 +828,7 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
       }
     });
   }
+  const plain = requestHindi(text);
   const count = cart?.items.reduce((n, i) => n + i.quantity, 0) ?? 0;
   const receipt = order ? (
     <Receipt
@@ -1050,9 +1099,6 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
                             )}
                           </p>
                           {t.weather && <Weather now={t.weather} />}
-                          {voice.hindi && t.spoken && !!t.picks?.length && (
-                            <p lang="hi">{hindiSummary(t.picks)}</p>
-                          )}
                           {!!t.picks?.length && (
                             <Picks
                               picks={t.picks}
@@ -1099,6 +1145,13 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
                           decide={decide}
                         />
                       )}
+                      {guess && (
+                        <GuessPrompt
+                          meant={guess.meant}
+                          busy={busy || checkout.retry}
+                          answer={confirmGuess}
+                        />
+                      )}
                       {offer && (
                         <CityPrompt
                           key={offer.message}
@@ -1139,6 +1192,24 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
                   )}
                   <div className="dock" ref={voicePanel}>
                     <VoiceBar voice={voice} text={text} />
+                    {dictated && !voice.hindi && hinglish.test(text) && (
+                      <small role="status">
+                        Speaking Hindi?{" "}
+                        <button
+                          type="button"
+                          className="link"
+                          disabled={busy || voice.recording}
+                          onClick={() => {
+                            // The words were heard as English, so they are said again.
+                            setText("");
+                            setDictated(false);
+                            voice.toggleHindi();
+                          }}
+                        >
+                          Switch to Hindi mode
+                        </button>
+                      </small>
+                    )}
                     {dictated && (
                       <small role="status">
                         Voice draft · Edit before sending. Use checkout buttons
@@ -1184,15 +1255,15 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
                   <button
                     type="button"
                     className="language"
-                    aria-label="English / हिंदी"
+                    aria-label="English / Hindi"
                     aria-pressed={voice.hindi}
                     disabled={busy || voice.recording}
                     onClick={voice.toggleHindi}
                   >
                     <span className="sr-only">Hindi</span>
                     <span aria-hidden="true">
-                      {voice.hindi ? "हिंदी" : "EN"} /{" "}
-                      {voice.hindi ? "EN" : "हिंदी"}
+                      {voice.hindi ? "Hindi" : "EN"} /{" "}
+                      {voice.hindi ? "EN" : "Hindi"}
                     </span>
                   </button>
                   <Microphone voice={voice} text={text} busy={busy} />
@@ -1223,38 +1294,37 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
                     </button>
                   )}
                 </form>
-                {error.startsWith("पूरा अनुरोध") && (
+                {error.startsWith(notUnderstood) && (
                   <button
                     type="button"
                     className="example"
-                    lang="hi"
                     disabled={busy || voice.recording}
                     onClick={() => {
-                      setText("डोसा दिखाओ");
+                      setText("dosa dikhao");
                       setError("");
                       input.current?.focus();
                     }}
                   >
-                    डोसा दिखाओ
+                    dosa dikhao
                   </button>
                 )}
+                {plain && (
+                  <small role="status">
+                    Genie understood: {understood(plain)}
+                  </small>
+                )}
                 {voice.hindi && (
-                  <small lang="hi">
-                    हिंदी में लिखें या बोलें। भेजने से पहले जाँचें। पुष्टि के लिए बटन दबाएँ।
+                  <small>
+                    Type or speak in Hindi. Check the text before you send it.
+                    To confirm an order, use the buttons.
                   </small>
                 )}
                 <small className="note">
                   {voice.supported
-                    ? voice.hindi
-                      ? "आवाज़ ऑनलाइन संसाधित हो सकती है। "
-                      : "English dictation may be processed online. "
-                    : voice.hindi
-                      ? "इस ब्राउज़र में बोलकर लिखना उपलब्ध नहीं है। कृपया लिखें। "
-                      : "Dictation unavailable in this browser. Type instead. "}
-                  {!voice.canSpeak &&
-                    (voice.hindi
-                      ? "हिंदी आवाज़ उपलब्ध नहीं है। "
-                      : "Speech playback unsupported. ")}
+                    ? (voice.hindi ? "Hindi" : "English") +
+                      " dictation may be processed online. "
+                    : "Dictation unavailable in this browser. Type instead. "}
+                  {!voice.canSpeak && "Speech playback unsupported. "}
                   Don’t share private details. Verify allergens with the
                   restaurant.
                 </small>

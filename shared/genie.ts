@@ -27,8 +27,19 @@ export const dietNames: Record<RequestedDiet, string> = {
   nonveg: "non-vegetarian",
 };
 export const nameOf = (term: string) => spoken[term] ?? term;
-export const avoidQuestion = (term: string) =>
-  "Do you need to avoid " + nameOf(term) + "?";
+/** What dictation writes for an allergen. Only a guess, which the user confirms. */
+const misheard = new Map([
+  ["shells", "shellfish"],
+  ["shell", "shellfish"],
+  ["soye", "soy"],
+]);
+export const guessOf = (term: string) => misheard.get(term);
+export const avoidQuestion = (term: string) => {
+  const guess = guessOf(term);
+  return guess
+    ? "Did you mean " + guess + "?"
+    : "Do you need to avoid " + nameOf(term) + "?";
+};
 export const unverified = (terms: string[]) =>
   "The catalogue cannot verify " +
   terms.map(nameOf).join(", ") +
@@ -67,6 +78,8 @@ export type Change = {
 };
 /** Another city that the user named. Only their tap in the browser changes it. */
 export type Move = { from: string; to: string };
+/** A misheard word, and the same request with the word that was probably meant. */
+export type Guess = { meant: string; message: string };
 /** A live reading for a supported city. Shown only with its source. */
 export type WeatherNote = {
   city: string;
@@ -87,6 +100,9 @@ export type ChatEvent =
       list?: ListRef;
       change?: Change;
       move?: Move;
+      guess?: Guess;
+      /** The rest of the message waits for the answer about an ingredient. */
+      resume?: true;
       limits: Limits;
       orderId?: string;
       quote?: { reference: string; version: number };

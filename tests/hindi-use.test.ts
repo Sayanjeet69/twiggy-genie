@@ -10,7 +10,9 @@ it.each(["हाँ", "ठीक है", "कन्फ़र्म"])(
     await ui.click("Review checkout");
     await ui.see(() => ui.button("Confirm items"));
     await ui.say(word);
-    await ui.see(() => ui.text().includes("बटन दबाएँ"));
+    await ui.see(() =>
+      ui.text().includes("No order was placed. To confirm, use the button"),
+    );
     expect(ui.sent("checkout/confirm")).toHaveLength(0);
     expect(ui.sent("orders")).toHaveLength(0);
   },
@@ -21,7 +23,7 @@ it("persists the switch and explains denied access", async () => {
   await ui.click("Dictate");
   expect(ui.window.localStorage.getItem("twiggy.voice")).toBe("hi");
   ui.mics.at(-1)!.onerror({ error: "not-allowed" });
-  await ui.see(() => ui.text().includes("माइक्रोफ़ोन बंद"));
+  await ui.see(() => ui.text().includes("Microphone access denied"));
 });
 it.each([
   "मूंगफली, दूध नहीं",
@@ -199,7 +201,7 @@ it("offers an editable example after a refusal", async () => {
   await ui.say("डोसा अजवाइन");
   await ui.see(() => ui.text().includes("अजवाइन"));
   expect(ui.box().value).toBe("डोसा अजवाइन");
-  await ui.click("डोसा दिखाओ");
-  await ui.see(() => ui.box().value === "डोसा दिखाओ");
+  await ui.click("dosa dikhao");
+  await ui.see(() => ui.box().value === "dosa dikhao");
   expect(ui.sent("chat")).toHaveLength(0);
 });

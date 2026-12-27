@@ -259,6 +259,8 @@ export function openShop(brain: Brain, weather?: WeatherSource) {
       list: answer?.list,
       change: answer?.change,
       move: answer?.move,
+      guess: answer?.guess,
+      resume: answer?.resume,
       limits: answer?.limits,
       quote: answer?.quote,
       weather: answer?.weather,

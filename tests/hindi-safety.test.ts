@@ -125,7 +125,9 @@ async function refused(message: string) {
   await ui.see(() => ui.button("Confirm items"));
   const before = ui.calls.length;
   await ui.say(message);
-  await ui.see(() => ui.text().includes("पूरा अनुरोध समझ नहीं आया"));
+  await ui.see(() =>
+    ui.text().includes("Genie did not understand the whole message."),
+  );
   expect(ui.calls.slice(before).filter((c) => c.method !== "GET")).toEqual([]);
   expect(ui.button("Confirm items")).toBeUndefined();
 }

@@ -155,6 +155,32 @@ export function SwitchPrompt({
     </div>
   );
 }
+/** A misheard word. Yes sends the request again with the word that was meant. */
+export function GuessPrompt({
+  meant,
+  busy,
+  answer,
+}: {
+  meant: string;
+  busy: boolean;
+  answer: (yes: boolean) => void;
+}) {
+  return (
+    <div className="hint" role="group" aria-label="Misheard word">
+      <strong>
+        <Icon name="info" /> Did you mean {meant}?
+      </strong>
+      <div className="ideas">
+        <button disabled={busy} onClick={() => answer(true)}>
+          Yes
+        </button>
+        <button disabled={busy} onClick={() => answer(false)}>
+          No
+        </button>
+      </div>
+    </div>
+  );
+}
 /** The only way from the chat to another city. A cart from the old one asks first. */
 export function CityPrompt({
   to,

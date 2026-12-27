@@ -24,6 +24,7 @@ import { aboutOrders, nextSafety, turn } from "./turn.js";
 import { Refused, type Call, type Memory } from "./turn.js";
 import type { Brain, Metric } from "./provider.js";
 import { compose, fallbackLine } from "./reply.js";
+import { alsoAsks, misheard } from "./request.js";
 import { setAside, withoutOldTastes } from "./tastes.js";
 import { weatherRequest } from "./weather.js";
 
@@ -185,6 +186,8 @@ export function chat(
         confirmed,
       } = identity.safety;
       Object.assign(memory, {
+        misheard: misheard(raw),
+        asks: alsoAsks(raw, named),
         filters: { q, quantity, cuisine, restaurant, ...filters },
         question: pending,
         unresolved,

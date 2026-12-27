@@ -5,6 +5,7 @@ import {
   avoidQuestion,
   unverified,
   type ChatEvent,
+  type Guess,
   type Move,
   type PickCard,
 } from "../../shared/genie.js";
@@ -106,6 +107,12 @@ export type Memory = {
   edited?: { version: number; empty: boolean };
   /** This message is about the weather: what the user said, and the live reading. */
   sky?: { mood: WeatherRequest["mood"]; now?: Weather };
+  /** The latest message with a misheard word replaced, to offer to the user. */
+  misheard?: Guess;
+  /** The latest message asks for food, whatever else it says. */
+  asks?: boolean;
+  /** A request that waits for the answer about an ingredient. */
+  asked?: { guess?: Guess };
   /** This user's orders on their way, read only when they ask about one. */
   active?: { id: string; total: number; dishes: string }[];
 };
@@ -360,6 +367,8 @@ export async function turn(
   state.named = named;
   state.cuisines = cuisines;
   delete state.move;
+  const { asked, misheard: guess } = state;
+  delete state.asked;
   const start = { ...state.filters };
   // The list as it was before this message changed anything.
   const shown = state.pickVersion === priorVersion ? state.picks : [];
@@ -370,9 +379,14 @@ export async function turn(
   function reply(text: string): Answer {
     const { city, diet, excludeAllergens, maxTotal, maxPrice, maxEta } =
       state.filters;
+    // The rest of the message is kept until the user answers this question.
+    const waits =
+      state.asks && state.unresolved?.some((t) => text === avoidQuestion(t));
+    if (waits) state.asked = { guess };
     return {
       type: "answer",
       text,
+      ...(waits ? { resume: true } : {}),
       ...(state.move && text === switchQuestion(state.move)
         ? { move: state.move }
         : {}),
@@ -476,6 +490,43 @@ export async function turn(
     return reply(
       "No problem, nothing has changed. Tell me a dish, cuisine or budget when you’re ready.",
     );
+  }
+  const didYouMean = (guess: Guess): Answer => {
+    state.picks = [];
+    return { ...reply("Did you mean " + guess.meant + "?"), guess };
+  };
+  // The ingredient is settled, so the rest of that message is next.
+  if (asked && !unclear(state) && listCommand(text) === "again")
+    return asked.guess
+      ? didYouMean(asked.guess)
+      : discover(
+          state,
+          "show something",
+          blank,
+          saved,
+          version,
+          call,
+          reply,
+          [],
+          spot,
+          "no",
+          start,
+        );
+  if (guess && !unclear(state)) {
+    // An ingredient to avoid is always asked about first.
+    const { problem, unresolved } = refine(
+      state.filters,
+      restrictionRequest(state, text, message, saved) ?? message,
+      blank,
+      saved,
+      state.question,
+      state.unresolved,
+      state.limitQuestions,
+      named,
+      state.confirmed,
+    );
+    if (!unresolved.some((t) => problem === avoidQuestion(t)))
+      return didYouMean(guess);
   }
   // A wider search only shows dishes. With a cart, a bare "yes" is left alone.
   if (

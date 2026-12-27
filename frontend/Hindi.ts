@@ -120,6 +120,8 @@ const allergies: Record<string, string> = {
   केकड़ा: "shellfish",
   सोयाबीन: "soy",
   सोय: "soy",
+  सॉय: "soy",
+  "शेल फिश": "shellfish",
   अंडों: "egg",
   दही: "dairy",
   peanut: "peanut",
@@ -170,6 +172,9 @@ const commands: Record<string, string> = {
   "और दिखाओ": "show more",
   "कम तीखा": "less spicy",
   "कुछ सस्ता दिखाओ": "show something cheaper",
+  "कुछ और दिखाओ": "show something else",
+  "कुछ और दिखा दो": "show something else",
+  "कुछ और दिखाइए": "show something else",
 };
 for (const [place, forms] of Object.entries({
   first: ["पहला", "पहली"],
@@ -225,9 +230,14 @@ const actions = dictionary({
   "ऑर्डर करो": "order",
   "ऑर्डर कर दो": "order",
   खिलाओ: "order",
+  "खिला दे": "order",
+  "खिला दो": "order",
+  "खिला दीजिए": "order",
   "खाना है": "order",
   "खाने का मन है": "I feel like having",
   दिखाओ: "show",
+  "दिखा दे": "show",
+  "दिखा दो": "show",
   दिखाइए: "show",
   बताओ: "show",
   सुझाओ: "show",
@@ -269,10 +279,14 @@ const attrs = dictionary({
   सस्ती: "cheap",
   शाकाहारी: "vegetarian",
   वेज: "veg",
+  वेजिटेरियन: "vegetarian",
+  वेजीटेरियन: "vegetarian",
   जैन: "jain",
   मांसाहारी: "nonveg",
   "नॉन वेज": "nonveg",
   नॉनवेज: "nonveg",
+  "नॉन वेजिटेरियन": "nonveg",
+  "नॉन वेजीटेरियन": "nonveg",
   एगेटेरियन: "eggetarian",
   एगिटेरियन: "eggetarian",
   एग: "egg",
@@ -294,6 +308,7 @@ const variants = dictionary({
 });
 for (const v of [...variants.values()]) variants.set("(" + v + ")", v);
 const command = dictionary(commands);
+const commandValues = new Set(command.values());
 const negatives = [
   "से एलर्जी है",
   "की एलर्जी है",
@@ -313,6 +328,18 @@ const negatives = [
   "ना",
   "नहीं",
 ].map(norm);
+/** "In which there is": only an absence after the ingredients makes it clear. */
+const which = ["जिसमें", "जिसमे", "जिस में", "जिस मे"].map(norm);
+const absent = ["नहीं", "ना", "न"]
+  .flatMap((no) =>
+    ["है", "हैं", "हो", "हों", "होना चाहिए", "होनी चाहिए", "होने चाहिए"].map(
+      (be) => no + " " + be,
+    ),
+  )
+  .map(norm);
+const friendly = ["भाई", "भैया", "भइया", "यार"].map(norm);
+/** "Great" asks for nothing that can be checked, and forbids nothing. */
+const praise = norm("बढ़िया");
 /** Diets that a person can state about themselves. The others name a dish. */
 const own = ["veg", "vegetarian", "jain", "eggetarian"];
 /** "2 food" or "give me food" cannot be told apart, so दो needs a real dish. */
@@ -341,6 +368,9 @@ const known = new Set(
       .concat(command as never, numbers as never)
       .flatMap((table) => [...table.keys()]),
     ...negatives,
+    ...which,
+    ...absent,
+    ...friendly,
     "बिना के और या कृपया प्लीज प्लीज़ मुझे मेरे लिए please कार्ट में से थोड़ा कम ₹ रुपये रुपए रुपया",
     "मिनट minutes अंदर तक कर दो भाई आज प्लेट लोगों मैं हूँ हूं क्या मिलेगा मिलेगी मिलेंगे ना",
   ]
@@ -366,9 +396,13 @@ export function requestHindi(
   const question = input.includes("?");
   let s = input
     .replace(/[,।.!?]+/g, " ")
+    // "Non-veg" is written with or without its hyphen.
+    .replace(/(?<=[\p{L}\p{M}])-(?=\p{L})/gu, " ")
     .trim()
     .replace(/\s+/g, " ");
-  words = s.split(" ");
+  words = s.split(" ").filter((w) => w !== praise);
+  if (!words.length) return fail(s);
+  s = words.join(" ");
   // "Show me, will you": a last ना is polite only when nothing could be forbidden.
   if (
     words.length > 2 &&
@@ -412,6 +446,18 @@ export function requestHindi(
   }
   function exclusion(): boolean | "unclear" {
     const start = i;
+    if (eat(...which)) {
+      const named: string[] = [];
+      do {
+        const a = match(allergen);
+        if (!a) return "unclear";
+        named.push(a);
+      } while (eat("और", "या"));
+      // Without the absence, the same words ask for the ingredient.
+      if (!eat(...absent)) return "unclear";
+      named.forEach((a) => excluded.add(a));
+      return true;
+    }
     const prefix = eat("बिना");
     const list: string[] = [];
     while (i < words.length) {
@@ -463,7 +509,8 @@ export function requestHindi(
     two = false,
     declared = "",
     asked = false,
-    available = false;
+    available = false,
+    greeted = 0;
   const description: string[] = [];
   /** Whether दो at this place can only be the verb: nothing after it is counted. */
   function gives() {
@@ -492,8 +539,11 @@ export function requestHindi(
     const refused = exclusion();
     if (refused === "unclear") return fail(word);
     if (refused) continue;
-    // A friendly word at the start. "My brother" needs more words than this.
-    if (i === 0 && eat("भाई")) continue;
+    // Friendly words at the start. "My brother" needs more words than this.
+    if (i === greeted && eat(...friendly)) {
+      greeted = i;
+      continue;
+    }
     if (i <= 1 && eat("आज")) continue;
     if (i === 0 && eat("क्या")) {
       asked = true;
@@ -524,9 +574,11 @@ export function requestHindi(
       if (words[i] !== "कम") return fail(word);
       continue;
     }
-    if (word === "कुछ" && attrs.has(words[i + 1])) {
-      i++;
-      continue;
+    if (word === "कुछ") {
+      const at = ++i;
+      const described = match(attrs) ?? match(cuisines);
+      i = described ? at : at - 1;
+      if (described) continue;
     }
     // "दो" gives at the end of a request and counts everywhere else.
     if (word === "दो" && dish && !action && gives()) {
@@ -603,6 +655,8 @@ export function requestHindi(
       ) {
         if (diet) return fail(word);
         diet = attr;
+        // "Something in veg".
+        eat("में");
       } else {
         if (taste) return fail(word);
         taste = attr;
@@ -697,6 +751,19 @@ export function requestHindi(
     .join(" ");
 }
 
+/** A converted request in plain words, to check before it is sent. */
+export function understood(english: string) {
+  if (commandValues.has(english)) return english;
+  return english
+    .replace(/^(?:order|show) /, "")
+    .replace(/^(?!\d)([a-z ]+) food(?= |$)/, (_, words: string) => {
+      const said = words.match(/south indian|north indian|street food|\S+/g)!;
+      return "something " + said.join(" and ");
+    })
+    .replace(/\bnonveg\b/, "non-veg")
+    .replace(/,? (without|within) /g, ", $1 ")
+    .replace(/ under (\d+)/, ", under ₹$1");
+}
 const labels: Record<string, string> = {
   peanut: "मूंगफली",
   tree_nut: "मेवे",

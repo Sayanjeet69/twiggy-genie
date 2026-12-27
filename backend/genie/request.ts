@@ -1,3 +1,4 @@
+import type { Guess } from "../../shared/genie.js";
 import { allergens, isOrdinary } from "./exclusions.js";
 import { clauses, clean } from "./intent.js";
 import { namedDish, withoutSmallTalk } from "./phrases.js";
@@ -232,6 +233,34 @@ export function settles(message: string, known: readonly string[] = []) {
     (basis(raw) || tokens(raw).some((w) => places.has(w)))
   );
 }
+const requesting =
+  /\b(?:kuch|khila\w*|khana|chahiye|chahie|dikhao|something|food|meal|breakfast|lunch|dinner|show|order|find)\b/;
+/**
+ * English dictation writes Hinglish as the nearest English words. The likely request
+ * is only offered, because a wrong guess would change what the user asked for.
+ */
+export function misheard(raw: string): Guess | undefined {
+  const text = raw.toLowerCase();
+  if (!requesting.test(text)) return;
+  const diet =
+    /(?<!\b(?:minimum|my|the|a|no|not|without|avoid|bina) )\b(non[- ]?)?wage[ds]?\b/;
+  const healthy =
+    /\b(kuch|something) haldi\b(?! (?:nahi|nahin|nhi|na|mat|free|wala|wali)\b)/;
+  const heard = diet.exec(text);
+  if (!heard && !healthy.test(text)) return;
+  return {
+    meant: heard ? (heard[1] ? "non-veg" : "veg") : "healthy",
+    message: text
+      .replace(diet, (_, non) => (non ? "non veg" : "veg"))
+      .replace(healthy, "$1 healthy")
+      .replace(/\bkhiladi\b/, "khila de")
+      .replace(/\bshells?\b/g, "shellfish")
+      .replace(/\bsoye\b/g, "soya"),
+  };
+}
+/** Whether a message with an unclear ingredient asks for food as well. */
+export const alsoAsks = (raw: string, known: readonly string[] = []) =>
+  known.length > 0 || requesting.test(raw.toLowerCase());
 /** Whether an order says anything to choose a dish by. */
 export const grounded = (message: string) => {
   const text = clean(message);
