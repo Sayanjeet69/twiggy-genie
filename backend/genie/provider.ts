@@ -57,7 +57,17 @@ type Settings = Pick<
   | "GENIE_LOCAL_URL"
   | "GROQ_API_KEY"
   | "OPENAI_API_KEY"
->;
+> &
+  Partial<
+    Pick<
+      ReturnType<typeof parseEnv>,
+      "GENIE_REQUESTS_PER_MINUTE" | "GENIE_TURNS_PER_DAY"
+    >
+  >;
+/** The calendar day in India, which is when the daily count starts again. */
+const today = () =>
+  new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 10);
+const capped = Error("Daily turns used");
 export function provider(env: Settings): Brain | undefined {
   const name = env.GENIE_LOCAL_URL ? "local" : env.GENIE_PROVIDER;
   if (!name || (name === "local" && !env.GENIE_LOCAL_URL)) return;
@@ -106,11 +116,13 @@ export function provider(env: Settings): Brain | undefined {
         const code =
           e && typeof e === "object" && "statusCode" in e ? e.statusCode : null;
         event.status =
-          typeof code === "number"
-            ? String(code)
-            : e instanceof Error && /Abort|Timeout/.test(e.name)
-              ? "timeout"
-              : "invalid_or_failed";
+          e === capped
+            ? "daily_cap"
+            : typeof code === "number"
+              ? String(code)
+              : e instanceof Error && /Abort|Timeout/.test(e.name)
+                ? "timeout"
+                : "invalid_or_failed";
         // The original SDK exception can contain request data. Retain only its category.
         return Error(
           phase === "plan" ? "Planning failed" : "Follow-up failed",
@@ -123,7 +135,29 @@ export function provider(env: Settings): Brain | undefined {
     };
   }
   // One shared rolling window per provider instance, independent of session count.
+  // A model on this machine has no quota to protect.
+  const perMinute =
+    name === "local" ? Infinity : (env.GENIE_REQUESTS_PER_MINUTE ?? 10);
   const requests: number[] = [];
+  function full() {
+    const now = performance.now();
+    while (requests.length && requests[0] <= now - 60000) requests.shift();
+    return requests.length >= perMinute;
+  }
+  // Turns that asked the model today. The count lives in this process.
+  const perDay = env.GENIE_TURNS_PER_DAY ?? Infinity;
+  let day = today();
+  let turns = 0;
+  function takeTurn() {
+    if (day !== today()) {
+      day = today();
+      turns = 0;
+    }
+    if (turns >= perDay) return false;
+    // A turn that the minute limit is about to refuse costs nothing.
+    if (!full()) turns++;
+    return true;
+  }
   const api = createOpenAI({
     baseURL,
     // Loopback inference has no credential. Never forward a cloud key locally.
@@ -131,15 +165,13 @@ export function provider(env: Settings): Brain | undefined {
     fetch: async (url, init) => {
       if (String(url) !== baseURL + "/chat/completions")
         throw Error("Invalid inference endpoint");
+      if (full())
+        return Response.json(
+          { error: { message: "Rate limit reached" } },
+          { status: 429 },
+        );
+      requests.push(performance.now());
       if (groq) {
-        const now = performance.now();
-        while (requests.length && requests[0] <= now - 60000) requests.shift();
-        if (requests.length >= 10)
-          return Response.json(
-            { error: { message: "Rate limit reached" } },
-            { status: 429 },
-          );
-        requests.push(now);
         if (typeof init?.body !== "string")
           throw Error("Invalid model request");
         const body = JSON.parse(init.body);
@@ -162,6 +194,7 @@ export function provider(env: Settings): Brain | undefined {
     async plan(prompt, abortSignal, record) {
       const meter = measure("plan", record);
       try {
+        if (!takeTurn()) throw capped;
         const result = await generateText({
           ...options,
           abortSignal,

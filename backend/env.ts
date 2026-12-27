@@ -11,6 +11,10 @@ const connection = (pooled: boolean) =>
       ["require", "verify-full"].includes(u.searchParams.get("sslmode") ?? "")
     );
   });
+// A name left blank in the file means the default, never a limit of zero.
+const limit = <T extends z.ZodType>(schema: T) =>
+  z.preprocess((value) => (value === "" ? undefined : value), schema);
+const whole = z.coerce.number().int().min(1).max(1000000);
 export function parseEnv(input: NodeJS.ProcessEnv) {
   const result = z
     .object({
@@ -31,6 +35,8 @@ export function parseEnv(input: NodeJS.ProcessEnv) {
         .string()
         .regex(/^[\w./:-]{1,100}$/)
         .optional(),
+      GENIE_REQUESTS_PER_MINUTE: limit(whole.default(10)),
+      GENIE_TURNS_PER_DAY: limit(whole.optional()),
       GENIE_LOCAL_URL: z
         .string()
         .regex(/^http:\/\/127\.0\.0\.1:\d{1,5}\/v1$/)
