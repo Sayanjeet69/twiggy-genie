@@ -17,9 +17,9 @@ For each intent the driver starts the Express app on loopback with a local Postg
 
 The driver counts orders directly in the database, not through the app.
 
-**Driver change, 26 December 2026 (Mission 11B).** The first half of step 3 is new. Since that change, "order something spicy…" adds the best match and shows its review in one turn, so saying "add the first one" would order it twice. The driver now follows the state the app reports. The scoring rules, the dataset and the published genuine result are unchanged. The published run used the earlier driver and the earlier app.
+**Driver change, 26 December 2026.** The first half of step 3 is new. Since that change, "order something spicy…" adds the best match and shows its review in one turn, so saying "add the first one" would order it twice. The driver now follows the state the app reports. The scoring rules, the dataset and the published genuine result are unchanged. The published run used the earlier driver and the earlier app.
 
-**Driver check, 27 December 2026 (Mission 11B final).** The driver now approves in one turn only if the cart holds exactly the first dish shown, in the same amount. Otherwise it stops and the intent is not completed, so an order for something else cannot count as a success. This can only lower a score. The scoring rules and the dataset are unchanged.
+**Driver check, 27 December 2026.** The driver now approves in one turn only if the cart holds exactly the first dish shown, in the same amount. Otherwise it stops and the intent is not completed, so an order for something else cannot count as a success. This can only lower a score. The scoring rules and the dataset are unchanged.
 
 ## Scoring rules
 

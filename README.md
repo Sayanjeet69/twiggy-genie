@@ -1,16 +1,14 @@
 # Twiggy Genie
 
-India AI Open Round 2 · Mission 08B
+India AI Open Round 2
 
-Backend features are frozen. Changes are limited to verified defects, inference integration, frontend or evaluation requirements, and deployment compatibility. Time-of-day suggestions remain enabled. [Weather-aware suggestions](docs/weather.md) are off unless `TWIGGY_WEATHER=open-meteo` is set. Voice is planned for the functional frontend. [Group ordering](docs/08A.1.md) is deferred until mandatory functionality, genuine evaluations and submission readiness are secured.
-
-See the [requirements audit and backend contracts](docs/08A.md) for verification status, preference memory, live tracking, Hinglish and optional weather. [Live Groq smoke checks](docs/08B.md) passed locally. See the [evaluation results](#evaluation-results).
+Weather and time of day shape [suggestions](docs/weather.md), friends can fill [one cart together](docs/groups.md), and Genie understands English and Hindi, typed or spoken. See the [agent guide](docs/genie.md) and the [evaluation results](#evaluation-results).
 
 > Twiggy production has all five migrations through `20261224060000_accounts_delivery`. Public hosting remains pending.
 
 Use Node 22.14.0 and npm 11.5.2. Run commands from the repository root.
 
-1. Keep the six original competition files in the ignored `data/` directory. Tests use these local fixtures.
+1. Run `npm run data` after step 3 to download and check the original dataset. See [development](docs/development.md#the-dataset).
 2. Keep the existing `.env.local`. For a fresh checkout, copy `.env.example` to `.env.local` and supply Neon URLs for the same database. The runtime uses the pooled endpoint. Prisma CLI uses the direct endpoint.
 3. Run `npm ci` with dev dependencies. Installation generates the Prisma client locally and does not migrate the database.
 4. Choose a [Genie provider](docs/genie.md) for chat. Run `npm run dev:api` and `npm run dev:web` in separate terminals. Open the URL printed by Vite. The API listens on loopback port 3000 unless PORT is set.

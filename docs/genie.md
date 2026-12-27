@@ -4,7 +4,7 @@
 
 Use one server-side configuration in the API process or ignored `.env.local`. Never use a Vite-prefixed key. No provider means chat returns HTTP 503. If a configured provider fails, the turn continues without it. See [When the model fails](#when-the-model-fails).
 
-- For Groq set `GENIE_PROVIDER=groq`, `GENIE_MODEL=openai/gpt-oss-120b` and a server-only `GROQ_API_KEY`. Leave `GENIE_LOCAL_URL` unset for hosted use. See [live evidence and quotas](08B.md).
+- For Groq set `GENIE_PROVIDER=groq`, `GENIE_MODEL=openai/gpt-oss-120b` and a server-only `GROQ_API_KEY`. Leave `GENIE_LOCAL_URL` unset for hosted use. Two models are allowed: `openai/gpt-oss-120b` and `openai/gpt-oss-20b`. See [limits and data](#limits-and-data).
 - For OpenAI Chat Completions set `GENIE_PROVIDER=openai` and `OPENAI_API_KEY`. The default model is `gpt-4.1-mini`. Set `GENIE_MODEL` to override it. A hosted provider receives the user's message and up to four abbreviated previous messages and the names, prices and spice levels of the shown dishes. Treat dietary requests as personal data. Never paste secrets.
 - For a local OpenAI-compatible server set `GENIE_LOCAL_URL=http://127.0.0.1:38821/v1`. The default model alias is `twiggy-local`. This setting takes priority and suppresses the cloud key. The server must support JSON Schema output. Redirects are rejected.
 
@@ -22,6 +22,12 @@ npm run dev:api
 ```
 
 Start `npm run dev:web` separately. Use the same environment setting for live tests. Searches cover every venue taking orders and label those outside their listed IST hours. The integration harness uses a fixed lunch hour for reproducibility.
+
+## Limits and data
+
+`GENIE_REQUESTS_PER_MINUTE` (10 unless set) and `GENIE_TURNS_PER_DAY` (no limit unless set) protect a hosted model's quota. All visitors share both. Past either one, Genie answers with its [fallback](#when-the-model-fails). A turn uses one or two requests. The day starts at midnight in India, and both counts start again when the process restarts. They do not apply to a local model. The free Groq plan lists 10 requests and 8,000 tokens a minute, and 100 requests and 200,000 tokens a day for these models (checked 27 December 2026). Check the [current limits](https://console.groq.com/docs/rate-limits) before choosing values.
+
+Groq [describes](https://console.groq.com/docs/your-data) what it keeps and when. Message text never enters Twiggy's own log.
 
 ## Conversation
 
@@ -106,6 +112,14 @@ A supported edit with a trailing constraint such as “add the second one, but n
 
 For hosting, budget for up to eight simultaneous agent turns per process, provider streams, MCP connections and database contention. The 45-second signal covers model and tool execution after session and policy loading. Configure proxy streaming timeouts accordingly. Rate limits and transient context are process-local. Multiple replicas need coordinated limits and session routing.
 
+## Languages and voice
+
+The server reads English and Hindi in Latin letters, such as “do dosa mangwa do”. It refuses any other script with HTTP 422, before a search, a cart change or a model call, because an allergy written that way would otherwise be ignored.
+
+Hindi in Devanagari is turned into English in the browser by `frontend/Hindi.ts`, a fixed grammar without a model. Every word must be understood. One unknown word, or a word with two possible meanings, refuses the whole message and names the word. “डोसा दो” asks for dosa, “दो डोसा” is two of them. A Hindi “हाँ” or “ठीक है” never approves an order.
+
+The microphone fills the message box with a draft and sends nothing. A draft that came from dictation cannot approve a checkout, even after edits. Recording stops after five minutes at most. The browser's own speech service may process the audio outside the device. A reply is read aloud fully in Hindi or, if any part of it has no Hindi wording, fully in English.
+
 ## Unverified exclusions
 
 `backend/genie/exclusions.ts` reads what a message needs to avoid. It works on words and their place in the sentence, not on whole phrases:
@@ -135,28 +149,6 @@ These commands use no model. Changing restaurants needs the user's own “yes”
 React calls the existing REST preview, confirmation, extra confirmation (above ₹2,000 or over the saved budget) and placement endpoints. It compares the server's itemized review with current chat limits before enabling approval. PostgreSQL transactions enforce saved policy, ownership, expiry, exact snapshot, total and version. Each approval rotates the proof. “Order this” obtains a read-only quote, then the browser exchanges its non-authorizing reference for an itemized REST review. Only an exact affirmative composer submission (Yes, Yes I confirm, Yes place the order, Confirm the order, Go ahead or Place it, with limited punctuation) can advance a current review. Above ₹2,000 or over the saved budget a second separate reply is required. READY triggers placement in conversational mode. Other messages clear the review. The buttons use the same controller with a separate placement button. A lost response can be retried with the same proof. A stale checkout requires a fresh review. The UI displays the returned order ID and supports tracking and cancellation while PLACED.
 
 External MCP checkout accepts a scoped confirmation ID. Genie forces `readOnly: true` on previews and rejects `place_order` in its tool adapter. Its planner has no placement action. The model receives neither authorization evidence nor raw tool output. Credentials cannot prove human presence. Broader load tests, public HTTPS verification and hosted-model evaluation remain pending.
-
-## 07B.4 development log
-
-Checkpoint review found that a draft affirmative could survive a manual review change and mixed edits could fall back to discovery. Codex added synchronous submission exclusion, clears pending affirmative drafts on new actions and checks session changes before continuing placement. The React suite races a button with duplicate submits and checks for a single approval stage.
-
-Codex extended update_cart to prevent a failed substitution leaving a partially edited cart. Five existing “make it two” cases exposed an empty-cart routing error. A version-zero cart now uses discovery and an existing cart is checked before deciding whether to edit. The isolated React suite exercises manual and conversational placement with a simulated planner.
-
-A bounded local Qwen2.5-1.5B-Instruct Q4_K_M run over the full isolated catalogue used “Find vegetarian Mysore Masala Dosa in Bengaluru” and “Make it two, no peanuts” (search_dishes twice). The second plan repeated the earlier dish name. Literal validation and conversation state retained the intended dish. “Add the second one.” used view_cart, get_menu and add_to_cart. “What is in my cart?” used view_cart and confirmed two D2114 for ₹544. A fresh session asked “Find dosa” and received a city question. “I'm allergic to sesame” paused recommendations without tools. These English examples mix model planning and deterministic routing. They establish no hosted accuracy rate.
-
-## 07B.3 development log
-
-Codex reused the existing owner lock and session rotation for guest registration and login. A bounded address book keeps selection atomic with cart version changes. The existing checkout digest now binds delivery snapshots. Rating filters run before pagination. Isolated tests use simulated planning and an injectable lifecycle clock.
-
-## 07B.2 development log
-
-Codex extended session creation for evaluator profiles, separated saved preferences from dish filters, reused transactional checkout for MCP and added SDK and PostgreSQL regression checks.
-
-During checkpoint review Codex added a batch limit test and extended the rollback-only SDK checks. Local PostgreSQL 18 verification covered all four diets, rejected both missing and false high-value approval, and confirmed that a Genie quote leaves an existing MCP grant usable. Two concurrent attempts using one grant created one order.
-
-## 07B development log
-
-Codex reviewed durable restrictions and scoped authentication, corrected MCP restaurant search to respect the active chat city and added a regression test. The user corrected the Vite proxy to match only `/api` and its descendants so Vite serves `/api.ts` directly. HTTP checks confirmed routing. The user reported a narrow desktop layout, broken wrapping, misplaced retry controls, an undersized chat input and failed session initialization. Recheck session creation after migration and address layout in the frontend phase.
 
 ## Evaluation
 

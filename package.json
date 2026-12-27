@@ -13,6 +13,7 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
+    "data": "tsx scripts/get-data.ts",
     "validate:data": "tsx scripts/validate.ts",
     "test:constraints": "tsx scripts/check-constraints.ts",
     "db:seed": "tsx scripts/catalogue-cli.ts seed",

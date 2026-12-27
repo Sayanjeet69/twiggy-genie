@@ -4,18 +4,19 @@ Twiggy runs as **one always-on Node process** that serves the website, `/api` an
 
 ## Settings
 
-| Variable                               | Needed | Meaning                                                                                                                                     |
-| -------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`                         | yes    | Pooled Neon URL                                                                                                                             |
-| `DATABASE_URL_UNPOOLED`                | yes    | Direct Neon URL                                                                                                                             |
-| `MCP_PUBLIC_ORIGIN`                    | yes    | Exact `https://` origin, no trailing slash. Setting it binds the server to `0.0.0.0`, turns on Secure cookies and fixes the Host and Origin |
-| `TRUSTED_PROXY`                        | yes    | `railway`. Rejected without `MCP_PUBLIC_ORIGIN`                                                                                             |
-| `NODE_ENV`                             | yes    | `production` (Railpack sets it)                                                                                                             |
-| `RAILPACK_NO_SPA`                      | yes    | `1`, so the Vite build is not published as a static site instead of the server                                                              |
-| `GENIE_PROVIDER`, `GROQ_API_KEY`       | chat   | Hosted model                                                                                                                                |
-| `GENIE_MODEL`, `GENIE_METRICS`         | no     | Model override, per-turn metrics in the log                                                                                                 |
-| `DELIVERY_SPEED_KMH`, `TWIGGY_WEATHER` | no     | ETA speed, `open-meteo` for [live weather](weather.md)                                                                                      |
-| `PORT`                                 | no     | Provided by the host                                                                                                                        |
+| Variable                                           | Needed | Meaning                                                                                                                                     |
+| -------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                                     | yes    | Pooled Neon URL                                                                                                                             |
+| `DATABASE_URL_UNPOOLED`                            | yes    | Direct Neon URL                                                                                                                             |
+| `MCP_PUBLIC_ORIGIN`                                | yes    | Exact `https://` origin, no trailing slash. Setting it binds the server to `0.0.0.0`, turns on Secure cookies and fixes the Host and Origin |
+| `TRUSTED_PROXY`                                    | yes    | `railway`. Rejected without `MCP_PUBLIC_ORIGIN`                                                                                             |
+| `NODE_ENV`                                         | yes    | `production` (Railpack sets it)                                                                                                             |
+| `RAILPACK_NO_SPA`                                  | yes    | `1`, so the Vite build is not published as a static site instead of the server                                                              |
+| `GENIE_PROVIDER`, `GROQ_API_KEY`                   | chat   | Hosted model                                                                                                                                |
+| `GENIE_MODEL`, `GENIE_METRICS`                     | no     | Model override, per-turn metrics in the log                                                                                                 |
+| `GENIE_REQUESTS_PER_MINUTE`, `GENIE_TURNS_PER_DAY` | no     | [Limits](genie.md#limits-and-data) for the hosted model: 10 a minute and no daily limit unless set                                          |
+| `DELIVERY_SPEED_KMH`, `TWIGGY_WEATHER`             | no     | ETA speed, `open-meteo` for [live weather](weather.md)                                                                                      |
+| `PORT`                                             | no     | Provided by the host                                                                                                                        |
 
 Without `MCP_PUBLIC_ORIGIN` the server listens on `127.0.0.1` only, as in development.
 

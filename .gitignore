@@ -13,3 +13,5 @@ coverage/
 data/
 database/generated/
 .eval/
+# Private working notes
+notes/
