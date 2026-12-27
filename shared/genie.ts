@@ -64,6 +64,8 @@ export type PickCard = {
   total: number;
   allergens: string[];
   explanation: string[];
+  /** What sets it apart from everything that fits, when something does. */
+  why?: string;
   rating?: number;
   eta?: { kind: string; minutes: number | null };
 };

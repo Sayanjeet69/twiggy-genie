@@ -186,11 +186,12 @@ export const arrival = (eta: PickCard["eta"]) =>
         : " (a simulated estimate)");
 /** What sets this dish apart from everything that fits, or nothing. */
 export function standout(
-  pick: Pick<PickCard, "rating" | "eta" | "price">,
+  pick: Pick<PickCard, "id" | "rating" | "eta" | "price">,
   all: Leaders,
   f: Filters,
 ) {
-  if (all.total < 2) return;
+  // An alternative is not one of the dishes that were asked for.
+  if (all.total < 2 || !all.ids.has(pick.id)) return;
   const leads = [
     ["highest rated", all.rating, pick.rating],
     ["fastest", all.minutes, pick.eta?.minutes],
@@ -222,6 +223,11 @@ export function standout(
   ]
     .filter(Boolean)
     .join(" ");
+}
+/** The same as one line for a card. */
+export function whyLine(...about: Parameters<typeof standout>) {
+  const line = standout(...about);
+  return line && line[0].toUpperCase() + line.slice(1);
 }
 /** Why this dish was chosen, from facts that the search has checked. */
 export function chosen(pick: Dish, filters: Filters, why = "") {

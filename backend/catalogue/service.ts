@@ -44,6 +44,8 @@ export type Gap = {
 };
 type Lead = { value: number; count: number };
 export type Leaders = {
+  /** Every dish that the claims are about. */
+  ids: ReadonlySet<string>;
   total: number;
   /** The dish that ranks first. */
   first: string;
@@ -302,6 +304,7 @@ export function catalogue(
     return {
       total: found.total,
       first: items[0].id,
+      ids: new Set(items.map((d) => d.id)),
       rating: best(
         items.map((d) => d.rating),
         true,

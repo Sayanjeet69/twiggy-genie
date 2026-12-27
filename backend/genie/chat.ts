@@ -32,6 +32,7 @@ import { alsoAsks, misheard } from "./request.js";
 import { pack, record, unpack, type Conversation } from "./saved.js";
 import { setAside, withoutOldTastes } from "./tastes.js";
 import { weatherRequest } from "./weather.js";
+import { whyLine } from "./words.js";
 
 const body = z.strictObject({
   message: z
@@ -342,6 +343,18 @@ export function chat(
       );
       response.text = note + response.text;
       if (response.lead) response.lead = note + response.lead;
+      // The menu of one restaurant is not the whole city.
+      const all =
+        response.picks?.length && !memory.menu
+          ? await memory
+              .leaders?.({ ...memory.filters, ...memory.narrow })
+              .catch(() => undefined)
+          : undefined;
+      if (all)
+        response.picks = response.picks!.map((p) => {
+          const why = whyLine(p, all, { ...memory.filters, ...memory.narrow });
+          return why ? { ...p, why } : p;
+        });
       emit(response);
       answered = response;
       memory.history = [...memory.history, prompt.slice(0, 180)].slice(-4);

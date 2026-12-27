@@ -53,6 +53,11 @@ export function Picks({
                 <small>
                   {p.restaurant.name} · {p.id} · ₹{p.price} each
                 </small>
+                {p.why && (
+                  <p className="reason">
+                    <strong>{p.why}</strong>
+                  </p>
+                )}
                 <p>{p.explanation.join(" · ")}</p>
                 <small className="allergens">
                   Allergens · {p.allergens.join(", ") || "None listed"}
