@@ -42,6 +42,15 @@ export type Gap = {
   /** Each of these alone leaves none in the city. */
   limits: Limit[];
 };
+type Lead = { value: number; count: number };
+export type Leaders = {
+  total: number;
+  /** The dish that ranks first. */
+  first: string;
+  rating: Lead;
+  minutes: Lead;
+  price: Lead;
+};
 function summary(r: Venue, now: Date) {
   const state = availability(r.is_open, r.open_hours, now);
   return {
@@ -89,8 +98,11 @@ function eligible(d: Item, q: Search) {
     d.spice_level <= q.maxSpice
   );
 }
+/** "(Large)" is a size. It counts as part of a name only when the user asks for one. */
+const sizeLabel = /\s*\((?:regular|large|combo|special)\)/g;
 function rank(d: Item, r: Venue, q: Search, minutes: number | null) {
-  const name = d.name.toLowerCase();
+  const full = d.name.toLowerCase();
+  const name = q.q?.includes("(") ? full : full.replace(sizeLabel, "");
   const text = !q.q ? 0 : name === q.q ? 40 : name.startsWith(q.q) ? 25 : 10;
   const spice =
     q.minSpice > 0 ? d.spice_level : q.maxSpice < 5 ? 5 - d.spice_level : 0;
@@ -257,6 +269,32 @@ export function catalogue(
       ...(restaurant ? { restaurant } : {}),
     };
   }
+  /** The best of everything that a search finds, to check a claim about one dish. */
+  async function leaders(q: Search): Promise<Leaders | undefined> {
+    const found = await dishes({ ...q, page: 1, limit: 3000 });
+    if (!found?.total) return;
+    const { items } = found;
+    const best = (values: number[], most: boolean) => {
+      const value = most ? Math.max(...values) : Math.min(...values);
+      return { value, count: values.filter((v) => v === value).length };
+    };
+    return {
+      total: found.total,
+      first: items[0].id,
+      rating: best(
+        items.map((d) => d.rating),
+        true,
+      ),
+      minutes: best(
+        items.map((d) => d.eta.minutes ?? Infinity),
+        false,
+      ),
+      price: best(
+        items.map((d) => d.price),
+        false,
+      ),
+    };
+  }
   /**
    * Why a dish or cuisine has no match in the city, from a fresh read and the same
    * search rules. A limit is named only when it alone rules out every dish there.
@@ -337,6 +375,6 @@ export function catalogue(
     }
     return known.names;
   }
-  return { list, dishes, names, gap };
+  return { list, dishes, names, gap, leaders };
 }
 export type Catalogue = ReturnType<typeof catalogue>;

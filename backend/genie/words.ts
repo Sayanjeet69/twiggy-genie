@@ -1,4 +1,4 @@
-import type { Gap } from "../catalogue/service.js";
+import type { Gap, Leaders } from "../catalogue/service.js";
 import {
   dietNames as diets,
   nameOf,
@@ -184,13 +184,53 @@ export const arrival = (eta: PickCard["eta"]) =>
       (eta.kind === "approximate"
         ? " (an estimate from the city centre, not your address)"
         : " (a simulated estimate)");
+/** What sets this dish apart from everything that fits, or nothing. */
+export function standout(
+  pick: Pick<PickCard, "rating" | "eta" | "price">,
+  all: Leaders,
+  f: Filters,
+) {
+  if (all.total < 2) return;
+  const leads = [
+    ["highest rated", all.rating, pick.rating],
+    ["fastest", all.minutes, pick.eta?.minutes],
+    ["cheapest", all.price, pick.price],
+  ] as const;
+  const hit = leads.find(
+    ([, lead, value]) => lead.value === value && lead.count < all.total,
+  );
+  if (!hit) return;
+  const what =
+    f.q ?? (f.cuisine && f.cuisine !== "desserts" ? f.cuisine + " dish" : "");
+  const others =
+    f.diet ||
+    f.excludeAllergens?.length ||
+    f.minSpice ||
+    f.maxSpice !== undefined ||
+    f.maxEta !== undefined ||
+    f.minDishRating ||
+    f.minRestaurantRating;
+  const cap = f.maxTotal ?? f.maxPrice;
+  return [
+    hit[1].count > 1 && "joint",
+    hit[0],
+    f.cuisine === "desserts" && !f.q ? "dessert" : what,
+    cap !== undefined
+      ? "within ₹" + cap + (f.maxTotal === undefined ? " each" : "")
+      : f.city && "in " + f.city,
+    others && "that fits your limits",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
 /** Why this dish was chosen, from facts that the search has checked. */
 export function chosen(pick: Dish, filters: Filters, why = "") {
   const { diet, maxTotal, maxPrice, maxEta, minSpice, maxSpice } = filters;
+  const capped = why.includes("within ₹");
   const reasons = [
     why,
-    maxTotal != null && "it fits your ₹" + maxTotal + " limit",
-    maxPrice != null && "it is within ₹" + maxPrice + " each",
+    !capped && maxTotal != null && "it fits your ₹" + maxTotal + " limit",
+    !capped && maxPrice != null && "it is within ₹" + maxPrice + " each",
     minSpice && "it has the heat you asked for",
     maxSpice != null && "it is as mild as you asked",
     maxEta != null && "it should arrive within " + maxEta + " minutes",

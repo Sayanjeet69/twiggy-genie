@@ -3,7 +3,8 @@ import { createHash } from "node:crypto";
 import { cityIn, normalizeRequest } from "./policy.js";
 import { z } from "zod";
 import { CommerceError, type Preferences } from "../commerce/input.js";
-import { unclear, type Safety } from "../commerce/safety.js";
+import { restrictSearch, unclear, type Safety } from "../commerce/safety.js";
+import { mergeSearch } from "../mcp/policy.js";
 import { limiter } from "../commerce/routes.js";
 import { mcpCredential, type Commerce } from "../commerce/service.js";
 import type { Vocabulary } from "../catalogue/names.js";
@@ -48,6 +49,7 @@ export function chat(
   names?: () => Promise<Vocabulary>,
   weather?: WeatherSource,
   gap?: Catalogue["gap"],
+  leaders?: Catalogue["leaders"],
 ) {
   const threads = new Map<string, Thread>();
   const digest = (token: string) =>
@@ -207,6 +209,21 @@ export function chat(
             lat: identity.preferences.lat ?? undefined,
             lng: identity.preferences.lng ?? undefined,
           }) ?? Promise.resolve(undefined),
+        leaders: ({ excludeAllergens = [], ...rest }: Memory["filters"]) =>
+          leaders?.(
+            restrictSearch(
+              mergeSearch(identity.preferences, {
+                page: 1,
+                limit: 1,
+                quantity: 1,
+                minSpice: 0,
+                maxSpice: 5,
+                ...rest,
+                excludeAllergens,
+              }),
+              identity.safety,
+            ),
+          ) ?? Promise.resolve(undefined),
       });
       const prompt = message.replace(/\b[a-f0-9-]{36}\b/gi, "[order ID]");
       // A named dish needs no suggestion, so nothing is looked up for it.
@@ -397,5 +414,10 @@ export function chat(
       throw new CommerceError(409, "Wait for your current reply.");
     return () => void threads.delete(key);
   }
-  return { handler, follow, restart };
+  /** A placed order, or another city, ends the request that its quantity was for. */
+  function settled(token: string) {
+    const memory = threads.get(digest(token))?.memory;
+    if (memory) delete memory.filters.quantity;
+  }
+  return { handler, follow, restart, settled };
 }

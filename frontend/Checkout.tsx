@@ -133,12 +133,11 @@ export function useCheckout(
       active = undefined;
       await refresh();
       return (
-        "Simulated order " +
-        placed.id +
-        " · " +
-        placed.status +
-        " · ₹" +
-        placed.total
+        "Order placed: " +
+        placed.items.map((i) => i.quantity + " × " + i.name).join(", ") +
+        ", ₹" +
+        placed.total +
+        ". This is a simulated order. You can follow it in Orders."
       );
     } catch (error) {
       if (

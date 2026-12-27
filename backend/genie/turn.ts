@@ -36,7 +36,7 @@ import {
 import type { Plan } from "./provider.js";
 import { isSide, related } from "./related.js";
 import { suits } from "../catalogue/context.js";
-import type { Gap } from "../catalogue/service.js";
+import type { Gap, Leaders } from "../catalogue/service.js";
 import type { Weather } from "../catalogue/weather.js";
 import type { WeatherRequest } from "./weather.js";
 import { foodRequest, grounded, settles, type Request } from "./request.js";
@@ -62,6 +62,7 @@ import {
   intro,
   limitsOf,
   measure,
+  standout,
 } from "./words.js";
 
 export type Memory = {
@@ -74,6 +75,10 @@ export type Memory = {
   cuisines?: Record<string, string>;
   /** Reads why nothing in the city matched these filters. */
   gap?: (filters: Filters) => Promise<Gap | undefined>;
+  /** Reads the best of everything that these filters allow. */
+  leaders?: (filters: Filters) => Promise<Leaders | undefined>;
+  /** The size that the latest message asks for, such as "(large)". */
+  size?: string;
   /** Dishes named in the latest message, in catalogue spelling. */
   named?: string[];
   /** The cart version that the current picks were checked against. */
@@ -366,6 +371,7 @@ export async function turn(
 ): Promise<Answer> {
   state.named = named;
   state.cuisines = cuisines;
+  state.size = named.length ? sizeIn(message) : undefined;
   delete state.move;
   const { asked, misheard: guess } = state;
   delete state.asked;
@@ -442,7 +448,7 @@ export async function turn(
   delete state.edited;
   // A suggestion for the weather starts afresh, without the last dish or place.
   if (state.sky) {
-    for (const k of ["q", "cuisine", "restaurant"] as const)
+    for (const k of ["q", "cuisine", "restaurant", "quantity"] as const)
       delete state.filters[k];
     delete state.menu;
   }
@@ -1078,6 +1084,14 @@ export async function turn(
     waiting,
   );
 }
+/** "A large masala dosa" or "masala dosa (large)", never "something special". */
+const sizeIn = (message: string) => {
+  const size =
+    /\((regular|large|combo|special|coastal)\)|\b(regular|large|combo|coastal)\b(?= [a-z])/i.exec(
+      message,
+    );
+  return size ? "(" + (size[1] ?? size[2]).toLowerCase() + ")" : undefined;
+};
 const ordinals = ["first", "second", "third"];
 /** Shown dishes that the text points at by place or ID. */
 const mentioned = (picks: PickCard[], text: string) =>
@@ -1945,6 +1959,7 @@ async function discover(
         eta: "it has the shortest estimate that fits",
         rating: "it has the best dish rating that fits",
       }[best];
+    why ||= await reasonFor(state, picks[0]);
     return prepare(
       state,
       picks,
@@ -1964,6 +1979,21 @@ async function discover(
       : "";
   const all = { ...filters, ...state.narrow };
   return { ...reply(intro(picks.length, all, saved) + hint), picks };
+}
+/** Why this dish, from a fresh read of everything that fits. Never a guess. */
+async function reasonFor(state: Memory, pick: PickCard) {
+  const filters = { ...state.filters, ...state.narrow };
+  // The menu of one restaurant is not the whole city.
+  const all = state.menu
+    ? undefined
+    : await state.leaders?.(filters).catch(() => undefined);
+  if (!all) return "";
+  const lead = standout(pick, all, filters);
+  if (lead) return "it is the " + lead;
+  if (all.total === 1) return "it is the only dish that fits your request";
+  return pick.id === all.first
+    ? `it has the best mix of rating, price and delivery time of the ${all.total} dishes that fit`
+    : "";
 }
 // Real choices for a request that cannot be met: only dishes that are related to it.
 // Diet, allergens, city, prices, ETA, spice and ratings stay.

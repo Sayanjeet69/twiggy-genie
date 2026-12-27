@@ -153,6 +153,12 @@ export async function matching(
         }
       page = page * depth < data.total ? page + 1 : 0;
     }
+    const { size: asked } = state;
+    if (asked) {
+      const other = (p: { name: string }) =>
+        Number(!p.name.toLowerCase().includes(asked));
+      pool.sort((a, b) => other(a) - other(b));
+    }
     const taken = varied(pool, wanted - picks.length, picks);
     // A dish that waits for the next list keeps its page open.
     pages[source] = open.find((_, i) => !taken.includes(pool[i])) ?? page;

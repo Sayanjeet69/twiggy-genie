@@ -41,6 +41,7 @@ export function commerceRoutes(
     handler: RequestHandler;
     follow(token: string, list: string, from: unknown, result: object): void;
     restart(token: string): () => void;
+    settled(token: string): void;
   },
   origin?: string,
   catalogue?: Catalogue,
@@ -234,6 +235,7 @@ export function commerceRoutes(
         action,
       });
       forget?.();
+      if (action === "place" || action === "switchCity") chat?.settled(token);
       const list = req.get("X-Twiggy-List");
       if (
         list &&

@@ -87,6 +87,7 @@ export function createApp(
           service.names,
           site.weather,
           service.gap,
+          service.leaders,
         )
       : undefined;
   if (shop)
