@@ -1,4 +1,10 @@
-import { requestHindi, hindiSpeech, understood } from "./Hindi.js";
+import {
+  hindiSpeech,
+  partly,
+  requestHindi,
+  understood,
+  type Partly,
+} from "./Hindi.js";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -41,7 +47,13 @@ import {
   type Limit,
   type RestrictionAnswer,
 } from "./Limits.js";
-import { CityPrompt, GuessPrompt, Picks, SwitchPrompt } from "./Picks.js";
+import {
+  CityPrompt,
+  DoubtPrompt,
+  GuessPrompt,
+  Picks,
+  SwitchPrompt,
+} from "./Picks.js";
 import { Weather, weatherIdea } from "./Weather.js";
 import { longest, Microphone, useVoice, VoiceBar } from "./Voice.js";
 import { Icon, Mark } from "./Art.js";
@@ -118,6 +130,8 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
   const [offer, setOffer] = useState<{ to: string; message: string }>();
   const again = useRef<{ message: string; shown?: string }>(undefined);
   const [guess, setGuess] = useState<Guess>();
+  // A Hindi draft with words that nobody knows. It ends when the draft changes.
+  const [doubt, setDoubt] = useState<{ text: string; part: Partly }>();
   // A message whose rest waits until its ingredient question is answered.
   const rest = useRef("");
   const [weather, setWeather] = useState<WeatherNote>();
@@ -636,6 +650,7 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
     )
       return;
     const original = shown;
+    setDoubt(undefined);
     let unknown = "";
     if (typed && /[\u0900-\u097f]/.test(message))
       message =
@@ -701,6 +716,8 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
       }
       // The text may hold a new restriction, so an open review is no longer valid.
       if (!checkout.retry) checkout.clear();
+      const part = typed ? partly(original) : undefined;
+      if (part && !checkout.retry) setDoubt({ text: original, part });
       setError(
         /[\u0900-\u097f]/.test(original)
           ? notUnderstood +
@@ -1316,6 +1333,18 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
                     </button>
                   )}
                 </form>
+                {doubt?.text === text && (
+                  <DoubtPrompt
+                    key={text}
+                    part={doubt.part}
+                    busy={busy || voice.recording || checkout.retry}
+                    resume={(message) => {
+                      setText("");
+                      setDictated(false);
+                      send(message, false, doubt.text);
+                    }}
+                  />
+                )}
                 {error.startsWith(notUnderstood) && (
                   <button
                     type="button"

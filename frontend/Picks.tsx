@@ -1,3 +1,4 @@
+import { avoiding, latin, understood, type Partly } from "./Hindi.js";
 import { useState } from "react";
 import {
   allergyNotice,
@@ -178,6 +179,75 @@ export function GuessPrompt({
           No
         </button>
       </div>
+    </div>
+  );
+}
+const labels = [
+  "peanut",
+  "tree nuts",
+  "egg",
+  "dairy",
+  "soy",
+  "gluten",
+  "shellfish",
+];
+/** One question for each Hindi word that Genie does not know. It never orders. */
+export function DoubtPrompt({
+  part,
+  busy,
+  resume,
+}: {
+  part: Partly;
+  busy: boolean;
+  resume: (message: string) => void;
+}) {
+  const [at, setAt] = useState(0);
+  const [avoid, setAvoid] = useState<string[]>([]);
+  const [others, setOthers] = useState<string[]>([]);
+  const [choosing, setChoosing] = useState(false);
+  const word = part.words[at];
+  function next(allergen?: string, other?: string) {
+    const all = allergen ? [...new Set([...avoid, allergen])] : avoid;
+    const unchecked = other ? [...others, other] : others;
+    if (at + 1 === part.words.length) {
+      resume(avoiding(part, all, unchecked));
+      return;
+    }
+    setAvoid(all);
+    setOthers(unchecked);
+    setChoosing(false);
+    setAt(at + 1);
+  }
+  const button = (label: string, act: () => void) => (
+    <button key={label} type="button" disabled={busy} onClick={act}>
+      {label}
+    </button>
+  );
+  return (
+    <div className="hint" role="group" aria-label="Unknown word">
+      {part.english && <p>Genie understood: {understood(part.english)}</p>}
+      <strong role="status">
+        <Icon name="info" /> I don’t know “{latin(word)}”.{" "}
+        {choosing
+          ? "Which of these is it?"
+          : "Is this something you need to avoid?"}
+      </strong>
+      <div className="ideas">
+        {choosing
+          ? [
+              ...labels.map((a) =>
+                button(a[0].toUpperCase() + a.slice(1), () => next(a)),
+              ),
+              button("None of these", () => next(undefined, word)),
+            ]
+          : [
+              button("Yes", () => setChoosing(true)),
+              part.clear && button("No, continue", () => next()),
+            ]}
+      </div>
+      {!part.clear && !choosing && (
+        <p>If not, please change the message and send it again.</p>
+      )}
     </div>
   );
 }

@@ -26,7 +26,7 @@ export const dietNames: Record<RequestedDiet, string> = {
   eggetarian: "vegetarian or egg",
   nonveg: "non-vegetarian",
 };
-export const nameOf = (term: string) => spoken[term] ?? term;
+export const nameOf = (term: string) => spoken[term] ?? term.replace(/_$/, "");
 /** What dictation writes for an allergen. Only a guess, which the user confirms. */
 const misheard = new Map([
   ["shells", "shellfish"],

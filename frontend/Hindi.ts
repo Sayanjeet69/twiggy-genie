@@ -337,9 +337,14 @@ const absent = ["नहीं", "ना", "न"]
     ),
   )
   .map(norm);
-const friendly = ["भाई", "भैया", "भइया", "यार"].map(norm);
-/** "Great" asks for nothing that can be checked, and forbids nothing. */
-const praise = norm("बढ़िया");
+/** What "na ho" sounds like. It only counts straight after jisme and an allergen. */
+const misheardAbsence = norm("नाव");
+/** These ask for nothing that can be checked, and forbid nothing. */
+const fillers = new Set(
+  "ऐसा ऐसे ऐसी भाई भैया भइया यार बढ़िया अच्छा अच्छे अच्छी ज़रा जरा प्लीज प्लीज़ please"
+    .split(" ")
+    .map(norm),
+);
 /** Diets that a person can state about themselves. The others name a dish. */
 const own = ["veg", "vegetarian", "jain", "eggetarian"];
 /** "2 food" or "give me food" cannot be told apart, so दो needs a real dish. */
@@ -347,7 +352,7 @@ const general =
   /^(?:food|something|something nice|anything|dessert|chicken|paneer)$/;
 /** Only after these does a closing ना mean "please". */
 const requests = new Set(
-  "दो दिखाओ दिखाइए बताओ सुझाओ जोड़ो मंगाओ खिलाओ करो डालो दीजिए दीजिये"
+  "दो दे दिखाओ दिखाइए बताओ सुझाओ जोड़ो मंगाओ खिलाओ करो डालो दीजिए दीजिये"
     .split(" ")
     .map(norm),
 );
@@ -370,7 +375,7 @@ const known = new Set(
     ...negatives,
     ...which,
     ...absent,
-    ...friendly,
+    ...fillers,
     "बिना के और या कृपया प्लीज प्लीज़ मुझे मेरे लिए please कार्ट में से थोड़ा कम ₹ रुपये रुपए रुपया",
     "मिनट minutes अंदर तक कर दो भाई आज प्लेट लोगों मैं हूँ हूं क्या मिलेगा मिलेगी मिलेंगे ना",
   ]
@@ -378,41 +383,69 @@ const known = new Set(
     .map(norm),
 );
 
+/** Stands for a word that nobody knows, so that nothing can join across it. */
+const gap = "⊠";
+const numeric = /^₹?\d+$/;
+/** Word lists where a filler stood right after दो. */
+const split = new WeakSet<string[]>();
+/** The words of a message, without fillers and without a polite ना. */
+function wordsOf(input: string) {
+  const words: string[] = [];
+  let apart = false;
+  for (const w of input
+    .replace(/[,।.!?]+/g, " ")
+    // "Non-veg" is written with or without its hyphen.
+    .replace(/(?<=[\p{L}\p{M}])-(?=\p{L})/gu, " ")
+    .trim()
+    .split(/\s+/)) {
+    // "Something nice" is a request. Any other "nice" is only friendly.
+    if (fillers.has(w) && !(w === "अच्छा" && words.at(-1) === "कुछ")) {
+      // "Two, brother, dosa" can be a number or "give".
+      apart ||= words.at(-1) === "दो";
+      if (apart) split.add(words);
+      continue;
+    }
+    words.push(w);
+  }
+  // "Show me, will you": ना is polite only when it cannot forbid anything.
+  for (let k = words.length - 1; k > 1; k--) {
+    if (words[k] !== "ना" || !requests.has(words[k - 1])) continue;
+    const others = words.filter((_, j) => j !== k);
+    if (whichAt(words, k + 1) || !others.some((w) => guarded.has(w)))
+      words.splice(k, 1);
+  }
+  return words;
+}
+const whichAt = (words: string[], at: number) =>
+  which.some((w) =>
+    (words.slice(at, at + 2).join(" ") + " ").startsWith(w + " "),
+  );
+
 export function requestHindi(
   raw: string,
   unknown?: (word: string) => void,
 ): string | undefined {
   if (!/[\u0900-\u097f]/u.test(raw)) return;
+  return convert(raw, unknown);
+}
+function convert(
+  raw: string,
+  unknown?: (word: string) => void,
+): string | undefined {
   const input = norm(raw).replace(/[०-९]/g, (c) =>
     String(c.charCodeAt(0) - 2406),
   );
   let words: string[] = [];
   const fail = (word: string) => {
     // A word that nobody knows explains more than the place where reading stopped.
-    unknown?.(words.find((w) => !known.has(w) && !/^₹?\d+$/.test(w)) ?? word);
+    unknown?.(words.find((w) => !known.has(w) && !numeric.test(w)) ?? word);
     return undefined;
   };
   if (/\d[.,]\d/.test(input)) return fail(input);
   const question = input.includes("?");
-  let s = input
-    .replace(/[,।.!?]+/g, " ")
-    // "Non-veg" is written with or without its hyphen.
-    .replace(/(?<=[\p{L}\p{M}])-(?=\p{L})/gu, " ")
-    .trim()
-    .replace(/\s+/g, " ");
-  words = s.split(" ").filter((w) => w !== praise);
-  if (!words.length) return fail(s);
-  s = words.join(" ");
-  // "Show me, will you": a last ना is polite only when nothing could be forbidden.
-  if (
-    words.length > 2 &&
-    words.at(-1) === "ना" &&
-    requests.has(words.at(-2)!) &&
-    !words.slice(0, -1).some((w) => guarded.has(w))
-  ) {
-    words.pop();
-    s = words.join(" ");
-  }
+  words = wordsOf(input);
+  const s = words.join(" ");
+  if (!s) return fail(input.trim());
   const exact = command.get(s);
   if (exact && (!question || /^(show|view|where)/.test(exact))) return exact;
   let i = 0;
@@ -454,7 +487,7 @@ export function requestHindi(
         named.push(a);
       } while (eat("और", "या"));
       // Without the absence, the same words ask for the ingredient.
-      if (!eat(...absent)) return "unclear";
+      if (!eat(...absent, misheardAbsence)) return "unclear";
       named.forEach((a) => excluded.add(a));
       return true;
     }
@@ -509,8 +542,7 @@ export function requestHindi(
     two = false,
     declared = "",
     asked = false,
-    available = false,
-    greeted = 0;
+    available = false;
   const description: string[] = [];
   /** Whether दो at this place can only be the verb: nothing after it is counted. */
   function gives() {
@@ -536,14 +568,15 @@ export function requestHindi(
   }
   while (i < words.length) {
     const word = words[i];
+    // An unknown word next to an exclusion may belong to it.
+    const beside = words[i - 1] === gap && !whichAt(words, i);
     const refused = exclusion();
     if (refused === "unclear") return fail(word);
-    if (refused) continue;
-    // Friendly words at the start. "My brother" needs more words than this.
-    if (i === greeted && eat(...friendly)) {
-      greeted = i;
+    if (refused) {
+      if (beside || words[i] === gap) return fail(gap);
       continue;
     }
+    if (eat(gap)) continue;
     if (i <= 1 && eat("आज")) continue;
     if (i === 0 && eat("क्या")) {
       asked = true;
@@ -564,7 +597,7 @@ export function requestHindi(
       continue;
     }
     if (word === "बिना") return fail(words[i + 1] ?? word);
-    if (eat("कृपया", "प्लीज", "प्लीज़", "मुझे", "मेरे लिए", "please")) continue;
+    if (eat("कृपया", "मुझे", "मेरे लिए")) continue;
     if (eat("कार्ट में", "कार्ट से")) {
       if (cart) return fail(word);
       cart = true;
@@ -629,6 +662,7 @@ export function requestHindi(
       // Before its dish, दो has to stand right next to it.
       if (word === "दो" && !dish) {
         if (!plate && !dishNext() && words[i] !== "कर") return fail(word);
+        if (split.has(words)) return fail(word);
         two = true;
       }
       continue;
@@ -636,7 +670,7 @@ export function requestHindi(
     if (rupee) return fail(word);
     const food = match(menu);
     if (food) {
-      if (dish) return fail(word);
+      if (dish && !dish.startsWith("something")) return fail(word);
       const variant = match(variants);
       dish = food + (variant ? " (" + variant + ")" : "");
       if (variant === "coastal") {
@@ -712,7 +746,8 @@ export function requestHindi(
       .filter(Boolean)
       .join(", ");
   if (two && (!dish || general.test(dish))) return fail("दो");
-  if (!dish && (taste || diet || cuisine)) dish = "food";
+  if ((!dish || dish.startsWith("something")) && (taste || diet || cuisine))
+    dish = "food";
   if (!dish) return fail(s);
   if (
     (diet === "vegetarian" ||
@@ -749,6 +784,131 @@ export function requestHindi(
   ]
     .filter(Boolean)
     .join(" ");
+}
+
+/** What a message says apart from the words that nobody knows. */
+export type Partly = { words: string[]; english?: string; clear: boolean };
+/** An unknown word that may itself forbid something. */
+const forbids =
+  /^(?:नही|नहि|नाही|नाव|नको|मना|सिवा.*|रहित|वर्जित|परहेज.*|एलर्ज.*|अलर्ज.*|खाता|खाती|खाते|फ्री|फ़्री|लेस|हटा.*|no|not|non|na|naav|nahi.*|mat|bina|without|avoid|except|free|less|minus|never|allerg.*|don.?t)$/u;
+const joins = new Set(
+  [...which, ...absent, ...negatives, misheardAbsence]
+    .flatMap((w) => w.split(" "))
+    .concat("बिना", "के", "और", "या")
+    // These also count and ask.
+    .filter((w) => !["दो", "देना", "चाहिए"].includes(w)),
+);
+/** Never a question next to an approval. The buttons are the only way to approve. */
+const approving = /^(?:हाँ|हां|ठीक|कन्फ़र्म|कन्फर्म|पक्का|yes|ok|okay|confirm)$/u;
+/** The same request, but never one that adds or orders. */
+function showing(english: string) {
+  if (/^(?:add|remove|make it|view|where)\b|\bto cart\b/.test(english)) return;
+  if (commandValues.has(english) || /^(?:show|without|I am) /.test(english))
+    return english;
+  return "show " + english.replace(/^(?:order|I feel like having) /, "");
+}
+/**
+ * When only some words are unknown: those words, what the rest means, and whether
+ * the rest is safe to use without them. A negative or an allergy that is not
+ * attached to an allergen that Genie knows makes it unsafe.
+ */
+export function partly(raw: string): Partly | undefined {
+  if (!/[\u0900-\u097f]/u.test(raw) || requestHindi(raw)) return;
+  const input = norm(raw).replace(/[०-९]/g, (c) =>
+    String(c.charCodeAt(0) - 2406),
+  );
+  if (/\d[.,]\d/.test(input)) return;
+  const all = wordsOf(input);
+  const strange = (w: string) => !known.has(w) && !numeric.test(w);
+  const words = [...new Set(all.filter(strange))];
+  if (!words.length || words.some((w) => approving.test(w))) return;
+  const read = (keep: string[]) => convert(keep.join(" "));
+  const marked = all.map((w) => (strange(w) ? gap : w));
+  const without = marked.filter((w) => w !== gap);
+  const risky = all.some(
+    (w, i) => guarded.has(w) || forbids.test(w) || whichAt(all, i),
+  );
+  // Commas separate "no peanuts" from "two dosa", so the marked text keeps them.
+  let text = input;
+  for (const w of words) text = text.replaceAll(w, gap);
+  const safe = risky ? convert(text) : read(without);
+  if (safe && !words.some((w) => forbids.test(w)))
+    return { words, english: safe, clear: !!showing(safe) };
+  // Only to show what was understood. It is never enough to go on.
+  const near = marked.filter((w, i) => {
+    if (w === gap) return false;
+    if (w === "और" || w === "या")
+      return marked[i - 1] !== gap && marked[i + 1] !== gap;
+    return true;
+  });
+  let from = marked.indexOf(gap);
+  let to = from + 1;
+  while (from && joins.has(marked[from - 1])) from--;
+  while (to < marked.length && (marked[to] === gap || joins.has(marked[to])))
+    to++;
+  return {
+    words,
+    english:
+      safe ??
+      read(near) ??
+      read([...marked.slice(0, from), ...marked.slice(to)]),
+    clear: false,
+  };
+}
+/**
+ * The message that follows the answers. It leaves out the allergens, and the other
+ * words stop the order until the user settles them. Their mark keeps a word such as
+ * "ko" from being read as ordinary English.
+ */
+export function avoiding(
+  { english = "" }: Partly,
+  allergens: string[],
+  others: string[] = [],
+) {
+  const base = showing(english) ?? "";
+  const avoid = [...allergens, ...others.map((w) => latin(w) + "_")];
+  if (!avoid.length) return base;
+  const more = avoid.join(" and ");
+  if (!base) return "without " + more;
+  return (
+    base + (/\bwithout |allergic to /.test(base) ? " and " : " without ") + more
+  );
+}
+const consonants: Record<string, string> = Object.fromEntries(
+  "क k|ख kh|ग g|घ gh|ङ n|च ch|छ chh|ज j|झ jh|ञ n|ट t|ठ th|ड d|ढ dh|ण n|त t|थ th|द d|ध dh|न n|प p|फ ph|ब b|भ bh|म m|य y|र r|ल l|ळ l|व v|श sh|ष sh|स s|ह h"
+    .split("|")
+    .map((x) => x.split(" ")),
+);
+const vowels: Record<string, string> = Object.fromEntries(
+  "अ a|आ a|इ i|ई i|उ u|ऊ u|ऋ ri|ए e|ऐ ai|ओ o|औ au|ऑ o|ऍ e|ा a|ि i|ी i|ु u|ू u|ृ ri|े e|ै ai|ो o|ौ au|ॉ o|ॅ e"
+    .split("|")
+    .map((x) => x.split(" ")),
+);
+/** A Hindi word in Latin letters, close to how people type it. */
+export function latin(word: string) {
+  const parts: { c: string; v: string }[] = [];
+  for (const ch of word.normalize("NFD")) {
+    const last = parts.at(-1);
+    if (consonants[ch]) parts.push({ c: consonants[ch], v: "?" });
+    else if (/[ा-ौॅॉृ]/u.test(ch) && last) last.v = vowels[ch] ?? "";
+    else if (vowels[ch]) parts.push({ c: "", v: vowels[ch] });
+    else if (ch === "्" && last) last.v = "";
+    else if (ch === "़" && last)
+      last.c = { j: "z", ph: "f", d: "r", dh: "rh" }[last.c] ?? last.c;
+    else if ((ch === "ं" || ch === "ँ") && last)
+      last.v = (last.v === "?" ? "a" : last.v) + "n";
+    else if (/[a-z0-9]/i.test(ch)) parts.push({ c: ch, v: "" });
+  }
+  return parts
+    .map(({ c, v }, i) => {
+      const next = parts[i + 1];
+      const silent =
+        i > 0 &&
+        (!next || (!!parts[i - 1].v && !!next.c && !/^\??$/.test(next.v)));
+      if (v === "?") parts[i].v = v = silent ? "" : "a";
+      return (c === "v" && i && !parts[i - 1].v ? "w" : c) + v;
+    })
+    .join("");
 }
 
 /** A converted request in plain words, to check before it is sent. */
