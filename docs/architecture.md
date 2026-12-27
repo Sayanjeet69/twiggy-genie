@@ -14,6 +14,8 @@ The [commerce contract](commerce.md) documents security assumptions, requests an
 
 Migration `20261223164000_secure_commerce` adds User, AuthSession, Cart, CartItem, CheckoutConfirmation, Order and OrderItem. The user ID is also the permanent cart key. Each confirmation references its cart and uses the cart version as its second key. The same composite foreign key on Order prevents cross-owner confirmation references and duplicates. Restrictive foreign keys protect catalogue and order references. Session and cart-line children can cascade on parent deletion. No public deletion of identities or order history is implemented.
 
+Group orders put the dishes of several people through the same checkout. See [group orders](groups.md).
+
 ## Discovery
 
 Express parses strict Zod queries before calling the shared catalogue service. Prisma narrows reads by city or restaurant ID and omits descriptions. The service uses a single injected instant per request. Restaurant browsing sorts venues taking orders first, then those inside their listed hours, then rating descending and ID ascending. The source flag `is_open` alone decides whether a venue takes orders, as the dataset README requires. Listed hours are information: outside them (Asia/Kolkata), results, cart and checkout carry a notice, and such venues rank after those inside their hours. Opening is inclusive and closing exclusive. Overnight hours cover the evening and the following morning.

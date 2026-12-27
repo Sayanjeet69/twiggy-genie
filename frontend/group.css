@@ -1,0 +1,179 @@
+/* The group order shares the cart column and its tokens. */
+.friends {
+  display: grid;
+  gap: var(--xs);
+  margin: var(--sm) 0;
+}
+.friendsLink {
+  display: flex;
+  align-items: center;
+  gap: var(--sm);
+  width: 100%;
+  min-height: 56px;
+  padding: var(--xs) var(--md);
+  text-align: left;
+  font-size: var(--label);
+  border: var(--rule);
+  border-radius: var(--rounded);
+}
+.friendsLink:hover:enabled {
+  border-color: var(--brand-ink);
+}
+.friendsLink span {
+  flex: 1;
+}
+.friendsLink svg:first-child {
+  color: var(--brand-ink);
+}
+.friendsLink small {
+  font-weight: 400;
+}
+.group {
+  --pad: clamp(18px, 2vw, 30px);
+  padding: var(--pad);
+  gap: var(--sm);
+}
+.group .split > .link {
+  flex: none;
+}
+.group .lead {
+  font-size: var(--label);
+}
+.groupForm {
+  display: grid;
+  gap: var(--sm);
+}
+.groupForm label {
+  font-size: var(--label);
+  font-weight: 500;
+}
+.groupForm input,
+.linkRow input {
+  background: var(--paper);
+  border: 1px solid var(--edge);
+  border-radius: var(--rounded);
+  padding: 9px;
+  width: 100%;
+  min-width: 0;
+  min-height: var(--target);
+  font-size: 16px;
+}
+.groupForm input {
+  margin-top: 5px;
+}
+.groupState,
+.linkRow,
+.who,
+.groupMore {
+  display: flex;
+  align-items: center;
+  gap: var(--sm);
+}
+.groupState {
+  color: var(--muted);
+  font-size: var(--label);
+}
+.state {
+  font-size: var(--caption);
+  font-weight: 650;
+  border-radius: var(--xs);
+  padding: 3px var(--xs);
+  color: var(--ok);
+  background: var(--ok-bg);
+}
+.state.REVIEW {
+  color: var(--review);
+  background: var(--review-bg);
+}
+.state.CANCELLED,
+.state.EXPIRED {
+  color: var(--warning);
+  background: var(--warning-bg);
+}
+.venue,
+.dish,
+.offer {
+  font-size: var(--label);
+}
+.invite {
+  display: grid;
+  gap: var(--unit);
+  background: var(--wash);
+  border-radius: var(--rounded);
+  padding: var(--sm);
+}
+.invite small {
+  color: var(--ink);
+}
+.linkRow .pill {
+  display: flex;
+  flex: none;
+}
+.person {
+  border-top: var(--rule);
+  padding-top: var(--sm);
+}
+.initials {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--tint);
+  color: var(--brand-ink);
+  font-size: var(--caption);
+  font-weight: 700;
+}
+.dish {
+  padding: var(--xs) 0 0 48px;
+}
+.none {
+  color: var(--muted);
+  font-size: var(--caption);
+}
+.person > .none {
+  padding-left: 48px;
+}
+.groupMenu {
+  border-top: var(--rule);
+}
+.offer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sm);
+  padding: var(--sm) 0;
+  border-bottom: var(--rule);
+}
+.offer .pill {
+  flex: none;
+  color: var(--brand-ink);
+  background: var(--tint);
+}
+.notes {
+  list-style: disc;
+  padding-left: 18px;
+  font-size: var(--caption);
+  color: var(--muted);
+}
+.groupMore {
+  flex-wrap: wrap;
+}
+.groupFoot {
+  position: sticky;
+  bottom: calc(-1 * var(--pad));
+  margin: auto calc(-1 * var(--pad)) calc(-1 * var(--pad));
+  padding: var(--sm) var(--pad);
+  display: grid;
+  gap: var(--xs);
+  background: var(--paper);
+  border-top: var(--rule);
+  /* Covers the last pixels of the padding below it while scrolling. */
+  box-shadow: 0 var(--pad) 0 var(--paper);
+}
+.sum {
+  flex: none;
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+}

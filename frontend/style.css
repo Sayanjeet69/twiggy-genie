@@ -2,6 +2,7 @@
 @import "./tokens.css";
 @import "./shell.css";
 @import "./genie.css";
+@import "./group.css";
 @source './';
 
 body {

@@ -24,6 +24,8 @@ import {
   type WeatherNote,
 } from "../shared/genie.js";
 import { Checkout, useCheckout, affirmative } from "./Checkout.js";
+import { Friends, GroupPane } from "./Group.js";
+import { invited, useGroup } from "./useGroup.js";
 import { Account } from "./Account.js";
 import { Discover } from "./Discover.js";
 import { Receipt, Orders, terminal } from "./Orders.js";
@@ -77,7 +79,7 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
   const [stream, setStream] = useState<AbortController>();
   const [profile, setProfile] = useState<Profile>();
   const [limits, setLimits] = useState<ActiveLimits>({});
-  const [view, setView] = useState<Page>("Genie");
+  const [view, setView] = useState<Page>(invited() ? "Cart" : "Genie");
   const [orders, setOrders] = useState<Order[]>();
   const [trackingPaused, setTrackingPaused] = useState(false);
   const [trackingRevision, setTrackingRevision] = useState(0);
@@ -104,6 +106,16 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
   const generation = revision;
   const same = () => generation === revision;
   const checkout = useCheckout(cart, limits, saveOrder, refresh, same);
+  const group = useGroup(
+    !!profile?.email,
+    run,
+    busy,
+    async (placed) => {
+      saveOrder(placed);
+      await refresh();
+    },
+    () => setView("Cart"),
+  );
   const live = order && !terminal(order) ? order.id : undefined;
   function expired() {
     if (same()) switchUser(false, true);
@@ -386,7 +398,11 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
     run(async () => {
       checkout.clear();
       await edit("cart/items", { dishId, quantity: 1 });
-      setNotice("Added to cart.");
+      setNotice(
+        group.pane
+          ? "Added to your own cart, not to the group order."
+          : "Added to cart.",
+      );
     });
   }
   function setQuantity(dishId: string, quantity: number) {
@@ -806,7 +822,11 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
         <main
           data-view={view}
           className={
-            view === "Genie" && !count && !order && !checkout.current
+            view === "Genie" &&
+            !count &&
+            !order &&
+            !checkout.current &&
+            !group.pane
               ? "solo"
               : undefined
           }
@@ -840,7 +860,10 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
                   locked={checkout.retry || !!limits.blocked}
                   onAdd={add}
                   onExpired={expired}
-                  openCart={() => navigate("Cart")}
+                  openCart={() => {
+                    group.close();
+                    navigate("Cart");
+                  }}
                   openProfile={() => account()}
                 />
               ) : pane === "Orders" ? (
@@ -983,7 +1006,10 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
                   {checkout.current && (
                     <button
                       className="checkoutLink"
-                      onClick={() => navigate("Cart")}
+                      onClick={() => {
+                        group.close();
+                        navigate("Cart");
+                      }}
                     >
                       {checkout.retry ? "Recover placement" : "Review cart"} · ₹
                       {checkout.current.total} <Icon name="arrow" />
@@ -1072,17 +1098,31 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
               </div>
             )}
           </div>
-          <Checkout
-            cart={cart}
-            restaurant={restaurant}
-            receipt={pane === "Orders" ? null : receipt}
-            browse={() => navigate("Discover")}
-            refresh={refresh}
-            change={setQuantity}
-            run={run}
-            busy={busy}
-            controller={checkout}
-          />
+          {group.pane ? (
+            <GroupPane
+              control={group}
+              profile={profile}
+              busy={busy}
+              signIn={() => account()}
+              setCity={() => account(true)}
+              track={() => navigate("Orders")}
+            />
+          ) : (
+            <Checkout
+              friends={
+                <Friends control={group} busy={busy || checkout.retry} />
+              }
+              cart={cart}
+              restaurant={restaurant}
+              receipt={pane === "Orders" ? null : receipt}
+              browse={() => navigate("Discover")}
+              refresh={refresh}
+              change={setQuantity}
+              run={run}
+              busy={busy}
+              controller={checkout}
+            />
+          )}
         </main>
       )}
       <dialog

@@ -25,7 +25,7 @@ export function about(eta: { kind?: string }) {
     ? " (approximate, from the city centre)"
     : "";
 }
-function extraReason(r: Review) {
+export function extraReason(r: Review) {
   if (!r.overBudget) return "Above ₹2,000";
   return r.total > 2000
     ? "Above ₹2,000 and over your saved budget"
@@ -176,6 +176,7 @@ export function Checkout({
   change,
   controller,
   busy,
+  friends,
 }: {
   cart: Cart;
   restaurant: string;
@@ -186,6 +187,7 @@ export function Checkout({
   change: (dishId: string, quantity: number) => void;
   controller: ReturnType<typeof useCheckout>;
   busy: boolean;
+  friends: ReactNode;
 }) {
   const { current, blocked, retry, clear, advance } = controller;
   const { version } = cart;
@@ -213,6 +215,7 @@ export function Checkout({
           Refresh
         </button>
       </div>
+      {!current && friends}
       {items.length === 0 && !receipt && (
         <div className="empty">
           <Bag />
