@@ -295,6 +295,16 @@ describe("Genie", () => {
     expect(reply.text).toMatch(/city/i);
     expect(asked).not.toHaveBeenCalled();
   });
+  it("reads the weather of a city that the same message names", async () => {
+    now = live("rain");
+    const { token } = env.guest({ city: null });
+    const reply = await env.chat(token, "Something for this weather in Pune");
+    expect(asked).toHaveBeenCalledWith("Pune");
+    expect(reply.picks).toHaveLength(3);
+    for (const p of reply.picks)
+      expect(rows.get(p.id)!.venue.city).toBe("Pune");
+    expect(reply.text).not.toMatch(/can’t check the live weather/);
+  });
   it("follows the user's weather without claiming the provider agrees", async () => {
     now = live("hot");
     const { token } = env.guest();

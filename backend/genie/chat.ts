@@ -1,6 +1,6 @@
 import type { RequestHandler } from "express";
 import { createHash } from "node:crypto";
-import { normalizeRequest } from "./policy.js";
+import { cityIn, normalizeRequest } from "./policy.js";
 import { z } from "zod";
 import { CommerceError } from "../commerce/input.js";
 import { limiter } from "../commerce/routes.js";
@@ -195,6 +195,7 @@ export function chat(
       const named = vocabulary && spotDishes(message, vocabulary);
       // A named dish needs no suggestion, so nothing is looked up for it.
       const place =
+        cityIn(message) ??
         filters.city ??
         location(identity.preferences)?.city ??
         identity.preferences.city;

@@ -223,7 +223,7 @@ const choose =
 const meatQuestion =
   "I cannot exclude individual meats or fish reliably. Should I search vegetarian dishes only, or egg dishes? I’ll keep meat and fish excluded.";
 /** A whole city name. "Hyderabadi biryani" is a dish, not a place. */
-const cityIn = (text: string) =>
+export const cityIn = (text: string) =>
   (Object.keys(centres) as (keyof typeof centres)[]).find((k) =>
     new RegExp(
       "\\b" + (k === "Bengaluru" ? "(?:bengaluru|bangalore)" : k) + "\\b",
