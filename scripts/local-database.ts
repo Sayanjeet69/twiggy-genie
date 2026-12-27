@@ -37,6 +37,7 @@ export async function localDatabase(connectionString: string) {
       "20261224010000_durable_safety",
       "20261224050000_eggetarian_preference",
       "20261224060000_accounts_delivery",
+      "20261227080000_group_orders",
     ])
       await sql.query(
         readFileSync("database/migrations/" + name + "/migration.sql", "utf8"),

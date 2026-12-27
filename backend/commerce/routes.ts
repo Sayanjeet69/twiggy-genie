@@ -109,7 +109,11 @@ export function commerceRoutes(
       !req.is("application/json")
     )
       throw new CommerceError(415, "Use application/json.");
-    if (req.path !== "/discover" && Object.keys(req.query).length)
+    if (
+      req.path !== "/discover" &&
+      !/^\/groups\/[^/]+\/menu$/.test(req.path) &&
+      Object.keys(req.query).length
+    )
       throw new CommerceError(400, "Query parameters are not supported.");
     next();
   };
@@ -271,6 +275,57 @@ export function commerceRoutes(
   router.get("/orders/:id/events", protect, tracking(service, 10000, shutdown));
   add("get", "/orders/:orderId", "track");
   add("post", "/orders/:orderId/cancel", "cancel");
+  // Group orders exist only for a signed-in browser. No bearer or MCP credential
+  // reaches them, so no assistant can join, change or place one.
+  const { groups } = service;
+  function group(
+    method: "get" | "post" | "put",
+    path: string,
+    handle: (
+      token: string,
+      body: Record<string, unknown>,
+      params: { id: string; action: string; dishId: string },
+      query: unknown,
+    ) => Promise<object>,
+    status = 200,
+  ) {
+    router[method](path, protect, json, async (req, res) => {
+      const token: string | undefined = res.locals.browser;
+      if (!token) throw new CommerceError(401, "Sign in first.");
+      if (path === "/groups/invitation" || path === "/groups/join")
+        limit("invite:" + digest(token), 20);
+      const data = body.parse(req.body ?? {});
+      const params = req.params as {
+        id: string;
+        action: string;
+        dishId: string;
+      };
+      if (Object.keys(params).some((k) => k !== "id" && k in data))
+        throw new CommerceError(400, "Unexpected request fields.");
+      if (params.id !== undefined) z.uuid().parse(params.id);
+      res.status(status).json(await handle(token, data, params, req.query));
+    });
+  }
+  group("get", "/groups", (t) => groups.list(t));
+  group("post", "/groups", (t, data) => groups.create(t, data), 201);
+  group("post", "/groups/invitation", (t, data) => groups.invitation(t, data));
+  group("post", "/groups/join", (t, data) => groups.join(t, data));
+  group("get", "/groups/:id", (t, _, { id }) => groups.get(t, id));
+  if (catalogue)
+    group("get", "/groups/:id/menu", async (t, _, { id }, query) => {
+      const { q, restaurantId } = await groups.menu(t, id, query);
+      const found = await catalogue.dishes(q, restaurantId);
+      return found ?? { items: [] };
+    });
+  group("put", "/groups/:id/items/:dishId", (t, data, { id, dishId }) =>
+    groups.put(t, id, { ...data, dishId }),
+  );
+  group("post", "/groups/:id/checkout", (t, data, { id }) =>
+    groups.checkout(t, id, data),
+  );
+  group("post", "/groups/:id/:action", (t, data, { id, action }) =>
+    groups.act(t, id, { ...data, action }),
+  );
   const errors: ErrorRequestHandler = (err, _req, res, next) => {
     if (res.headersSent) return next(err);
     if (err instanceof CommerceError)

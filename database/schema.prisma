@@ -25,19 +25,20 @@ enum Allergen {
 }
 
 model Restaurant {
-  id          String  @id @db.VarChar(4)
+  id          String       @id @db.VarChar(4)
   name        String
   city        String
   cuisine     String
   description String
-  lat         Decimal @db.Decimal(7, 5)
-  lng         Decimal @db.Decimal(8, 5)
-  rating      Decimal @db.Decimal(2, 1)
+  lat         Decimal      @db.Decimal(7, 5)
+  lng         Decimal      @db.Decimal(8, 5)
+  rating      Decimal      @db.Decimal(2, 1)
   open_hours  String
   is_open     Boolean
-  price_band  Int     @db.SmallInt
+  price_band  Int          @db.SmallInt
   dishes      Dish[]
   orders      Order[]
+  groups      GroupOrder[]
 
   @@index([city, is_open, cuisine])
 }
@@ -55,8 +56,9 @@ model Dish {
   prep_minutes  Int        @db.SmallInt
   rating        Decimal    @db.Decimal(2, 1)
 
-  cartItems  CartItem[]
-  orderItems OrderItem[]
+  cartItems     CartItem[]
+  orderItems    OrderItem[]
+  contributions GroupContribution[]
 
   @@index([restaurant_id, veg_type, price])
 }
@@ -78,21 +80,23 @@ enum ApprovalStage {
 }
 
 model User {
-  email             String?      @unique @db.VarChar(254)
+  email             String?       @unique @db.VarChar(254)
   passwordHash      String?
-  displayName       String?      @db.VarChar(80)
-  addresses         Json         @default("[]")
-  safety            Json         @default("{}")
-  id                String       @id @default(uuid()) @db.Uuid
+  displayName       String?       @db.VarChar(80)
+  addresses         Json          @default("[]")
+  safety            Json          @default("{}")
+  id                String        @id @default(uuid()) @db.Uuid
   diet              String?
-  exclusions        Allergen[]   @default([])
-  allergiesDeclared Boolean      @default(false)
+  exclusions        Allergen[]    @default([])
+  allergiesDeclared Boolean       @default(false)
   city              String?
   lat               Float?
   lng               Float?
   budget            Int?
   session           AuthSession?
   cart              Cart?
+  organized         GroupOrder[]
+  memberships       GroupMember[]
 }
 
 model AuthSession {
@@ -152,6 +156,7 @@ model Order {
   placedAt     DateTime             @db.Timestamptz(3)
   cancelledAt  DateTime?            @db.Timestamptz(3)
   items        OrderItem[]
+  group        GroupOrder?
 
   @@unique([userId, version])
 }
@@ -166,4 +171,66 @@ model OrderItem {
   unitPrice Int
 
   @@id([orderId, dishId])
+}
+
+// Expiry is computed from expiresAt, so no job has to close a group.
+enum GroupStatus {
+  OPEN
+  REVIEW
+  PLACED
+  CANCELLED
+}
+
+enum GroupMemberState {
+  ACTIVE
+  LEFT
+  REMOVED
+}
+
+model GroupOrder {
+  id              String        @id @default(uuid()) @db.Uuid
+  organizerId     String        @db.Uuid
+  organizer       User          @relation(fields: [organizerId], references: [id], onDelete: Restrict)
+  name            String        @db.VarChar(60)
+  status          GroupStatus   @default(OPEN)
+  revision        Int           @default(0)
+  restaurantId    String?       @db.VarChar(4)
+  restaurant      Restaurant?   @relation(fields: [restaurantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  inviteHash      String?       @unique @db.Char(64)
+  inviteExpiresAt DateTime?     @db.Timestamptz(3)
+  createdAt       DateTime      @db.Timestamptz(3)
+  expiresAt       DateTime      @db.Timestamptz(3)
+  orderId         String?       @unique @db.Uuid
+  order           Order?        @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  members         GroupMember[]
+
+  @@index([organizerId, status, expiresAt])
+}
+
+model GroupMember {
+  groupId  String              @db.Uuid
+  group    GroupOrder          @relation(fields: [groupId], references: [id], onDelete: Restrict)
+  userId   String              @db.Uuid
+  user     User                @relation(fields: [userId], references: [id], onDelete: Restrict)
+  // The only identifier of a person that other members see.
+  id       String              @unique @default(uuid()) @db.Uuid
+  name     String              @db.VarChar(40)
+  state    GroupMemberState    @default(ACTIVE)
+  joinedAt DateTime            @db.Timestamptz(3)
+  items    GroupContribution[]
+
+  @@id([groupId, userId])
+  @@index([userId, state])
+}
+
+model GroupContribution {
+  groupId  String      @db.Uuid
+  userId   String      @db.Uuid
+  member   GroupMember @relation(fields: [groupId, userId], references: [groupId, userId], onDelete: Restrict)
+  dishId   String      @db.VarChar(5)
+  dish     Dish        @relation(fields: [dishId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  quantity Int         @db.SmallInt
+  addedAt  DateTime    @db.Timestamptz(3)
+
+  @@id([groupId, userId, dishId])
 }

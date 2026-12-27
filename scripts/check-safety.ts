@@ -179,6 +179,7 @@ if (process.send) {
     });
     await migrate("20261224050000_eggetarian_preference");
     await migrate("20261224060000_accounts_delivery");
+    await migrate("20261227080000_group_orders");
     assert.equal(
       (await db.user.findUniqueOrThrow({ where: { id } })).diet,
       "veg",

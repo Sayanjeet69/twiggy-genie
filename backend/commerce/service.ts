@@ -1,6 +1,7 @@
 import { favorites } from "../catalogue/context.js";
 import { randomUUID } from "node:crypto";
 import { identities, digest, issue } from "./auth.js";
+import { groupOrders } from "./groups.js";
 export { mcpCredential } from "./auth.js";
 import {
   command,
@@ -46,8 +47,27 @@ const domains = {
   extra: "twiggy/checkout/extra/v1:",
   mcp: "twiggy/mcp/checkout/v1:",
 };
-const confirmationHash = (token: string, domain: keyof typeof domains) =>
-  digest(domains[domain] + token);
+const confirmationHash = (
+  token: string,
+  domain: keyof typeof domains,
+  group?: GroupCart,
+) =>
+  digest(
+    (group ? "twiggy/group/" + group.id + "/v1:" : "") +
+      domains[domain] +
+      token,
+  );
+/** What a group changes about a checkout. Every other rule stays the same. */
+export type GroupCart = {
+  id: string;
+  lines: Line[];
+  preferences: Preferences;
+  filters: Safety["filters"];
+  /** Everything else that an approval has to stand for. */
+  bound: object;
+  warnings: string[];
+  placed(orderId: string): Promise<void>;
+};
 // The table only accepts a stored EXTRA stage above ₹2,000. A smaller over-budget
 // total waits as REVIEW, where the extra digest domain still marks its real stage.
 const extraStage = (total: number) => (total > 2000 ? "EXTRA" : "REVIEW");
@@ -101,7 +121,7 @@ async function order(
   return { ...current, status, cancelledAt, simulated: true, currency: "INR" };
 }
 
-type Checkout = Extract<
+export type Checkout = Extract<
   Command,
   {
     action:
@@ -114,14 +134,16 @@ type Checkout = Extract<
       | "place";
   }
 >;
-async function checkout(
+export async function checkout(
   tx: Tx,
   owner: Owner,
   c: Checkout,
   now: () => Date,
   speed: number,
+  group?: GroupCart,
 ) {
-  const { userId, version, preferences } = owner;
+  const { userId, version } = owner;
+  const preferences = group?.preferences ?? owner.preferences;
   const where = { userId_version: { userId, version } };
   const quoting =
     c.action === "preview" ||
@@ -131,7 +153,11 @@ async function checkout(
     ? undefined
     : c.action === "mcpPlace"
       ? confirmationHash(c.confirmation_id, "mcp")
-      : confirmationHash(c.token, c.action === "extra" ? "extra" : "browser");
+      : confirmationHash(
+          c.token,
+          c.action === "extra" ? "extra" : "browser",
+          group,
+        );
   const previous = quoting
     ? null
     : await tx.checkoutConfirmation.findFirst({
@@ -168,7 +194,7 @@ async function checkout(
       throw stale();
   }
   if (c.action !== "mcpPlace" && c.version !== version) throw stale();
-  const lines = await linesFor(tx, userId);
+  const lines = group?.lines ?? (await linesFor(tx, userId));
   const at = now();
   const maxEta = quoting ? (c.maxEta ?? null) : previous!.maxEta;
   const preview = quote(
@@ -177,7 +203,7 @@ async function checkout(
     at,
     speed,
     maxEta,
-    owner.safety.filters,
+    group?.filters ?? owner.safety.filters,
   );
   const { total } = preview;
   const delivery = owner.addresses.find((a) => a.active) ?? {
@@ -193,6 +219,7 @@ async function checkout(
       preview,
       delivery,
       safety: owner.safety,
+      group: group?.bound,
     }),
   );
   const reference = "quote_" + digest("display:" + snapshotHash);
@@ -308,7 +335,9 @@ async function checkout(
       },
       select: orderFields,
     });
-    await tx.cartItem.deleteMany({ where: { userId } });
+    // A group order leaves the organizer's own cart as it is.
+    if (group) await group.placed(created.id);
+    else await tx.cartItem.deleteMany({ where: { userId } });
     await bump(tx, owner);
     return { ...created, simulated: true, currency: "INR" };
   }
@@ -330,6 +359,7 @@ async function checkout(
         : stage === "EXTRA"
           ? "extra"
           : "browser",
+      group,
     ),
     snapshotHash,
     total,
@@ -351,6 +381,20 @@ async function checkout(
   else await tx.checkoutConfirmation.update({ where, data });
   if (c.action === "mcpPreview")
     return { ...publicQuote(), confirmation_id: token, expiresAt };
+  if (group) {
+    // The merged restrictions would tell the organizer about the others.
+    const { preferences: _, warnings, ...rest } = preview;
+    void _;
+    return {
+      ...rest,
+      warnings: [...warnings, ...group.warnings],
+      delivery,
+      version,
+      stage,
+      expiresAt,
+      token,
+    };
+  }
   return { ...preview, delivery, version, stage, expiresAt, token };
 }
 async function changeAddress(
@@ -405,7 +449,8 @@ async function changeAddress(
 export function commerce(run: Run, now = () => new Date(), speed = 15) {
   async function history(tx: Tx, userId: string) {
     const rows = await tx.order.findMany({
-      where: { userId, status: { not: "CANCELLED" } },
+      // A group order says what friends like, not what this user likes.
+      where: { userId, status: { not: "CANCELLED" }, group: null },
       orderBy: [{ placedAt: "desc" }, { id: "desc" }],
       take: 20,
       select: {
@@ -805,6 +850,13 @@ export function commerce(run: Run, now = () => new Date(), speed = 15) {
     if (result instanceof CommerceError) throw result;
     return result;
   }
-  return { ...identities(run, now), discovery, execute, mcpContext, beginTurn };
+  return {
+    ...identities(run, now),
+    discovery,
+    execute,
+    mcpContext,
+    beginTurn,
+    groups: groupOrders(run, now, speed, checkout),
+  };
 }
 export type Commerce = ReturnType<typeof commerce>;

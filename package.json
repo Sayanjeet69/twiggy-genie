@@ -19,6 +19,7 @@
     "db:verify": "tsx scripts/catalogue-cli.ts verify",
     "test:safety": "node --import tsx scripts/check-safety.ts",
     "test:commerce": "tsx scripts/check-commerce.ts",
+    "test:groups": "vitest run -c vitest.groups.config.ts",
     "test:mcp": "tsx scripts/check-mcp.ts",
     "test:genie": "tsx scripts/check-mcp.ts --genie",
     "test:ui": "tsx scripts/check-mcp.ts --genie --ui",
