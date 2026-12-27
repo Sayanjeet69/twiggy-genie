@@ -71,6 +71,8 @@ type Turn = {
   weather?: WeatherNote;
   spoken?: string;
   failed?: boolean;
+  /** Answered without the AI, which is over its limit or down. */
+  simple?: boolean;
 };
 const ideas = [
   "Veg dosa in Bengaluru",
@@ -839,8 +841,10 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
               tracked = event.orderId ?? "";
             }
             if (event.type === "delta") item.question += event.text;
-            if (event.type === "done" && !item.question.endsWith("?"))
-              item.question = "";
+            if (event.type === "done") {
+              if (!item.question.endsWith("?")) item.question = "";
+              item.simple = !!event.busy;
+            }
             if (event.type === "error") {
               quote = undefined;
               item.failed = true;
@@ -1137,6 +1141,12 @@ function App({ sessionExpired = false }: { sessionExpired?: boolean }) {
                               <span className="typing" aria-hidden="true" />
                             )}
                           </p>
+                          {t.simple && (
+                            <small className="simple" role="status">
+                              Simple mode: AI is busy. Search and safety checks
+                              still work.
+                            </small>
+                          )}
                           {t.weather && <Weather now={t.weather} />}
                           {!!t.picks?.length && (
                             <Picks

@@ -122,7 +122,12 @@ export function provider(env: Settings): Brain | undefined {
               ? String(code)
               : e instanceof Error && /Abort|Timeout/.test(e.name)
                 ? "timeout"
-                : "invalid_or_failed";
+                : // The SDK marks a connection that never got an answer.
+                  e instanceof Error &&
+                    "isRetryable" in e &&
+                    e.isRetryable === true
+                  ? "unreachable"
+                  : "invalid_or_failed";
         // The original SDK exception can contain request data. Retain only its category.
         return Error(
           phase === "plan" ? "Planning failed" : "Follow-up failed",

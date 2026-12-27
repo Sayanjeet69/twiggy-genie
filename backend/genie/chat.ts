@@ -50,6 +50,8 @@ type Thread = Conversation & {
 };
 // Leaves time for the catalogue search after a slow model within one 45 s turn.
 const modelTimeout = 12000;
+/** Why there was no model: its limit is used up, or it does not answer. */
+const overOrDown = /^(?:daily_cap|429|timeout|unreachable|5\d\d)$/;
 const unavailable =
   "Genie is unavailable. Please retry or use the cart directly.";
 export function chat(
@@ -445,7 +447,11 @@ export function chat(
             turnMs: Math.round(performance.now() - started),
           }),
         );
-      emit({ type: "done", planner });
+      emit({
+        type: "done",
+        planner,
+        ...(fallback && overOrDown.test(fallback) ? { busy: true } : {}),
+      });
       res.end();
     }
   };

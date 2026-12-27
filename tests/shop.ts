@@ -268,6 +268,7 @@ export function openShop(brain: Brain, weather?: WeatherSource) {
       errors: events.filter((e) => e.type === "error"),
       tools: events.flatMap((e) => (e.type === "tool" ? [e.name] : [])),
       planner: events.flatMap((e) => (e.type === "done" ? [e.planner] : []))[0],
+      busy: events.find((e) => e.type === "done")?.busy,
     };
   }
   /** The website's cart buttons. `list` names the list shown on that page. */

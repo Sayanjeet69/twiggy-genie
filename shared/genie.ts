@@ -138,5 +138,6 @@ export type ChatEvent =
     }
   | { type: "delta" | "error"; text: string }
   // Which planner handled the turn. Rules need no model. Fallback means it failed.
-  | { type: "done"; planner: Planner };
+  // Busy means that the AI is over its limit or down, not that its answer was wrong.
+  | { type: "done"; planner: Planner; busy?: true };
 export type Planner = "model" | "fallback" | "rules";
