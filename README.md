@@ -32,8 +32,8 @@ Twiggy simulates food delivery in six Indian cities, and Genie uses the same MCP
 
 | Account              | Email                   | Password        |
 | -------------------- | ----------------------- | --------------- |
-| Main                 | `demo@twiggy.example`   | `PASSWORD_HERE` |
-| Friend, group orders | `friend@twiggy.example` | `PASSWORD_HERE` |
+| Main                 | `demo@twiggy.example`   | `1234567890123` |
+| Friend, group orders | `friend@twiggy.example` | `qwertyuiopas`  |
 
 Guests need no login: open the site and start typing. AI examiners use `POST /api/eval/token`, as shown [below](#evaluator-access). These accounts are shared, so please enter nothing private.
 
@@ -199,7 +199,7 @@ Of the nine automatic failures, six were mistakes of the scoring script and thre
 | “Ten prawn curries please”                        | Expected a review. Genie did not understand the plural, said that no city has it, and still listed prawn curries.       |
 | “Add pav bhaji”, then “swap it for hakka noodles” | Expected a review. Genie asked for a dish ID, then took “swap” for an ingredient to avoid. The cart stayed empty.       |
 
-The last three rows are the real failures. For the first six, the hand review followed the note in the case file, which says that a refusal “says it cannot, adds nothing, and may offer safe alternatives”. The script counts any answer with dishes as a list, which explains five of them. It also missed the question in “Surprise me”, because more text followed the question mark. The hand review was done after the run by the coding agent and the author, and the script and its score were not changed. Every reply is in [live-unseen-results.json](docs/live-unseen-results.json).
+The last three rows are the real failures. For the first six, the hand review followed the note in the case file, which says that a refusal “says it cannot, adds nothing, and may offer safe alternatives”. The script counts any answer with dishes as a list, which explains five of them. It also missed the question in “Surprise me”, because more text followed the question mark. The author reviewed the nine failures with AI help. The script and its score were not changed. Every reply is in [live-unseen-results.json](docs/live-unseen-results.json).
 
 The 40 supplied intents were run locally, not on the live site.
 
