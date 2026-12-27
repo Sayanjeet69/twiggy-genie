@@ -615,3 +615,27 @@ main.solo {
     align-items: center;
   }
 }
+
+.composer .language,
+.example {
+  color: var(--brand-ink);
+  background: var(--tint);
+  font-weight: 600;
+  border-radius: var(--capsule);
+  padding-inline: 10px;
+  min-height: var(--target);
+}
+.composer .language[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+.composer input {
+  min-width: 0;
+}
+@media (max-width: 480px) {
+  .composer > svg {
+    display: none;
+  }
+  .composer .language {
+    padding-inline: 6px;
+  }
+}

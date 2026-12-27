@@ -52,6 +52,13 @@ export function useVoice(draft: (text: string) => void) {
   const active = useRef<Recording | undefined>(undefined);
   const speech = useRef<SpeechSynthesisUtterance | undefined>(undefined);
   const [recording, setRecording] = useState(false);
+  const [hindi, setHindi] = useState(() => {
+    try {
+      return window.localStorage.getItem("twiggy.voice") === "hi";
+    } catch {
+      return false;
+    }
+  });
   const [speaking, setSpeaking] = useState(false);
   const [notice, setNotice] = useState("");
   const [interim, setInterim] = useState("");
@@ -110,7 +117,7 @@ export function useVoice(draft: (text: string) => void) {
       const current = () => active.current === now && now.mic === mic;
       now.mic = mic;
       // Dictated restrictions must arrive in a script the policy can read.
-      mic.lang = "en-IN";
+      mic.lang = hindi ? "hi-IN" : "en-IN";
       mic.interimResults = true;
       mic.continuous = true;
       mic.onresult = (e) => {
@@ -221,16 +228,29 @@ export function useVoice(draft: (text: string) => void) {
     draft(now.start);
     finish("");
   }
-  function speak(answer: string) {
+  function speak(answer: string, inHindi = false) {
     if (!canSpeak || !answer) return;
     interrupt();
     try {
       const utterance = new window.SpeechSynthesisUtterance(answer);
-      utterance.lang = "en-IN";
+      utterance.lang = inHindi ? "hi-IN" : "en-IN";
       const local = synth
         .getVoices()
-        .find((v) => v.localService && v.lang.startsWith("en"));
-      if (local) utterance.voice = local;
+        .find(
+          (v) =>
+            v.localService &&
+            v.lang.toLowerCase().startsWith(inHindi ? "hi" : "en"),
+        );
+      const selected =
+        local ??
+        (inHindi
+          ? synth.getVoices().find((v) => /^hi(?:-|$)/i.test(v.lang))
+          : undefined);
+      if (inHindi && !selected) {
+        setNotice("इस डिवाइस पर हिंदी आवाज़ उपलब्ध नहीं है।");
+        return;
+      }
+      if (selected) utterance.voice = selected;
       speech.current = utterance;
       setSpeaking(true);
       utterance.onend = utterance.onerror = (e: SpeechSynthesisEvent) => {
@@ -247,13 +267,37 @@ export function useVoice(draft: (text: string) => void) {
     }
   }
   return {
+    hindi,
+    toggleHindi: () => {
+      silence();
+      setNotice("");
+      setHindi(!hindi);
+      try {
+        window.localStorage.setItem("twiggy.voice", hindi ? "en" : "hi");
+      } catch {
+        /* Private storage may be disabled. */
+      }
+    },
     begin,
     interrupt,
     recording,
     canSpeak,
     speaking,
     speak,
-    notice,
+    notice: hindi
+      ? ((
+          {
+            "Microphone access denied. Allow access or type instead.":
+              "माइक्रोफ़ोन बंद है। अनुमति दें या लिखें।",
+            "No words heard. Try again or type your request.":
+              "आवाज़ सुनाई नहीं दी। फिर बोलें या लिखें।",
+            "Microphone unavailable. Type your request instead.":
+              "माइक्रोफ़ोन उपलब्ध नहीं है। कृपया लिखें।",
+            "Playback unavailable on this device.":
+              "इस डिवाइस पर हिंदी आवाज़ उपलब्ध नहीं है।",
+          } as Record<string, string>
+        )[notice] ?? notice)
+      : notice,
     interim,
     seconds,
     silence,
@@ -279,7 +323,13 @@ export function Microphone({
       type="button"
       className="microphone"
       disabled={busy && !voice.recording}
-      title={voice.recording ? "Stop recording" : "Dictate in English"}
+      title={
+        voice.recording
+          ? "Stop recording"
+          : voice.hindi
+            ? "हिंदी में बोलें"
+            : "Dictate in English"
+      }
       onClick={() => (voice.recording ? voice.stop() : voice.begin(text))}
     >
       <Icon name="mic" />
