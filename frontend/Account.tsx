@@ -229,7 +229,7 @@ export function Account({
                 value={a}
                 defaultChecked={p.exclusions?.includes(a)}
               />
-              {a}
+              {a.replaceAll("_", " ")}
             </label>
           ))}
           <label>

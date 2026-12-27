@@ -188,6 +188,9 @@ main {
   color: var(--error);
 }
 
+:root {
+  scrollbar-color: var(--edge) transparent;
+}
 .panel,
 aside,
 dialog {
@@ -245,7 +248,7 @@ dialog {
   box-shadow: 0 0 0 3px var(--tint);
 }
 .primary {
-  border-radius: 14px;
+  border-radius: var(--capsule);
   background: var(--action);
   color: var(--on-action);
   min-height: 46px;
@@ -259,16 +262,19 @@ dialog {
   border: var(--rule);
   border-radius: var(--panel);
   padding: 17px 19px;
+  box-shadow: var(--shadow);
 }
 .addLine .pill {
   flex-shrink: 0;
   color: var(--brand-ink);
-  background: var(--tint);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  font-size: var(--label);
-  padding: 10px 14px;
-  min-height: var(--target);
+  background: none;
+  border: 1px solid currentColor;
+  border-radius: var(--capsule);
+  padding: 9px 18px;
+}
+.addLine .pill:enabled:hover {
+  color: var(--on-action);
+  background: var(--action);
 }
 .addLine strong,
 .line .split strong:last-child {
@@ -345,6 +351,8 @@ footer {
   gap: var(--unit);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+  color: var(--brand-ink);
+  background: var(--tint);
 }
 .step button {
   width: var(--target);
@@ -353,7 +361,8 @@ footer {
   border-radius: 30px;
 }
 .total {
-  font-size: 19px;
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
   margin-bottom: 18px;
 }
 .hint {
@@ -416,12 +425,19 @@ footer {
   margin: 8px 0;
   color: var(--muted);
 }
+.panel > [role="alert"] {
+  color: var(--error);
+}
 
 .orders article {
   margin: 10px 0;
 }
+/* The hover colour reaches past the text without moving it. */
 .summary {
-  width: 100%;
+  width: calc(100% + 2 * var(--xs));
+  margin: calc(-1 * var(--xs));
+  padding: var(--xs);
+  border-radius: var(--rounded);
   text-align: left;
 }
 .summary span:last-child {
@@ -484,6 +500,10 @@ footer {
   gap: 10px;
   padding: 4px 0 14px;
 }
+.account input:not([type="checkbox"]),
+.account select {
+  min-height: var(--target);
+}
 .fields label,
 .account label {
   font-size: var(--label);
@@ -516,6 +536,12 @@ footer {
   display: flex;
   flex-direction: column;
   gap: 5px;
+}
+.catalogue h3,
+aside > h3,
+.receipt h3 {
+  font: bold 20px/1.2 var(--display);
+  letter-spacing: -0.035em;
 }
 .catalogue h3 {
   margin: 6px 0 3px;
@@ -583,10 +609,20 @@ dialog::backdrop {
 }
 .account button {
   margin: 6px 8px 6px 0;
-  padding: 10px 14px;
+  padding: 10px 18px;
+  min-height: var(--target);
   border: var(--rule);
-  border-radius: var(--rounded);
+  border-radius: var(--capsule);
   font-size: var(--label);
+}
+.account .primary {
+  border: 0;
+  font-size: var(--copy);
+}
+.account p {
+  font-size: var(--label);
+  color: var(--muted);
+  margin-block: var(--xs);
 }
 .account article {
   padding: 8px 0;

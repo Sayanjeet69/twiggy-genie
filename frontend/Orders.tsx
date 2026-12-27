@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Bag } from "./Art.js";
 import type { Order } from "./api.js";
 
 export function terminal(order: Order) {
@@ -137,6 +138,7 @@ export function Orders({
       )}
       {recent?.length === 0 && (
         <div className="empty">
+          <Bag />
           No orders yet. Your first order will appear here.
         </div>
       )}

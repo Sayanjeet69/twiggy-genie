@@ -534,10 +534,6 @@ main.solo {
   font-size: 20px;
   font-weight: 600;
 }
-.price .step {
-  background: var(--tint);
-  color: var(--brand-ink);
-}
 .add-pick {
   color: var(--brand-ink);
   border: 1px solid currentColor;

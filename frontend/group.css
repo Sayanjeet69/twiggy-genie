@@ -90,8 +90,8 @@
   color: var(--warning);
   background: var(--warning-bg);
 }
-.venue,
-.dish,
+.group .venue,
+.person .dish,
 .offer {
   font-size: var(--label);
 }
@@ -125,7 +125,7 @@
   font-size: var(--caption);
   font-weight: 700;
 }
-.dish {
+.person .dish {
   padding: var(--xs) 0 0 48px;
 }
 .none {
